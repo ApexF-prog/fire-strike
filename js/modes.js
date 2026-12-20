@@ -363,6 +363,12 @@
       }
       if (!G.ended && G.timeLeft <= 0) { G.result = G.score.a >= G.score.b ? 'win' : 'lose'; G.ended = true; }
     }
+    if (cfgv.bomb) {
+      // 爆破模式：全灭即胜负；未下包超时判负
+      if (aliveB === 0) { G.result = 'win'; G.ended = true; }
+      else if (aliveA === 0) { G.result = 'lose'; G.ended = true; }
+      else if (G.timeLeft <= 0 && !G.bombPlanted) { G.result = 'lose'; G.ended = true; }
+    }
   }
 
   /* 结算 */
