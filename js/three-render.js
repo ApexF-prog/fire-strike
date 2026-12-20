@@ -118,21 +118,26 @@
   /* ---------- 角色实例 ---------- */
   function buildParts(bot) {
     const glb = NS.Models3D.soldierGltf;
-    if (bot.kind !== 'zombie' && glb) {
+    if (glb) {
+      // 所有 NPC 统一使用写实军人 GLB 模型；僵尸做感染化处理
       const clone = glb.clone(true);
+      if (bot.kind === 'zombie' && NS.Models3D.stylizeZombie) NS.Models3D.stylizeZombie(clone);
       scene.add(clone);
       return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
     }
+    // GLB 尚未加载完成时的临时几何体兜底（加载后会由 charFor 自动重建为写实模型）
     const p = bot.kind === 'zombie' ? NS.Models3D.buildZombie() : NS.Models3D.buildSoldier(bot.team);
     scene.add(p.root);
     return p;
   }
   function charFor(bot) {
     let c = charMap[bot.id];
+    const glb = NS.Models3D.soldierGltf;
+    const needRebuild = () => !c.parts.isGltf && glb; // GLB 加载完成后，把几何体兜底重建为写实模型
     if (!c) {
       const p = buildParts(bot);
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };
-    } else if (c.kind !== bot.kind || c.team !== bot.team) {
+    } else if (c.kind !== bot.kind || c.team !== bot.team || needRebuild()) {
       scene.remove(c.model);
       const p = buildParts(bot);
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };

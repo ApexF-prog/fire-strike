@@ -41,14 +41,24 @@
     var ctr = box.getCenter(new THREE.Vector3());
     st('box size=' + size.x.toFixed(2)+','+size.y.toFixed(2)+','+size.z.toFixed(2) + ' min.y=' + box.min.y.toFixed(2) + ' ctr='+ctr.x.toFixed(2)+','+ctr.y.toFixed(2)+','+ctr.z.toFixed(2));
 
-    // 用 charFor 路径，bot 放在玩家正前方 4 格（世界 8 单位）
-    var bot = G.bots[0];
-    bot.x = 16.5; bot.y = 15.5; bot.ang = Math.PI; bot.kind = 'soldier'; bot.team = 'b'; bot.dead = false;
-    for (var i=2;i<G.bots.length;i++){ G.bots[i].x=99; G.bots[i].y=99; G.bots[i].dead=true; }
-    // 玩家稍后退让 bot 在视野中央
+    // soldier + zombie 并排展示，验证二者均为写实军人形象
+    var sBot = null, zBot = null;
+    for (var k = 0; k < G.bots.length; k++) {
+      var b = G.bots[k];
+      if (!zBot && b.kind === 'zombie') zBot = b;
+      else if (!sBot && b.kind === 'soldier') sBot = b;
+    }
+    if (!sBot) sBot = G.bots[0];
+    if (!zBot) { zBot = G.bots[1]; zBot.kind = 'zombie'; zBot.team = 'b'; }
+    sBot.x = 16.5; sBot.y = 14.6; sBot.ang = Math.PI; sBot.dead = false;
+    zBot.x = 16.5; zBot.y = 16.4; zBot.ang = Math.PI; zBot.dead = false;
+    for (var k = 0; k < G.bots.length; k++) {
+      var b2 = G.bots[k];
+      if (b2 !== sBot && b2 !== zBot) { b2.x = 99; b2.y = 99; b2.dead = true; }
+    }
     G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0;
     for (var i = 0; i < 5; i++) NS.Render3D.frame(G, 0.016);
-    st('frame done, bot.kind=' + bot.kind + ' gltf=' + !!NS.Models3D.soldierGltf);
+    st('frame done, soldier=' + (sBot ? 'y' : 'n') + ' zombie=' + (zBot ? 'y' : 'n') + ' gltf=' + !!NS.Models3D.soldierGltf);
     document.title = 'DONE';
   });
   setTimeout(function(){ if(document.title!=='DONE'){ st('timeout'); for(var i=0;i<5;i++)NS.Render3D.frame(G,0.016); } }, 20000);

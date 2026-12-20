@@ -426,6 +426,45 @@
     return p;
   };
 
+  /* 把写实军人 GLB 克隆体「感染化」成生化感染者：
+   * 保留写实军人制服轮廓，但肤色变灰绿、暗红微光、红眼、红色感染光晕、驼背前倾。 */
+  M.stylizeZombie = function (holderClone) {
+    holderClone.traverse(o => {
+      if (!o.isMesh) return;
+      if (o.material && o.material.clone) o.material = o.material.clone();
+      const m = o.material;
+      if (m.color && m.color.isColor) {
+        m.color.multiplyScalar(0.66);            // 稍暗（保留制服轮廓）
+        m.color.offsetHSL(0.06, -0.22, 0.0);     // 去饱和、偏灰绿（感染感）
+      }
+      if (m.emissive && m.emissive.isColor) {
+        m.emissive.setHex(0x2a0600);
+        m.emissiveIntensity = 0.5;               // 暗红微光
+      }
+      o.castShadow = true; o.receiveShadow = true;
+    });
+    // 包围盒：头部位置 + 前方
+    const box = new T.Box3().setFromObject(holderClone);
+    const size = box.getSize(new T.Vector3());
+    const headY = box.max.y - size.y * 0.09;
+    const fwdZ = box.max.z + 0.03;
+    // 红眼发光
+    const eyeMat = new T.MeshBasicMaterial({ color: 0xff2211 });
+    for (const sx of [-1, 1]) {
+      const eye = new T.Mesh(sphGeo(0.04, 12), eyeMat);
+      eye.position.set(sx * 0.055, headY, fwdZ);
+      holderClone.add(eye);
+    }
+    // 红色感染光晕（半透明，局部包裹，Additive 叠加，保持军人轮廓可辨）
+    const halo = new T.Mesh(sphGeo(size.y * 0.42, 18), new T.MeshBasicMaterial({ color: 0xff1a00, transparent: true, opacity: 0.08, depthWrite: false, blending: T.AdditiveBlending }));
+    halo.position.set(0, box.max.y - size.y * 0.45, 0);
+    holderClone.add(halo);
+    // 驼背前倾（感染姿态）
+    const inner = holderClone.children[0];
+    if (inner) inner.rotation.x = 0.22;
+    return holderClone;
+  };
+
   /* ============================================================
    * 武器模型（枪口朝 +Z，机匣在 z≈0）
    * ============================================================ */
