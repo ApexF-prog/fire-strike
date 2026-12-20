@@ -9,13 +9,17 @@
   const R = (NS.Render3D = {});
 
   let renderer, scene, camera;
+  let composer = null;     // 后处理（bloom 泛光）
+  let bloomPass = null;
   let worldGroup = null;
   let charMap = {};        // bot.id -> {model, parts, kind, lastX, lastY, phase}
   let viewmodel = null;    // 第一人称枪模
   let viewmodelWpn = null; // 当前武器 id
   let muzzleGlow = null;   // 枪口发光 sprite
+  let muzzleFlame = null;  // 枪口外层火焰 sprite
   let muzzleLight = null;  // 枪口点光源
   let particles = [];      // 特效粒子
+  let tracers = [];        // 曳光弹道
   let glowTex = null;
   let recoil = 0, bobT = 0, reloadAnim = 0;
   const CELL = 2, OFF = 15;
@@ -47,11 +51,40 @@
     scene = new T.Scene();
     camera = new T.PerspectiveCamera(66, canvas.clientWidth / canvas.clientHeight, 0.1, 200);
     scene.add(camera); // 关键：让相机的子节点（枪模）进入场景图
+    // 环境贴图：给 PBR 金属材质提供反射，枪械/写实模型更亮更有质感
+    try {
+      const envC = document.createElement('canvas'); envC.width = 256; envC.height = 128;
+      const eg = envC.getContext('2d');
+      const grd = eg.createLinearGradient(0, 0, 0, 128);
+      grd.addColorStop(0, '#5a6a7a'); grd.addColorStop(0.5, '#2a3440'); grd.addColorStop(1, '#14181e');
+      eg.fillStyle = grd; eg.fillRect(0, 0, 256, 128);
+      for (let i = 0; i < 10; i++) {
+        eg.fillStyle = 'rgba(255,244,214,' + (0.3 + Math.random() * 0.4) + ')';
+        eg.beginPath(); eg.arc(20 + i * 25, 18 + (i % 3) * 16, 8 + Math.random() * 8, 0, Math.PI * 2); eg.fill();
+      }
+      const envTex = new T.CanvasTexture(envC);
+      envTex.mapping = T.EquirectangularReflectionMapping;
+      const pmrem = new T.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromEquirectangular(envTex).texture;
+      pmrem.dispose();
+    } catch (e) { /* 环境贴图失败不影响游戏 */ }
     glowTex = makeGlow();
     muzzleGlow = makeSprite(0xffffff, 0.55);
     muzzleGlow.visible = false;
-    muzzleLight = new T.PointLight(0xffb85c, 0, 8);
-    camera.add(muzzleGlow, muzzleLight);
+    muzzleFlame = makeSprite(0xff8a20, 0.6);
+    muzzleFlame.visible = false;
+    muzzleLight = new T.PointLight(0xffb85c, 0, 10);
+    camera.add(muzzleGlow, muzzleFlame, muzzleLight);
+
+    // 泛光后处理（bloom）：让发光能量纹路 / 枪口火焰 / 英雄级光效真正"炫"起来
+    if (T.EffectComposer && T.UnrealBloomPass && T.RenderPass) {
+      try {
+        composer = new T.EffectComposer(renderer);
+        composer.addPass(new T.RenderPass(scene, camera));
+        bloomPass = new T.UnrealBloomPass(new T.Vector2(canvas.clientWidth, canvas.clientHeight), 0.6, 0.5, 0.9);
+        composer.addPass(bloomPass);
+      } catch (e) { composer = null; }
+    }
   };
 
   function makeSprite(color, opacity) {
@@ -83,16 +116,25 @@
   };
 
   /* ---------- 角色实例 ---------- */
+  function buildParts(bot) {
+    const glb = NS.Models3D.soldierGltf;
+    if (bot.kind !== 'zombie' && glb) {
+      const clone = glb.clone(true);
+      scene.add(clone);
+      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
+    }
+    const p = bot.kind === 'zombie' ? NS.Models3D.buildZombie() : NS.Models3D.buildSoldier(bot.team);
+    scene.add(p.root);
+    return p;
+  }
   function charFor(bot) {
     let c = charMap[bot.id];
     if (!c) {
-      const p = bot.kind === 'zombie' ? NS.Models3D.buildZombie() : NS.Models3D.buildSoldier(bot.team);
-      scene.add(p.root);
+      const p = buildParts(bot);
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };
     } else if (c.kind !== bot.kind || c.team !== bot.team) {
       scene.remove(c.model);
-      const p = bot.kind === 'zombie' ? NS.Models3D.buildZombie() : NS.Models3D.buildSoldier(bot.team);
-      scene.add(p.root);
+      const p = buildParts(bot);
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };
     }
     return c;
@@ -150,21 +192,29 @@
     const bobY = moving ? Math.abs(Math.cos(bobT)) * 0.012 : 0;
     recoil = P.flash > 0 ? 1 : Math.max(0, recoil - 0.12);
     reloadAnim = P.reloading ? Math.min(1, reloadAnim + 0.08) : Math.max(0, reloadAnim - 0.1);
-    viewmodel.position.set(0.32 + bobX, -0.34 + bobY - reloadAnim * 0.18 + recoil * 0.03, -0.65 + recoil * 0.12);
-    viewmodel.rotation.x = recoil * 0.12 - reloadAnim * 0.5;
-    viewmodel.rotation.z = recoil * 0.04;
+    const inspectAnim = P.inspectT > 0 ? Math.sin((1.2 - P.inspectT) / 1.2 * Math.PI) : 0;
+    viewmodel.position.set(0.32 + bobX, -0.34 + bobY - reloadAnim * 0.18 + recoil * 0.03 - inspectAnim * 0.18, -0.65 + recoil * 0.12);
+    viewmodel.rotation.x = recoil * 0.12 - reloadAnim * 0.5 - inspectAnim * 0.4;
+    viewmodel.rotation.z = recoil * 0.04 + inspectAnim * 0.7;
 
-    // 枪口火光 + 光源
+    // 枪口火光 + 光源（多层：白色核心 + 橙红外焰）
     if (P.flash > 0) {
+      const f = Math.min(1, P.flash / 0.06); // 闪光衰减
       muzzleGlow.position.set(0.32, -0.28, -1.05);
       muzzleGlow.visible = true;
-      muzzleGlow.material.opacity = 0.6 + Math.random() * 0.4;
-      const s = 0.5 + Math.random() * 0.5;
+      muzzleGlow.material.opacity = (0.5 + Math.random() * 0.5) * f;
+      const s = (0.4 + Math.random() * 0.4) * f + 0.15;
       muzzleGlow.scale.set(s, s, 1);
+      muzzleFlame.position.set(0.32, -0.28, -1.12);
+      muzzleFlame.visible = true;
+      muzzleFlame.material.opacity = (0.5 + Math.random() * 0.4) * f;
+      const s2 = (0.7 + Math.random() * 0.6) * f;
+      muzzleFlame.scale.set(s2 * 1.6, s2, 1);
       muzzleLight.position.set(0.32, -0.28, -1.0);
-      muzzleLight.intensity = 2.5;
+      muzzleLight.intensity = 3.5 * f;
     } else {
       muzzleGlow.visible = false;
+      muzzleFlame.visible = false;
       muzzleLight.intensity = 0;
     }
   }
@@ -174,14 +224,23 @@
     if (!renderer || !worldGroup) return;
     const P = G.player;
 
-    // 相机（第一人称，lookAt 方案）
+    // 相机（第一人称）
+    const w0 = NS.weapons[P.weapon] || NS.weapons.m4a1;
     const jump = P.onGround ? 0 : Math.sin(Math.max(0, (0.4 - (P.jumpT || 0))) / 0.8 * Math.PI) * 0.55;
-    const px = wx(P.x), pz = wz(P.y), py = EYE + jump;
+    const eyeH = P.crouch ? 1.05 : EYE;
+    const px = wx(P.x), pz = wz(P.y), py = eyeH + jump;
     camera.position.set(px, py, pz);
     const pitchRad = (P.pitch || 0) * Math.PI / 180;
     const Rr = 20;
     camera.lookAt(px + Math.cos(P.ang) * Rr, py + Math.tan(pitchRad) * Rr, pz + Math.sin(P.ang) * Rr);
-    camera.fov = P.fov || 66;
+    // 开镜 FOV
+    let fov = P.fov || 66;
+    if (P.aiming) {
+      if (w0.cat === 'sniper') fov = 20;
+      else if (w0.cat === 'rifle' || w0.cat === 'mg') fov = 48;
+      else fov = 55;
+    }
+    camera.fov = fov;
     camera.updateProjectionMatrix();
 
     // 角色同步 + 动画
@@ -207,21 +266,33 @@
       m.rotation.x = 0;
       m.rotation.y = Math.PI / 2 - bot.ang;
 
-      // 移动检测 → 走路摆腿摆臂
+      // 移动检测 → 动画
       const moved = Math.hypot(bot.x - c.lastX, bot.y - c.lastY);
-      if (moved > 0.0005) {
-        c.phase += dt * (bot.kind === 'zombie' ? 10 : 8);
-        parts.legL.rotation.x = Math.sin(c.phase) * 0.55;
-        parts.legR.rotation.x = -Math.sin(c.phase) * 0.55;
-        if (bot.kind !== 'zombie') { parts.armL.rotation.x = -1.0 + Math.sin(c.phase) * 0.25; parts.armR.rotation.x = -1.0 - Math.sin(c.phase) * 0.25; }
+      if (parts.isGltf) {
+        // GLB 写实模型：整体起伏 + 轻微摇摆（无骨骼动画）
+        if (moved > 0.0005) {
+          c.phase += dt * (bot.kind === 'zombie' ? 10 : 8);
+          m.position.y = Math.abs(Math.sin(c.phase)) * 0.07;
+          m.rotation.z = Math.sin(c.phase) * 0.04;
+        } else {
+          m.position.y *= 0.8;
+          m.rotation.z *= 0.8;
+        }
       } else {
-        parts.legL.rotation.x *= 0.85; parts.legR.rotation.x *= 0.85;
-        if (bot.kind !== 'zombie') { parts.armL.rotation.x = -1.0; parts.armR.rotation.x = -1.0; }
-      }
-      // 僵尸攻击挥臂
-      if (bot.kind === 'zombie' && bot.flash > 0) {
-        parts.armL.rotation.x = -1.5 + Math.sin(performance.now() * 0.05) * 0.3;
-        parts.armR.rotation.x = -1.5 - Math.sin(performance.now() * 0.05) * 0.3;
+        if (moved > 0.0005) {
+          c.phase += dt * (bot.kind === 'zombie' ? 10 : 8);
+          parts.legL.rotation.x = Math.sin(c.phase) * 0.55;
+          parts.legR.rotation.x = -Math.sin(c.phase) * 0.55;
+          if (bot.kind !== 'zombie') { parts.armL.rotation.x = -1.0 + Math.sin(c.phase) * 0.25; parts.armR.rotation.x = -1.0 - Math.sin(c.phase) * 0.25; }
+        } else {
+          parts.legL.rotation.x *= 0.85; parts.legR.rotation.x *= 0.85;
+          if (bot.kind !== 'zombie') { parts.armL.rotation.x = -1.0; parts.armR.rotation.x = -1.0; }
+        }
+        // 僵尸攻击挥臂
+        if (bot.kind === 'zombie' && bot.flash > 0) {
+          parts.armL.rotation.x = -1.5 + Math.sin(performance.now() * 0.05) * 0.3;
+          parts.armR.rotation.x = -1.5 - Math.sin(performance.now() * 0.05) * 0.3;
+        }
       }
       // 枪口闪光（bot 开火）
       if (bot.flash > 0 && bot.kind === 'soldier' && parts.gun) {
@@ -242,19 +313,48 @@
 
     // 爆炸特效监听（在 modes explode 后由 main 触发，这里只做粒子更新）
     updateParticles(dt);
+    updateTracers(dt);
     updateViewmodel(G);
 
-    renderer.render(scene, camera);
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
   };
 
   // 供 modes/外部触发爆炸、命中特效
   R.explode = function (x, y) { spawn('fire', wx(x), 0.5, wz(y), 22); spawn('smoke', wx(x), 0.5, wz(y), 8); };
   R.hit = function (x, y) { spawn('spark', wx(x), 1.0, wz(y), 4); spawn('blood', wx(x), 1.2, wz(y), 3); };
+  // 曳光弹：从玩家枪口沿朝向发射发光弹道
+  R.tracer = function (x, y, ang, pitch) {
+    if (!scene || !glowTex) return;
+    const px = wx(x), pz = wz(y), py = EYE - 0.12;
+    const dx = Math.cos(ang), dz = Math.sin(ang);
+    const m = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0xffd890, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending }));
+    m.scale.set(0.5, 0.07, 1);
+    m.position.set(px + dx * 0.4, py, pz + dz * 0.4);
+    scene.add(m);
+    const sp = 46, vy = Math.tan((pitch || 0) * Math.PI / 180) * sp;
+    tracers.push({ s: m, vx: dx * sp, vy: vy, vz: dz * sp, life: 0, max: 0.32 });
+  };
+  function updateTracers(dt) {
+    for (let i = tracers.length - 1; i >= 0; i--) {
+      const t = tracers[i];
+      t.life += dt;
+      if (t.life >= t.max) { scene.remove(t.s); tracers.splice(i, 1); continue; }
+      t.s.position.x += t.vx * dt;
+      t.s.position.y += t.vy * dt;
+      t.s.position.z += t.vz * dt;
+      t.s.material.opacity = 0.95 * (1 - t.life / t.max);
+      const s = 0.5 * (1 - t.life / t.max) + 0.15;
+      t.s.scale.set(s * 4, 0.06, 1);
+    }
+  }
 
   R.resize = function (canvas) {
     if (!renderer) return;
     renderer.setSize(canvas.clientWidth, canvas.clientHeight);
     camera.aspect = canvas.clientWidth / canvas.clientHeight;
     camera.updateProjectionMatrix();
+    if (composer) composer.setSize(canvas.clientWidth, canvas.clientHeight);
+    if (bloomPass) bloomPass.setSize(canvas.clientWidth, canvas.clientHeight);
   };
 })();

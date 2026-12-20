@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:960px;height:540px;display:block}</style></head>
+<body><canvas id="game"></canvas>
+<div id="st" style="position:fixed;top:0;left:0;color:#0f0;font:14px monospace;z-index:9;background:rgba(0,0,0,0.7);white-space:pre-wrap"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-render.js"></script>
+<script>
+  var log = [];
+  function st(t){ log.push(t); document.getElementById('st').textContent = log.join('\n'); }
+  NS.save = NS.loadSave();
+  NS.Eco.ensureStarter();
+  var canvas = document.getElementById('game');
+  NS.Render3D.init(canvas);
+  NS.Modes.setup('zombie', 'dust');
+  var G = NS.G;
+  NS.Render3D.loadWorld(G);
+  G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0; G.player.pitch = -3;
+
+  NS.Models3D.loadSoldierGltf('../assets/models/soldier.glb', function (m) {
+    if (!m) { st('LOAD FAILED'); document.title='DONE'; return; }
+    st('glb loaded ok');
+    var box = new THREE.Box3().setFromObject(m);
+    var size = box.getSize(new THREE.Vector3());
+    var ctr = box.getCenter(new THREE.Vector3());
+    st('box size=' + size.x.toFixed(2)+','+size.y.toFixed(2)+','+size.z.toFixed(2) + ' min.y=' + box.min.y.toFixed(2) + ' ctr='+ctr.x.toFixed(2)+','+ctr.y.toFixed(2)+','+ctr.z.toFixed(2));
+
+    // 用 charFor 路径，bot 放在玩家正前方 4 格（世界 8 单位）
+    var bot = G.bots[0];
+    bot.x = 16.5; bot.y = 15.5; bot.ang = Math.PI; bot.kind = 'soldier'; bot.team = 'b'; bot.dead = false;
+    for (var i=2;i<G.bots.length;i++){ G.bots[i].x=99; G.bots[i].y=99; G.bots[i].dead=true; }
+    // 玩家稍后退让 bot 在视野中央
+    G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0;
+    for (var i = 0; i < 5; i++) NS.Render3D.frame(G, 0.016);
+    st('frame done, bot.kind=' + bot.kind + ' gltf=' + !!NS.Models3D.soldierGltf);
+    document.title = 'DONE';
+  });
+  setTimeout(function(){ if(document.title!=='DONE'){ st('timeout'); for(var i=0;i<5;i++)NS.Render3D.frame(G,0.016); } }, 20000);
+</script>
+</body></html>

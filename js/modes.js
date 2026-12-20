@@ -50,7 +50,7 @@
         ammo: 30, reserve: 120, reloading: false, reloadT: 0, fireCd: 0, switchCd: 0,
         dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
         velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: NS.save.settings.fov || 66,
-        grenades: 2,
+        grenades: 2, aiming: false, lastWeapon: null, inspectT: 0, crouch: false, walk: false,
       },
       bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.goalVal || 120,
       projectiles: [], bombPlanted: false, bombTimer: 0, bombX: 0, bombY: 0, plantProg: 0,
@@ -165,6 +165,7 @@
     P.fireCd = 60 / s.rpm;
     P.ammo--;
     P.flash = 0.06;
+    if (NS.Render3D && NS.Render3D.tracer) NS.Render3D.tracer(P.x, P.y, P.ang, P.pitch);
     NS.Audio.gunshot({ pitch: NS.rnd(-1, 1), kind: w.cat, dist: 0, vol: 0.8 });
     const burst = w.skills && w.skills.includes('burst') ? 3 : 1;
     for (let b = 0; b < burst; b++) shootOnce(G, P, w, s);
@@ -180,7 +181,8 @@
       if (d > s.range) continue;
       const ang = Math.atan2(bot.y - P.y, bot.x - P.x);
       const diff = Math.abs(NS.angNorm(ang - P.ang));
-      const cone = (w.cat === 'melee' ? 0.5 : s.spread * 6 + 0.03);
+      const aimMul = P.aiming ? 0.35 : 1;
+      const cone = (w.cat === 'melee' ? 0.5 : s.spread * 6 * aimMul + 0.03);
       if (diff > cone) continue;
       if (!NS.Engine.lineClear(P.x, P.y, bot.x, bot.y)) continue;
       if (d < hd) { hd = d; hit = bot; }
@@ -205,16 +207,49 @@
   /* 切枪 */
   Modes.switchWeapon = function (slot) {
     const G = NS.G; if (!G || G.player.dead) return;
-    const id = NS.save.loadout[slot];
+    let id;
+    if (slot === 'grenade') id = 'gr_0'; // 高爆手雷
+    else id = NS.save.loadout[slot];
     if (!id || !NS.weapons[id]) return;
     if (G.player.weapon === id) return;
+    G.player.lastWeapon = G.player.weapon;
     const w = NS.weapons[id];
-    const s = effStats(w);
     G.player.weapon = id;
-    G.player.ammo = w.mag;
-    G.player.reserve = w.mag * 4;
+    G.player.aiming = false;
+    if (w.throw) { G.player.ammo = G.player.grenades; G.player.reserve = 0; }
+    else { G.player.ammo = w.mag; G.player.reserve = w.mag * 4; }
     G.player.reloading = false;
     G.player.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
+    NS.Audio.switchW();
+  };
+
+  /* Q 快速切枪（切回上一个武器） */
+  Modes.quickSwitch = function () {
+    const G = NS.G; if (!G || G.player.dead) return;
+    const last = G.player.lastWeapon;
+    if (!last || !NS.weapons[last] || last === G.player.weapon) return;
+    G.player.lastWeapon = G.player.weapon;
+    const w = NS.weapons[last];
+    G.player.weapon = last;
+    G.player.aiming = false;
+    if (w.throw) { G.player.ammo = G.player.grenades; G.player.reserve = 0; }
+    else { G.player.ammo = w.mag; G.player.reserve = w.mag * 4; }
+    G.player.reloading = false;
+    G.player.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
+    NS.Audio.switchW();
+  };
+
+  /* 右键开镜 */
+  Modes.aim = function (flag) {
+    const G = NS.G; if (!G || G.player.dead) return;
+    G.player.aiming = !!flag;
+    NS.Audio.click();
+  };
+
+  /* F 检视武器（视觉动画占位） */
+  Modes.inspect = function () {
+    const G = NS.G; if (!G || G.player.dead) return;
+    G.player.inspectT = 1.2;
     NS.Audio.switchW();
   };
 
@@ -257,6 +292,7 @@
     if (P.hurt > 0) P.hurt -= dt;
     if (P.fireCd > 0) P.fireCd -= dt;
     if (P.switchCd > 0) P.switchCd -= dt;
+    if (P.inspectT > 0) P.inspectT -= dt;
     if (P.streakTimer > 0) { P.streakTimer -= dt; if (P.streakTimer <= 0) P.streak = 0; }
 
     // 换弹完成

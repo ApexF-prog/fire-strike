@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:960px;height:540px;display:block}</style></head>
+<body><canvas id="game"></canvas>
+<div id="st" style="position:fixed;top:0;left:0;color:#0f0;font:14px monospace;z-index:9;background:rgba(0,0,0,0.6)"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-render.js"></script>
+<script>
+  function st(t){ document.getElementById('st').textContent = t; }
+  NS.save = NS.loadSave();
+  NS.Eco.ensureStarter();
+  var canvas = document.getElementById('game');
+  NS.Render3D.init(canvas);
+  NS.Modes.setup('zombie', 'dust');
+  var G = NS.G;
+  NS.Render3D.loadWorld(G);
+  G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0; G.player.pitch = -3;
+
+  NS.Models3D.loadSoldierGltf('../assets/models/soldier.glb', function (m) {
+    if (!m) { st('load failed'); return; }
+    st('glb loaded, box check...');
+    // 直接 clone 一个放到玩家前方，绕过 charFor
+    var clone = m.clone(true);
+    var wx = function(x){ return (x-15)*2; };
+    var wz = function(y){ return (y-15)*2; };
+    clone.position.set(wx(19), 0, wz(14));
+    clone.rotation.y = Math.PI; // 面向玩家
+    clone.scale.setScalar(1.8);
+    // 通过 Render3D 的 scene 添加？scene 是私有的。改用 frame 机制：先给 bot 摆位
+    // 直接用 charFor 路径验证
+    var bot = G.bots[0];
+    if (bot) { bot.x = 19; bot.y = 14; bot.ang = Math.PI; bot.kind = 'soldier'; bot.team = 'b'; bot.dead = false; }
+    if (G.bots[1]) { G.bots[1].x = 99; G.bots[1].y = 99; G.bots[1].dead = true; }
+    for (var i=2;i<G.bots.length;i++){ G.bots[i].x=99; G.bots[i].y=99; G.bots[i].dead=true; }
+    for (var i = 0; i < 3; i++) NS.Render3D.frame(G, 0.016);
+    st('rendered with charFor');
+    document.title = 'DONE';
+  });
+  setTimeout(function(){ if(document.title!=='DONE'){ st('timeout'); for(var i=0;i<3;i++)NS.Render3D.frame(G,0.016); } }, 20000);
+</script>
+</body></html>

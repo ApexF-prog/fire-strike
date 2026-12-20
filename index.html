@@ -51,6 +51,9 @@
 
     <!-- 底部中央：连杀提示 -->
     <div id="streak"></div>
+
+    <!-- Tab 战绩面板 -->
+    <div id="scoreboard-panel" style="display:none"></div>
   </div>
 
   <!-- 暂停 -->
@@ -96,6 +99,14 @@
   <div id="toast"></div>
 
   <script src="js/lib/three.min.js"></script>
+  <script src="js/lib/GLTFLoader.js"></script>
+  <script src="js/lib/shaders/CopyShader.js"></script>
+  <script src="js/lib/shaders/LuminosityHighPassShader.js"></script>
+  <script src="js/lib/postprocessing/EffectComposer.js"></script>
+  <script src="js/lib/postprocessing/RenderPass.js"></script>
+  <script src="js/lib/postprocessing/ShaderPass.js"></script>
+  <script src="js/lib/postprocessing/MaskPass.js"></script>
+  <script src="js/lib/postprocessing/UnrealBloomPass.js"></script>
   <script src="js/util.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/data.js"></script>

@@ -115,7 +115,8 @@
       dust: { wall: ['#8a7a5c', '#5a4c38'], metal: '#5c6a78', wood: ['#8a6a40', '#5c4528'], ground: ['#b09a6a', ['#9a845a', '#a08b60', '#8a7550']], sky: 0x9fb8cc, fog: 0x9fb8cc },
       factory: { wall: ['#6a6f78', '#44484f'], metal: '#4c5660', wood: ['#7a6a48', '#50432c'], ground: ['#6a7078', ['#5c626a', '#767c84', '#60666e']], sky: 0x7a8794, fog: 0x7a8794 },
       lab: { wall: ['#5c6b78', '#3a4752'], metal: '#4a5866', wood: ['#7a5c40', '#4c3a28'], ground: ['#5c6a6e', ['#4c5a5e', '#667478', '#525f63']], sky: 0x6a8294, fog: 0x6a8294 },
-      ship: { wall: ['#7a8690', '#4c545c'], metal: '#5c6a76', wood: ['#8a7448', '#544828'], ground: ['#7a8088', ['#6a7078', '#848a92', '#707680']], sky: 0x8a9aa8, fog: 0x8a9aa8 },
+      ship: { wall: ['#5c6a7a', '#3a4754'], metal: '#6a7a88', wood: ['#8a7448', '#544828'], ground: ['#6a7680', ['#5c6872', '#7a8690', '#606c76']], sky: 0x8aa0b0, fog: 0x8aa0b0 },
+      festival: { wall: ['#a03a30', '#6a2820'], metal: '#b08a40', wood: ['#8a5a30', '#5c3a20'], ground: ['#7a7468', ['#6a6458', '#8a8478', '#7a7468']], sky: 0xd8b890, fog: 0xd8b890 },
     };
     const P = palette[mapId] || palette.dust;
     const wallTex = M.brickTexture(P.wall[0], P.wall[1]);
@@ -145,9 +146,139 @@
       }
     }
 
+    // 新春广场：红灯笼 + 金柱装饰
+    if (mapId === 'festival') {
+      const lanternMat = lam(0xd03020, { emissive: new T.Color(0xff2a18), emissiveIntensity: 0.55 });
+      const goldMat = lam(0xe0b040);
+      for (let i = 0; i < 10; i++) {
+        const lx = 4 + ((i * 7) % (size - 8));
+        const ly = 4 + ((i * 11) % (size - 8));
+        if (ly >= size || lx >= size || map[ly][lx] !== 0) continue;
+        const pole = new T.Mesh(cylGeo(0.06, 0.07, 3.3, 8), lam(0x5a3020));
+        pole.position.set(wx(lx), 1.65, wz(ly)); pole.castShadow = true;
+        const lantern = new T.Mesh(sphGeo(0.34, 12), lanternMat);
+        lantern.position.set(wx(lx), 2.95, wz(ly));
+        const cap = new T.Mesh(cylGeo(0.11, 0.11, 0.09, 8), goldMat);
+        cap.position.set(wx(lx), 3.32, wz(ly));
+        group.add(pole, lantern, cap);
+      }
+    }
+
+    // ===== 场景装饰：油桶/木箱堆/轮胎/探照灯/旗帜/集装箱，让地图丰满有辨识度 =====
+    const deco = NS.mulberry32(NS.hash32(mapId + '_deco'));
+    const pickSpot = () => {
+      for (let i = 0; i < 80; i++) {
+        const x = 2 + Math.floor(deco() * (size - 4));
+        const y = 2 + Math.floor(deco() * (size - 4));
+        if (map[y][x] === 0) return { x, y };
+      }
+      return null;
+    };
+    function mkBarrel(color) {
+      const b = new T.Group();
+      const body = new T.Mesh(cylGeo(0.32, 0.32, 0.9, 14), lam(color)); body.position.y = 0.45; body.castShadow = true;
+      const r1 = new T.Mesh(cylGeo(0.345, 0.345, 0.06, 14), lam(0x3a3a3e)); r1.position.y = 0.24;
+      const r2 = r1.clone(); r2.position.y = 0.68;
+      const cap = new T.Mesh(cylGeo(0.14, 0.14, 0.05, 10), lam(0x22242a)); cap.position.y = 0.93;
+      b.add(body, r1, r2, cap);
+      return b;
+    }
+    function mkCrateStack() {
+      const b = new T.Group();
+      const c1 = new T.Mesh(boxGeo(1.0, 0.7, 1.0), woodMat); c1.position.y = 0.35; c1.castShadow = true;
+      const c2 = new T.Mesh(boxGeo(0.9, 0.6, 0.9), woodMat); c2.position.set(0.05, 1.0, -0.02); c2.rotation.y = 0.5; c2.castShadow = true;
+      b.add(c1, c2);
+      return b;
+    }
+    function mkTire() {
+      const t = new T.Mesh(new T.TorusGeometry(0.4, 0.15, 10, 18), lam(0x1c1e22));
+      t.rotation.x = Math.PI / 2; t.castShadow = true;
+      return t;
+    }
+    function mkLamp() {
+      const b = new T.Group();
+      const pole = new T.Mesh(cylGeo(0.05, 0.06, 3.4, 8), lam(0x2a2e34)); pole.position.y = 1.7; pole.castShadow = true;
+      const head = new T.Mesh(boxGeo(0.3, 0.16, 0.16), lam(0x3a3e44, { emissive: new T.Color(0xffe0a0), emissiveIntensity: 0.7 })); head.position.set(0.22, 3.42, 0);
+      const light = new T.PointLight(0xffe8b0, 0.6, 7); light.position.set(0.22, 3.3, 0);
+      b.add(pole, head, light);
+      return b;
+    }
+    // 通用油桶
+    for (let i = 0; i < 12; i++) {
+      const p = pickSpot(); if (!p) continue;
+      const b = mkBarrel(NS.pick([0x7a3a2a, 0x2a4a6e, 0x3a5a34, 0x6e5a2a]));
+      b.position.set(wx(p.x), 0, wz(p.y));
+      b.rotation.y = deco() * Math.PI * 2;
+      group.add(b);
+    }
+    // 木箱堆
+    for (let i = 0; i < 8; i++) {
+      const p = pickSpot(); if (!p) continue;
+      const c = mkCrateStack();
+      c.position.set(wx(p.x), 0, wz(p.y));
+      c.rotation.y = deco() * Math.PI * 2;
+      group.add(c);
+    }
+    // 轮胎
+    for (let i = 0; i < 6; i++) {
+      const p = pickSpot(); if (!p) continue;
+      const t = mkTire();
+      t.position.set(wx(p.x), 0.2, wz(p.y));
+      group.add(t);
+    }
+    // 探照灯（少量，含点光源）
+    for (let i = 0; i < 3; i++) {
+      const p = pickSpot(); if (!p) continue;
+      const l = mkLamp();
+      l.position.set(wx(p.x), 0, wz(p.y));
+      group.add(l);
+    }
+    // 地图特有装饰
+    if (mapId === 'ship') {
+      // 集装箱堆（蓝/红/灰，货轮甲板）
+      const contCols = [0x2a5a8a, 0x8a3a2a, 0x5a6a6e, 0x2a6a4a];
+      for (let i = 0; i < 6; i++) {
+        const p = pickSpot(); if (!p) continue;
+        const c = new T.Mesh(boxGeo(2.2, 2.0, 1.6), lam(NS.pick(contCols)));
+        c.position.set(wx(p.x), 1.0, wz(p.y));
+        c.rotation.y = deco() * Math.PI * 2; c.castShadow = true; c.receiveShadow = true;
+        const rib = new T.Mesh(boxGeo(2.25, 0.12, 1.62), lam(0x33404a)); rib.position.y = 0; c.add(rib);
+        group.add(c);
+      }
+    } else if (mapId === 'festival') {
+      // 春联红条 + 金柱 + 地面红毯
+      const redMat = lam(0xc02018);
+      const goldMat2 = lam(0xe0b040);
+      for (let i = 0; i < 6; i++) {
+        const p = pickSpot(); if (!p) continue;
+        const pillar = new T.Mesh(cylGeo(0.22, 0.24, 3.0, 12), lam(0x8a2a20)); pillar.position.y = 1.5; pillar.castShadow = true;
+        const band = new T.Mesh(cylGeo(0.25, 0.25, 0.1, 12), goldMat2); band.position.y = 1.5;
+        const top = new T.Mesh(cylGeo(0.28, 0.18, 0.3, 12), goldMat2); top.position.y = 3.05;
+        pillar.add(band, top);
+        pillar.position.set(wx(p.x), 0, wz(p.y));
+        group.add(pillar);
+      }
+      // 灯笼点光源
+      for (let i = 0; i < 4; i++) {
+        const p = pickSpot(); if (!p) continue;
+        const pl = new T.PointLight(0xff6040, 0.5, 6);
+        pl.position.set(wx(p.x), 2.6, wz(p.y));
+        group.add(pl);
+      }
+    } else if (mapId === 'dust') {
+      // 沙袋掩体
+      for (let i = 0; i < 8; i++) {
+        const p = pickSpot(); if (!p) continue;
+        const bag = new T.Mesh(boxGeo(1.1, 0.4, 0.5), lam(0x9a8a5a));
+        bag.position.set(wx(p.x), 0.2, wz(p.y));
+        bag.rotation.y = deco() * Math.PI * 2; bag.castShadow = true;
+        group.add(bag);
+      }
+    }
+
     const amb = new T.AmbientLight(0x93a4c0, 0.62);
     const hemi = new T.HemisphereLight(P.sky, 0x3a3020, 0.5);
-    const sun = new T.DirectionalLight(0xfff2d0, 0.95);
+    const sun = new T.DirectionalLight(0xfff2d0, 0.75);
     sun.position.set(18, 28, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -306,73 +437,127 @@
 
   function gunBodyColor(w) {
     const r = w.rarity || 0;
-    return [0x2e3238, 0x3a4038, 0x33424f, 0x4a3a66, 0x5c4a30, 0x4a2f3a][r] || 0x2e3238;
+    // 普通灰 → 精英绿 → 稀有蓝 → 英雄暗金 → 传说橙金 → 史诗红金
+    return [0x2e3238, 0x3a4038, 0x33424f, 0x6b5327, 0x7a5620, 0x5c2a26][r] || 0x2e3238;
   }
   function heroGlow(w) { return (w.rarity || 0) >= 3; }
+  // 发光能量材质（枪身灯带/能量纹路）
+  function energyMat(color, intensity) {
+    return new T.MeshStandardMaterial({ color: color, emissive: new T.Color(color), emissiveIntensity: intensity || 1.0, roughness: 0.3, metalness: 0.4 });
+  }
+  // 高光金属（枪口/导轨等精细件）
+  function chrome(rough) { return new T.MeshStandardMaterial({ color: 0xdfe6ee, roughness: rough || 0.2, metalness: 0.75 }); }
 
   M.buildGun = function (w) {
     const g = new T.Group();
     const cat = w.cat || 'rifle';
-    const body = gunBodyColor(w);
-    const glow = heroGlow(w);
-    const accent = NS.RARITY ? NS.RARITY[w.rarity || 0].color : '#ffffff';
-    const matBody = steel(body, 0.5, 0.6);
-    const matDark = steel(GUN_METAL2, 0.5, 0.7);
-    const matSteel = steel(GUN_STEEL, 0.45, 0.8);
+    const rar = w.rarity || 0;
+    const isHero = rar >= 3;
+    const accent = NS.RARITY ? NS.RARITY[rar].color : '#ffffff';
+    const acc = new T.Color(accent);
 
+    // 每把枪基于 id 哈希做独特差异化（皮肤色 / 配件组合）
     const rnd = NS.lcg(NS.hash32(w.id || w.name || 'x'));
-    const hasSilencer = rnd() < 0.18 && (cat === 'pistol' || cat === 'smg' || cat === 'rifle');
-    const hasScope = rnd() < 0.3 && (cat === 'rifle' || cat === 'sniper');
-    const hasGrip = rnd() < 0.3 && (cat === 'rifle' || cat === 'smg');
+    // 皮肤色库：让每把枪主色各不相同（金属军械色系）
+    const SKINS = [0x3a4048, 0x4a4a3c, 0x3a3a46, 0x4a3a2c, 0x384430, 0x44302c, 0x2c3a44, 0x4a4630, 0x344048, 0x463a48];
+    let body;
+    if (isHero) body = new T.Color(0x6b5327);                          // 英雄级暗金
+    else if (rar >= 4) body = new T.Color(0x7a5620);                   // 传说橙金
+    else {
+      body = new T.Color(SKINS[Math.floor(rnd() * SKINS.length)]);     // 每把枪独特皮肤色
+      if (rar >= 2) body.lerp(new T.Color(acc), 0.3);                  // 稀有度色融入
+    }
+    body.offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.2) * 0.1, (rnd() - 0.5) * 0.06);
 
-    function box(w2, h2, d2, mat, x, y, z, rx) {
+    // 材质：英雄级更高金属度 + 金色发光；普通武器也保留金属反光与微光纹路
+    const matBody = new T.MeshStandardMaterial({ color: body, roughness: isHero ? 0.28 : 0.38, metalness: isHero ? 0.72 : 0.55 });
+    const matDark = steel(GUN_METAL2, 0.5, 0.65);
+    const matSteel = steel(GUN_STEEL, 0.35, 0.62);
+    const matChrome = chrome();
+    // 发光能量色：普通青 / 精英绿 / 稀有蓝 / 英雄金 / 传说橙 / 史诗红（鲜明科技感，且亮度高利于 bloom）
+    const GLOW_COLORS = [0x55e0ff, 0x4fd17a, 0x4da3ff, 0xffc24d, 0xffb84d, 0xff4d6a];
+    const glowColor = new T.Color(GLOW_COLORS[rar] || 0x55e0ff);
+    const glowI = isHero ? 1.5 : (rar >= 2 ? 0.9 : 0.7);            // 全部武器都有发光科技纹路
+    const matGlow = energyMat(glowColor, glowI);
+    const matWood = lam(WOOD); const matWood2 = lam(WOOD2);
+
+    // 差异化配件（每把枪随机组合，保证"每把不一样"）
+    const hasSilencer = rnd() < 0.22 && (cat === 'pistol' || cat === 'smg' || cat === 'rifle');
+    const hasScope = rnd() < 0.4 && (cat === 'rifle' || cat === 'sniper');
+    const hasGrip = rnd() < 0.35 && (cat === 'rifle' || cat === 'smg');
+    const hasLaser = rnd() < 0.45 && (cat === 'rifle' || cat === 'smg' || cat === 'pistol');
+    const hasHolo = rnd() < 0.3 && cat === 'rifle';
+
+    function box(w2, h2, d2, mat, x, y, z, rx, ry, rz) {
       const m = new T.Mesh(boxGeo(w2, h2, d2), mat); m.position.set(x || 0, y || 0, z || 0);
-      if (rx) m.rotation.x = rx; g.add(m); return m;
+      if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+      g.add(m); return m;
     }
     function cyl(rt, rb, h, mat, x, y, z, alongZ) {
-      const m = new T.Mesh(cylGeo(rt, rb, h, 14), mat); m.position.set(x || 0, y || 0, z || 0);
+      const m = new T.Mesh(cylGeo(rt, rb, h, 18), mat); m.position.set(x || 0, y || 0, z || 0);
       if (alongZ) m.rotation.x = Math.PI / 2; g.add(m); return m;
+    }
+    // 发光能量灯带（沿 Z 的细条，枪身科技感）。用 MeshBasicMaterial 保证第一人称可见、自发光。
+    const matGlowCore = new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
+    function strip(w2, h2, d2, x, y, z) {
+      if (glowI <= 0) return;
+      box(w2, h2, d2, matGlow, x, y, z);        // 光晕底座（emissive）
+      box(w2 * 0.6, h2 * 0.6, d2, matGlowCore, x, y, z); // 核心亮线
+    }
+    // 枪口发光环（第一人称正前方可见的科技光效）
+    function muzzleRing(z, r) {
+      if (glowI <= 0) return;
+      const ring = new T.Mesh(new T.TorusGeometry(r || 0.04, 0.012, 8, 20), matGlowCore);
+      ring.rotation.x = Math.PI / 2; ring.position.set(0, 0, z); g.add(ring);
     }
 
     switch (cat) {
       case 'sniper': {
         // AWM 狙击：长枪管 + 枪栓 + 瞄准镜 + 托腮枪托 + 两脚架
-        box(0.09, 0.1, 0.42, matBody, 0, 0, 0);           // 机匣
-        box(0.07, 0.07, 0.2, matDark, 0, -0.04, 0.05);   // 下机匣
-        cyl(0.026, 0.026, 0.85, matSteel, 0, 0, 0.63, true); // 长枪管
-        cyl(0.034, 0.034, 0.09, matDark, 0, 0, 1.05, true);  // 制退器
-        box(0.05, 0.05, 0.06, matSteel, 0.05, 0.02, -0.12);  // 枪栓
-        box(0.06, 0.1, 0.28, 0x3a4a36, 0, -0.05, -0.28);      // 绿枪托
-        box(0.09, 0.05, 0.16, 0x3a4a36, 0, 0.05, -0.34);      // 托腮板
-        cyl(0.035, 0.035, 0.34, matDark, 0, 0.12, 0.02, true); // 瞄准镜管
-        cyl(0.05, 0.05, 0.08, matSteel, 0, 0.12, 0.2, true);   // 物镜
-        cyl(0.045, 0.045, 0.06, matSteel, 0, 0.12, -0.16, true); // 目镜
-        box(0.05, 0.16, 0.07, matDark, 0, -0.12, 0.1, -0.15); // 握把
-        box(0.04, 0.04, 0.3, matDark, 0, 0.075, -0.05);       // 导轨
-        box(0.04, 0.16, 0.03, matDark, -0.12, -0.14, 0.5);    // 两脚架 L
-        box(0.04, 0.16, 0.03, matDark, 0.12, -0.14, 0.5);     // 两脚架 R
-        box(0.05, 0.09, 0.08, matDark, 0, -0.1, -0.1);        // 弹匣
+        box(0.09, 0.1, 0.44, matBody, 0, 0, 0);                 // 机匣
+        box(0.07, 0.07, 0.2, matDark, 0, -0.04, 0.05);          // 下机匣
+        cyl(0.026, 0.026, 0.85, matSteel, 0, 0, 0.64, true);    // 长枪管
+        cyl(0.03, 0.03, 0.09, matChrome, 0, 0, 1.06, true);     // 制退器（高光）
+        box(0.05, 0.05, 0.06, matChrome, 0.05, 0.02, -0.12);    // 枪栓
+        box(0.06, 0.1, 0.28, matWood, 0, -0.05, -0.28);         // 枪托
+        box(0.09, 0.05, 0.16, matWood2, 0, 0.05, -0.34);        // 托腮板
+        cyl(0.035, 0.035, 0.34, matDark, 0, 0.12, 0.02, true);  // 瞄准镜管
+        cyl(0.05, 0.05, 0.08, matChrome, 0, 0.12, 0.2, true);   // 物镜
+        cyl(0.045, 0.045, 0.06, matChrome, 0, 0.12, -0.16, true);// 目镜
+        box(0.05, 0.16, 0.07, matDark, 0, -0.12, 0.1, -0.15);   // 握把
+        box(0.04, 0.04, 0.3, matDark, 0, 0.075, -0.05);         // 导轨
+        box(0.04, 0.16, 0.03, matDark, -0.12, -0.14, 0.5);      // 两脚架 L
+        box(0.04, 0.16, 0.03, matDark, 0.12, -0.14, 0.5);       // 两脚架 R
+        box(0.05, 0.09, 0.08, matDark, 0, -0.1, -0.1);          // 弹匣
+        strip(0.02, 0.012, 0.4, 0.046, 0.062, 0);               // 机匣顶能量纹
+        strip(0.012, 0.02, 0.4, 0, 0, 0);                        // 侧面能量纹
+        muzzleRing(1.08, 0.034);
         break;
       }
       case 'shotgun': {
         // 泵动霰弹枪：粗枪管 + 弹仓 + 木质泵 + 木托
-        box(0.08, 0.09, 0.36, matBody, 0, 0, 0);
-        cyl(0.034, 0.034, 0.55, matSteel, 0, 0, 0.45, true); // 枪管
-        cyl(0.028, 0.028, 0.42, matDark, 0, -0.04, 0.4, true); // 弹仓管
-        box(0.07, 0.06, 0.18, WOOD, 0, -0.02, 0.16);          // 木泵
-        box(0.07, 0.1, 0.26, WOOD2, 0, -0.04, -0.26);          // 木托
-        box(0.05, 0.13, 0.07, matDark, 0, -0.11, 0.1, -0.15); // 握把
+        box(0.08, 0.09, 0.38, matBody, 0, 0, 0);
+        cyl(0.034, 0.034, 0.55, matSteel, 0, 0, 0.46, true);    // 枪管
+        cyl(0.028, 0.028, 0.42, matDark, 0, -0.04, 0.4, true);  // 弹仓管
+        cyl(0.032, 0.032, 0.05, matChrome, 0, 0, 0.74, true);   // 枪口
+        box(0.07, 0.06, 0.18, matWood, 0, -0.02, 0.16);         // 木泵
+        box(0.07, 0.1, 0.26, matWood2, 0, -0.04, -0.26);        // 木托
+        box(0.05, 0.13, 0.07, matDark, 0, -0.11, 0.1, -0.15);   // 握把
+        strip(0.018, 0.012, 0.34, 0, 0.05, 0);
         break;
       }
       case 'mg': {
         // M249 轻机枪：粗枪管 + 弹链盒 + 提把 + 两脚架
         box(0.11, 0.13, 0.5, matBody, 0, 0, 0);
         cyl(0.034, 0.034, 0.7, matSteel, 0, 0, 0.58, true);
-        box(0.1, 0.13, 0.32, 0x3f4a33, 0, 0.09, -0.03);      // 弹链盒
-        box(0.05, 0.05, 0.24, matDark, 0, 0.15, 0.02);       // 提把
-        box(0.04, 0.22, 0.04, matDark, -0.13, -0.15, 0.45);  // 两脚架 L
-        box(0.04, 0.22, 0.04, matDark, 0.13, -0.15, 0.45);   // 两脚架 R
-        box(0.06, 0.14, 0.08, matDark, 0, -0.12, 0.08, -0.15); // 握把
+        cyl(0.036, 0.036, 0.05, matChrome, 0, 0, 0.94, true);   // 枪口
+        box(0.1, 0.13, 0.32, matDark, 0, 0.09, -0.03);          // 弹链盒
+        box(0.05, 0.05, 0.24, matDark, 0, 0.15, 0.02);          // 提把
+        box(0.04, 0.22, 0.04, matDark, -0.13, -0.15, 0.45);     // 两脚架 L
+        box(0.04, 0.22, 0.04, matDark, 0.13, -0.15, 0.45);      // 两脚架 R
+        box(0.06, 0.14, 0.08, matDark, 0, -0.12, 0.08, -0.15);  // 握把
+        strip(0.02, 0.014, 0.46, 0, 0.075, 0);
+        strip(0.014, 0.02, 0.46, 0, 0, 0);
         break;
       }
       case 'smg': {
@@ -380,90 +565,135 @@
           // P90 bullpup
           box(0.13, 0.15, 0.42, matBody, 0, 0, 0);
           cyl(0.022, 0.022, 0.26, matSteel, 0, 0, 0.32, true);
-          box(0.07, 0.06, 0.3, matDark, 0, 0.12, 0);        // 顶部弹匣
+          cyl(0.024, 0.024, 0.04, matChrome, 0, 0, 0.46, true);
+          box(0.07, 0.06, 0.3, matDark, 0, 0.12, 0);            // 顶部弹匣
           box(0.06, 0.12, 0.08, matDark, 0, -0.1, 0.1, -0.15);
+          strip(0.02, 0.012, 0.4, 0.066, 0.05, 0);
         } else {
           // MP5 风格
           box(0.08, 0.1, 0.36, matBody, 0, 0, 0);
           cyl(0.02, 0.02, 0.38, matSteel, 0, 0, 0.35, true);
-          cyl(0.018, 0.018, 0.06, matDark, 0, 0, 0.56, true); // 消焰器
-          box(0.05, 0.15, 0.09, matDark, 0, -0.1, -0.02);   // 直弹匣
+          cyl(0.02, 0.02, 0.06, matChrome, 0, 0, 0.56, true);  // 消焰器
+          box(0.05, 0.15, 0.09, matDark, 0, -0.1, -0.02);      // 直弹匣
           box(0.05, 0.12, 0.06, matDark, 0, -0.1, 0.1, -0.15); // 握把
-          box(0.05, 0.06, 0.2, matDark, 0, 0.03, -0.26);    // 折叠托
+          box(0.05, 0.06, 0.2, matDark, 0, 0.03, -0.26);       // 折叠托
+          strip(0.016, 0.012, 0.32, 0, 0.06, 0);
         }
         break;
       }
       case 'pistol': {
         const isDeagle = w.name && w.name.indexOf('沙漠') >= 0;
-        const slide = isDeagle ? steel(0x9aa4b0, 0.35, 0.9) : matBody;
-        box(0.06, 0.07, isDeagle ? 0.24 : 0.2, slide, 0, 0, 0); // 套筒
-        cyl(0.02, 0.02, 0.08, matSteel, 0, 0, isDeagle ? 0.15 : 0.13, true); // 枪管
-        box(0.055, 0.14, 0.08, matDark, 0, -0.09, -0.02, -0.22); // 握把
-        box(0.03, 0.05, 0.02, matSteel, 0, 0.05, 0.04);      // 准星
-        box(0.05, 0.03, 0.02, matSteel, 0, 0.05, -0.09);     // 照门
+        const slide = isDeagle ? steel(0xaab4c0, 0.3, 0.95) : matBody;
+        box(0.06, 0.07, isDeagle ? 0.26 : 0.2, slide, 0, 0, 0);   // 套筒
+        cyl(0.02, 0.02, 0.08, matChrome, 0, 0, isDeagle ? 0.16 : 0.13, true); // 枪管
+        box(0.055, 0.14, 0.08, matDark, 0, -0.09, -0.02, -0.22);  // 握把
+        box(0.03, 0.05, 0.02, matChrome, 0, 0.05, 0.04);          // 准星
+        box(0.05, 0.03, 0.02, matChrome, 0, 0.05, -0.09);         // 照门
+        strip(0.014, 0.012, 0.16, 0, 0.05, 0);
         break;
       }
       case 'melee': {
         const n = w.name || '';
         if (n.indexOf('太刀') >= 0 || n.indexOf('军刀') >= 0 || n.indexOf('弯刀') >= 0 || n.indexOf('青龙') >= 0 || n.indexOf('镰刀') >= 0) {
-          const blade = new T.Mesh(boxGeo(0.05, 0.55, 0.02), steel(0xc8d2dc, 0.3, 0.95));
+          const blade = new T.Mesh(boxGeo(0.05, 0.55, 0.02), steel(0xd4dee8, 0.22, 0.98));
           blade.position.set(0, 0.32, 0); blade.rotation.z = 0.25; g.add(blade);
+          strip(0.012, 0.5, 0.024, 0, 0.32, 0);                    // 刀身能量纹
           box(0.04, 0.22, 0.04, lam(0x2a2a26), 0, -0.12, 0);
           box(0.1, 0.04, 0.05, matSteel, 0, -0.02, 0);
         } else if (n.indexOf('斧') >= 0) {
-          box(0.05, 0.4, 0.05, lam(WOOD), 0, -0.15, 0);
-          box(0.3, 0.16, 0.06, steel(0x6a7480), 0, 0.1, 0);
+          box(0.05, 0.4, 0.05, matWood, 0, -0.15, 0);
+          box(0.3, 0.16, 0.06, steel(0x8a94a0), 0, 0.1, 0);
+          strip(0.02, 0.1, 0.08, 0, 0.1, 0);
         } else {
-          const blade = new T.Mesh(boxGeo(0.035, 0.26, 0.02), steel(0xc8d2dc, 0.3, 0.95));
+          const blade = new T.Mesh(boxGeo(0.035, 0.26, 0.02), steel(0xd4dee8, 0.22, 0.98));
           blade.position.set(0, 0.18, 0); g.add(blade);
+          strip(0.01, 0.22, 0.024, 0, 0.18, 0);
           box(0.045, 0.14, 0.045, lam(0x2a2a26), 0, -0.05, 0);
         }
         break;
       }
       case 'grenade': {
-        const bd = new T.Mesh(sphGeo(0.09, 16), lam(0x3a4a3a)); bd.position.set(0, 0, 0); g.add(bd);
-        cyl(0.02, 0.02, 0.05, matSteel, 0, 0.1, 0);
-        box(0.04, 0.05, 0.02, matSteel, 0, 0.14, 0);
+        const bd = new T.Mesh(sphGeo(0.09, 18), lam(0x4a5a44)); bd.position.set(0, 0, 0); g.add(bd);
+        cyl(0.02, 0.02, 0.05, matChrome, 0, 0.1, 0);
+        box(0.04, 0.05, 0.02, matChrome, 0, 0.14, 0);
+        if (glowI > 0) { const ring = new T.Mesh(new T.TorusGeometry(0.1, 0.012, 8, 20), matGlow); g.add(ring); }
         break;
       }
       case 'rifle':
       default: {
         const isAK = w.name && (w.name.indexOf('AK') >= 0 || w.id === 'ak47');
-        box(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);          // 上机匣
-        box(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);        // 下机匣
+        box(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);                 // 上机匣
+        box(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);               // 下机匣
         cyl(0.024, 0.024, isAK ? 0.42 : 0.4, matSteel, 0, 0.02, isAK ? 0.42 : 0.4, true); // 枪管
-        cyl(0.03, 0.03, 0.05, matDark, 0, 0.02, isAK ? 0.62 : 0.6, true); // 枪口装置
+        cyl(0.028, 0.028, 0.06, matChrome, 0, 0.02, isAK ? 0.62 : 0.6, true); // 枪口装置
         if (isAK) {
-          // AK：木护木 + 木托 + 弯弹匣
-          box(0.08, 0.08, 0.26, lam(WOOD), 0, 0, 0.24);     // 木护木
-          box(0.07, 0.09, 0.24, lam(WOOD2), 0, 0.02, -0.3); // 木托
-          box(0.05, 0.14, 0.1, lam(0x3a2a20), 0, -0.12, -0.02); // 弹匣直段
-          box(0.05, 0.09, 0.1, lam(0x3a2a20), 0, -0.19, 0.05, 0.5); // 弹匣前倾段
+          box(0.08, 0.08, 0.26, matWood, 0, 0, 0.24);              // 木护木
+          box(0.07, 0.09, 0.24, matWood2, 0, 0.02, -0.3);          // 木托
+          box(0.05, 0.14, 0.1, lam(0x4a3a28), 0, -0.12, -0.02);    // 弹匣直段
+          box(0.05, 0.09, 0.1, lam(0x4a3a28), 0, -0.19, 0.05, 0.5);// 弹匣前倾段
         } else {
-          // M4：皮轨护木 + 直弹匣 + 伸缩托
-          box(0.075, 0.07, 0.24, matDark, 0, 0, 0.2);       // 护木
-          box(0.03, 0.03, 0.34, matDark, 0, 0.08, 0.02);    // 皮轨
-          box(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02, 0.1); // 直弹匣
-          box(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.26);   // 枪托
-          box(0.07, 0.1, 0.04, matDark, 0, 0.02, -0.36);    // 托垫
+          box(0.075, 0.07, 0.24, matDark, 0, 0, 0.2);              // 护木
+          box(0.03, 0.03, 0.34, matDark, 0, 0.08, 0.02);           // 皮轨
+          box(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02, 0.1);    // 直弹匣
+          box(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.26);          // 枪托
+          box(0.07, 0.1, 0.04, matDark, 0, 0.02, -0.36);           // 托垫
         }
-        box(0.05, 0.13, 0.07, matDark, 0, -0.1, 0.12, -0.15); // 握把
-        box(0.035, 0.05, 0.03, matSteel, 0, 0.08, isAK ? 0.6 : 0.58); // 准星
-        if (hasScope) { cyl(0.03, 0.03, 0.2, matDark, 0, 0.13, 0.02, true); }
-        if (hasSilencer) { cyl(0.028, 0.028, 0.2, matDark, 0, 0.02, 0.7, true); }
+        box(0.05, 0.13, 0.07, matDark, 0, -0.1, 0.12, -0.15);      // 握把
+        box(0.035, 0.05, 0.03, matChrome, 0, 0.08, isAK ? 0.6 : 0.58); // 准星
+        // 机匣顶能量纹路 + 侧面
+        strip(0.02, 0.012, 0.46, 0, 0.075, 0);
+        strip(0.012, 0.02, 0.46, 0, 0, 0);
+        muzzleRing(isAK ? 0.64 : 0.62, 0.036);
+        if (hasScope) { cyl(0.03, 0.03, 0.2, matDark, 0, 0.13, 0.02, true); cyl(0.036, 0.036, 0.04, matChrome, 0, 0.13, 0.13, true); }
+        if (hasHolo) { box(0.04, 0.04, 0.06, matDark, 0, 0.12, -0.02); box(0.03, 0.03, 0.01, matGlow, 0, 0.12, 0.015); }
+        if (hasSilencer) { cyl(0.03, 0.03, 0.22, matDark, 0, 0.02, 0.72, true); }
         if (hasGrip) box(0.04, 0.1, 0.04, matDark, 0, -0.11, 0.26);
+        if (hasLaser) { const ls = new T.Mesh(boxGeo(0.03, 0.03, 0.07), matDark); ls.position.set(0.03, -0.06, 0.28); g.add(ls); const lp = new T.Mesh(sphGeo(0.012, 8), matGlow); lp.position.set(0.03, -0.06, 0.32); g.add(lp); }
         break;
       }
     }
 
-    // 稀有度装饰条 + 英雄级光效
-    if (w.rarity > 0) box(0.018, 0.018, 0.5, lam(accent, { emissive: new T.Color(accent), emissiveIntensity: 0.6 }), 0.055, 0.05, 0);
-    if (glow) {
-      const halo = new T.Mesh(sphGeo(0.18, 14), new T.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.22, depthWrite: false }));
+    // 稀有度装饰条 + 英雄级金色光效
+    if (rar > 0) box(0.018, 0.018, 0.5, energyMat(acc, 0.9), 0.055, 0.05, 0);
+    if (isHero) {
+      // 英雄级：金色包边光晕 + 强发光能量环
+      const halo = new T.Mesh(sphGeo(0.2, 16), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.2, depthWrite: false, blending: T.AdditiveBlending }));
       halo.position.set(0, 0, 0.1); g.add(halo);
+      const ring = new T.Mesh(new T.TorusGeometry(0.14, 0.012, 8, 24), energyMat(glowColor, 1.6));
+      ring.rotation.x = Math.PI / 2; ring.position.set(0, 0, 0.05); g.add(ring);
     }
 
     g.traverse(o2 => { if (o2.isMesh) { o2.castShadow = true; } });
     return g;
   };
+  /* ============================================================
+   * 外部 GLB 模型加载（写实军人，AI 生成）
+   * ============================================================ */
+  M.soldierGltf = null;
+  M.loadSoldierGltf = function (url, cb) {
+    if (M.soldierGltf) { if (cb) cb(M.soldierGltf); return; }
+    if (!T.GLTFLoader) { if (cb) cb(null); return; }
+    const loader = new T.GLTFLoader();
+    loader.load(url, (gltf) => {
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const box = new T.Box3().setFromObject(model);
+      const size = box.getSize(new T.Vector3());
+      if (size.y <= 0) { if (cb) cb(null); return; }
+      const scale = 1.8 / size.y; // 目标身高 1.8 游戏单位
+      // 用容器 Group 承载「缩放 + 脚底落地」，保留模型内部 node 旋转不变。
+      // 这样 clone 后 holder 的 scale/position 都是默认值，游戏帧里设置 holder 位置不会破坏适配。
+      const holder = new T.Group();
+      model.scale.setScalar(scale);
+      model.position.y = -box.min.y * scale;   // 脚底落到 y=0
+      model.position.x = -box.getCenter(new T.Vector3()).x * scale;
+      model.position.z = -box.getCenter(new T.Vector3()).z * scale;
+      model.updateMatrixWorld(true);
+      model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      holder.add(model);
+      M.soldierGltf = holder;
+      if (cb) cb(holder);
+    }, undefined, () => { if (cb) cb(null); });
+  };
+
 })();

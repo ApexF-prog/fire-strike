@@ -29,26 +29,35 @@
       if (e.code === 'Digit1') NS.Modes.switchWeapon('primary');
       if (e.code === 'Digit2') NS.Modes.switchWeapon('secondary');
       if (e.code === 'Digit3') NS.Modes.switchWeapon('melee');
+      if (e.code === 'Digit4') NS.Modes.switchWeapon('grenade');
+      if (e.code === 'KeyQ') NS.Modes.quickSwitch();
       if (e.code === 'KeyG') NS.Modes.throwGrenade();
-      if (e.code === 'KeyF') { if (NS.G && NS.G.cfg.bomb) NS.Modes.plant(); }
+      if (e.code === 'KeyE') { if (NS.G && NS.G.cfg.bomb) NS.Modes.plant(); }
+      if (e.code === 'KeyF') NS.Modes.inspect();
+      if (e.code === 'Tab') { NS.UI.toggleScoreboard(NS.G); e.preventDefault(); }
       if (e.code === 'Escape') { unlock(); showPause(); }
     });
-    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab') NS.UI.hideScoreboard(); });
     canvas.addEventListener('mousedown', (e) => {
       if (state !== 'playing') return;
       if (!locked) { lock(); return; }
-      mouseDown = true;
-      const G = NS.G; if (!G) return;
-      const w = NS.weapons[G.player.weapon];
-      if (w && w.auto) mouseDown = true; else NS.Modes.fire();
+      if (e.button === 2) { NS.Modes.aim(true); return; }
+      if (e.button === 0) {
+        mouseDown = true;
+        const G = NS.G; if (!G) return;
+        const w = NS.weapons[G.player.weapon];
+        if (w && w.auto) mouseDown = true; else NS.Modes.fire();
+      }
     });
-    window.addEventListener('mouseup', () => { mouseDown = false; });
+    window.addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; if (e.button === 2) NS.Modes.aim(false); });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
       if (!locked || state !== 'playing') return;
       const sens = NS.save.settings.sens || 1;
       const G = NS.G; if (!G) return;
-      G.player.ang = NS.angNorm(G.player.ang + e.movementX * 0.0022 * sens);
-      G.player.pitch = NS.clamp(G.player.pitch - e.movementY * 0.0016 * sens, -80, 80);
+      const aimMul = G.player.aiming ? 0.45 : 1; // 开镜降灵敏度
+      G.player.ang = NS.angNorm(G.player.ang + e.movementX * 0.0022 * sens * aimMul);
+      G.player.pitch = NS.clamp(G.player.pitch - e.movementY * 0.0016 * sens * aimMul, -80, 80);
     });
     canvas.addEventListener('click', () => { if (state === 'playing' && !locked) lock(); });
   }
@@ -100,7 +109,13 @@
     if (!P.dead) {
       const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
       const eff = NS.Modes.__eff ? NS.Modes.__eff(w) : { move: w.move };
-      const speed = P.speed * eff.move;
+      let speed = P.speed * eff.move;
+      const crouching = !!(keys['ControlLeft'] || keys['ControlRight']);
+      const walking = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+      P.crouch = crouching;
+      P.walk = walking;
+      if (crouching) speed *= 0.5;
+      else if (walking) speed *= 0.6;
       let mx = 0, my = 0;
       if (keys['KeyW'] || keys['ArrowUp']) my += 1;
       if (keys['KeyS'] || keys['ArrowDown']) my -= 1;
@@ -118,7 +133,7 @@
         else if (NS.Engine.canMove(P.x + vx, P.y, 0.25)) P.x += vx;
         else if (NS.Engine.canMove(P.x, P.y + vy, 0.25)) P.y += vy;
         bob += dt * 8;
-        if (Math.random() < dt * 6) NS.Audio.footstep();
+        if (!walking && Math.random() < dt * 6) NS.Audio.footstep();
       }
       // 跳跃
       if (keys['Space'] && P.onGround) { P.onGround = false; P.jumpT = 0.4; NS.Audio.jump(); }
@@ -222,6 +237,8 @@
     NS.Audio.init();
     NS.Audio.setVol(NS.save.settings.vol);
     if (NS.save.settings.vol > 0) NS.Audio.playMusic('lobby');
+    // 后台预加载写实军人模型
+    if (NS.Models3D && NS.Models3D.loadSoldierGltf) NS.Models3D.loadSoldierGltf('assets/models/soldier.glb');
     $('lobby').style.display = 'block';
     $('hud').style.display = 'none';
     lastTime = performance.now();

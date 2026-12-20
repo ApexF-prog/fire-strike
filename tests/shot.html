@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:960px;height:540px;display:block}</style></head>
 <body><canvas id="game"></canvas>
+<div id="st" style="position:fixed;top:0;left:0;color:#0f0;font:14px monospace;z-index:9;background:rgba(0,0,0,0.6)"></div>
 <script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
 <script src="../js/util.js"></script>
 <script src="../js/audio.js"></script>
 <script src="../js/data.js"></script>
@@ -29,9 +31,19 @@
   if (bots[2]) { bots[2].x = 18; bots[2].y = 15.5; bots[2].ang = Math.PI; bots[2].team = 'b'; bots[2].kind = 'zombie'; }
   if (bots[3]) { bots[3].x = 17; bots[3].y = 13.2; bots[3].ang = Math.PI; bots[3].team = 'b'; bots[3].kind = 'soldier'; }
 
-  // 渲染数帧
-  for (var i = 0; i < 3; i++) NS.Render3D.frame(G, 0.016);
-  G.player.flash = 0.06; // 枪口火焰
-  NS.Render3D.frame(G, 0.016);
+  function renderScene() {
+    for (var i = 0; i < 3; i++) NS.Render3D.frame(G, 0.016);
+    G.player.flash = 0.06; // 枪口火焰
+    NS.Render3D.frame(G, 0.016);
+  }
+  function st(t){ document.getElementById('st').textContent = t; }
+  // 加载写实军人模型后渲染（不提前兜底，确保用 GLB）
+  NS.Models3D.loadSoldierGltf('../assets/models/soldier.glb', function (m) {
+    st('loaded=' + (m ? 'GLB' : 'null') + ' glb=' + (NS.Models3D.soldierGltf ? 'set' : 'null'));
+    renderScene();
+    document.title = 'DONE';
+  });
+  // 兜底：若 20 秒内未加载完成，用几何体渲染
+  setTimeout(function () { if (document.title !== 'DONE') { st('timeout fallback'); renderScene(); } }, 20000);
 </script>
 </body></html>

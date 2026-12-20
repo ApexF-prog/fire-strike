@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"><title>军械库</title><link rel="stylesheet" href="../style.css"></head>
+<body>
+<div id="lobby" style="display:block">
+  <header id="lobby-top">
+    <div class="brand">火线突击 <span>FIRE STRIKE</span></div>
+    <div class="lobby-id"><div class="avatar">🪖</div><div class="id-text"><div id="lobby-name">战士</div><div class="lv" id="lobby-level">Lv.1</div></div><div class="rank-badge" id="lobby-rank">青铜</div></div>
+    <div class="cur"><span class="cur-gp">🪙 <b id="gp">0</b></span><span class="cur-dm">💎 <b id="diamond">0</b></span></div>
+  </header>
+  <div class="lobby-body"><aside id="lobby-nav"></aside><main id="screen"></main></div>
+  <footer id="lobby-status"><span>🟢 频道：新兵训练营</span><span id="fps-label">FPS 60</span></footer>
+</div>
+<div id="toast"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  NS.save = NS.loadSave();
+  NS.Eco.ensureStarter();
+  NS.Eco.ensureMissions();
+  NS.UI.init();
+  NS.UI.show('arsenal');
+  // 选中一把英雄级武器，验证金色发光特效
+  setTimeout(function () {
+    var card = document.querySelector('.wpn[data-id="hero_dragonm4"]');
+    if (card) card.click();
+    document.title = 'DONE';
+  }, 400);
+</script>
+</body></html>

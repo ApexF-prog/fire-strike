@@ -99,6 +99,8 @@
 
   /* ---------- 军械库 ---------- */
   let arsenalCat = 'rifle';
+  let arsenalSel = null;           // 当前选中武器 id
+  let armory3D = null;             // 3D 预览渲染器
   function renderArsenal() {
     const cats = NS.CAT_ORDER.map(c => `<button class="cat-tab" data-cat="${c}">${NS.CAT_BASE[c].name}</button>`).join('');
     const loadout = NS.save.loadout;
@@ -108,6 +110,10 @@
         <div class="slot"><span>主武器</span><b>${NS.weapons[loadout.primary].name}</b></div>
         <div class="slot"><span>副武器</span><b>${NS.weapons[loadout.secondary].name}</b></div>
         <div class="slot"><span>近战</span><b>${NS.weapons[loadout.melee].name}</b></div>
+      </div>
+      <div class="armory-preview">
+        <canvas id="armory-canvas"></canvas>
+        <div class="armory-3d-hint">点击下方武器查看 3D 外观 · 自动旋转</div>
       </div>
       <div class="cat-tabs">${cats}</div>
       <div id="weapon-list"></div>`;
@@ -122,7 +128,7 @@
       const r = NS.RARITY[w.rarity];
       const skills = (w.skills || []).map(s => NS.SKILLS[s] ? `<span class="skill" title="${NS.SKILLS[s].desc}">${NS.SKILLS[s].icon}${NS.SKILLS[s].name}</span>` : '').join('');
       return `
-        <div class="wpn ${owned ? 'owned' : 'locked'}">
+        <div class="wpn ${owned ? 'owned' : 'locked'} ${arsenalSel === w.id ? 'sel' : ''}" data-id="${w.id}">
           <div class="wpn-head">
             <span class="wpn-name" style="color:${r.color}">${w.name}</span>
             <span class="rarity" style="background:${r.color}">${r.name}</span>
@@ -147,13 +153,93 @@
     }));
     el.querySelectorAll('.cat-tab')[0].classList.add('active');
     render();
+    // 3D 预览
+    armory3DInit($('armory-canvas'));
+    const first = NS.weaponList.find(w => w.cat === arsenalCat);
+    if (first) selectWeapon(first.id);
+    // 点击卡片选中 → 3D 展示；点装备按钮 → 装备
     wl.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-equip]'); if (!b || b.disabled) return;
-      if (!NS.Eco.hasWeapon(b.dataset.equip)) { UI.toast('该武器尚未拥有，去抽奖获取吧'); return; }
-      NS.Eco.setLoadout(b.dataset.slot, b.dataset.equip);
-      UI.toast('已装备 ' + NS.weapons[b.dataset.equip].name);
-      UI.show('arsenal');
+      const eq = e.target.closest('[data-equip]');
+      if (eq && !eq.disabled) {
+        if (!NS.Eco.hasWeapon(eq.dataset.equip)) { UI.toast('该武器尚未拥有，去抽奖获取吧'); return; }
+        NS.Eco.setLoadout(eq.dataset.slot, eq.dataset.equip);
+        UI.toast('已装备 ' + NS.weapons[eq.dataset.equip].name);
+        UI.show('arsenal');
+        return;
+      }
+      const card = e.target.closest('.wpn[data-id]');
+      if (card) selectWeapon(card.dataset.id);
     });
+  }
+  function selectWeapon(id) {
+    arsenalSel = id;
+    const wl = $('weapon-list');
+    if (wl) wl.querySelectorAll('.wpn[data-id]').forEach(c => c.classList.toggle('sel', c.dataset.id === id));
+    armory3DShow(id);
+  }
+
+  /* ---------- 军械库 3D 武器预览 ---------- */
+  function armory3DInit(canvas) {
+    if (!canvas || !window.THREE || !NS.Models3D) return;
+    if (armory3D && armory3D.canvas === canvas) return;
+    if (armory3D) armory3DDispose();
+    const T = window.THREE;
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const scene = new T.Scene();
+    scene.add(new T.AmbientLight(0xffffff, 0.95));
+    const key = new T.DirectionalLight(0xffffff, 1.5); key.position.set(3, 5, 4); scene.add(key);
+    const rim = new T.DirectionalLight(0x8fb4ff, 0.9); rim.position.set(-3, 1, -3); scene.add(rim);
+    const under = new T.DirectionalLight(0xffd090, 0.5); under.position.set(0, -2, 2); scene.add(under);
+    const cam = new T.PerspectiveCamera(45, 1, 0.05, 60);
+    cam.position.set(0, 0.25, 2.1);
+    armory3D = { renderer, scene, cam, model: null, canvas, raf: 0, composer: null };
+    // 泛光后处理：让发光能量纹路 / 英雄级光效更炫
+    if (T.EffectComposer && T.UnrealBloomPass && T.RenderPass) {
+      try {
+        armory3D.composer = new T.EffectComposer(renderer);
+        armory3D.composer.addPass(new T.RenderPass(scene, cam));
+        armory3D.composer.addPass(new T.UnrealBloomPass(new T.Vector2(420, 300), 0.7, 0.5, 0.9));
+      } catch (e) { armory3D.composer = null; }
+    }
+    function size() {
+      const w = canvas.clientWidth || 420, h = canvas.clientHeight || 300;
+      renderer.setSize(w, h, false);
+      cam.aspect = w / h; cam.updateProjectionMatrix();
+      if (armory3D.composer) armory3D.composer.setSize(w, h);
+    }
+    size();
+    function loop() {
+      if (!armory3D) return;
+      if (armory3D.model) armory3D.model.rotation.y += 0.012;
+      if (armory3D.composer) armory3D.composer.render();
+      else renderer.render(scene, cam);
+      armory3D.raf = requestAnimationFrame(loop);
+    }
+    armory3D.raf = requestAnimationFrame(loop);
+  }
+  function armory3DShow(id) {
+    if (!armory3D) return;
+    const w = NS.weapons[id]; if (!w) return;
+    if (armory3D.model) armory3D.scene.remove(armory3D.model);
+    const T = window.THREE;
+    const model = NS.Models3D.buildGun(w);
+    const box = new T.Box3().setFromObject(model);
+    const size = box.getSize(new T.Vector3());
+    const max = Math.max(size.x, size.y, size.z) || 1;
+    const s = 1.5 / max;
+    model.scale.setScalar(s);
+    const c = box.getCenter(new T.Vector3());
+    model.position.set(-c.x * s, -c.y * s, -c.z * s);
+    model.rotation.y = -0.7;
+    armory3D.scene.add(model);
+    armory3D.model = model;
+  }
+  function armory3DDispose() {
+    if (!armory3D) return;
+    cancelAnimationFrame(armory3D.raf);
+    armory3D.renderer.dispose();
+    armory3D = null;
   }
 
   /* ---------- 抽奖 ---------- */
@@ -304,6 +390,21 @@
     el.classList.add('show');
     clearTimeout(streakT);
     streakT = setTimeout(() => el.classList.remove('show'), 1400);
+  };
+
+  /* ---------- Tab 战绩面板 ---------- */
+  UI.toggleScoreboard = function (G) {
+    const el = $('scoreboard-panel'); if (!el || !G) return;
+    let rows = `<div class="sb-row sb-head"><span>玩家</span><span>击杀</span><span>死亡</span></div>`;
+    rows += `<div class="sb-row self"><span>你</span><span>${G.player.kills}</span><span>${G.player.deaths}</span></div>`;
+    for (const b of G.bots) {
+      rows += `<div class="sb-row"><span>${b.name || '敌人'}</span><span>${b.kills || 0}</span><span>${b.deaths || 0}</span></div>`;
+    }
+    el.innerHTML = rows;
+    el.style.display = 'block';
+  };
+  UI.hideScoreboard = function () {
+    const el = $('scoreboard-panel'); if (el) el.style.display = 'none';
   };
 
   /* ---------- Toast ---------- */

@@ -166,7 +166,8 @@
     dust: { name: '沙漠小镇', size: 30, seed: 101, legend: { '#': 1, 'C': 2, 'M': 3 } },
     factory: { name: '废弃工厂', size: 30, seed: 202, legend: { '#': 1, 'C': 2, 'M': 3 } },
     lab: { name: '生化基地', size: 30, seed: 303, legend: { '#': 1, 'C': 2, 'M': 3 } },
-    ship: { name: '运输船', size: 30, seed: 404, legend: { '#': 1, 'C': 2, 'M': 3 } },
+    ship: { name: '钢铁货轮', size: 30, seed: 404, legend: { '#': 1, 'C': 2, 'M': 3 } },
+    festival: { name: '新春广场', size: 30, seed: 505, legend: { '#': 1, 'C': 2, 'M': 3 } },
   };
 
   /* 程序化生成地图：保证连通、对称感、可玩 */
