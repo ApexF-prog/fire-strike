@@ -1,0 +1,294 @@
+/* ============================================================
+ * FireStrike — ui.js
+ * 大厅 UI：首页/模式/军械库/抽奖/签到/任务/活动/排位/结算
+ * ============================================================ */
+(function () {
+  'use strict';
+  const NS = window.NS;
+  const UI = (NS.UI = {});
+
+  function $(id) { return document.getElementById(id); }
+  const R = (c, name) => `<span style="color:${c}">${name}</span>`;
+
+  UI.init = function () {
+    const nav = $('lobby-nav');
+    const items = [
+      ['home', '🏠 首页'], ['mode', '🎮 开战'], ['arsenal', '🔫 军械库'], ['gacha', '🎁 抽奖'],
+      ['checkin', '📅 签到'], ['mission', '📋 任务'], ['activity', '🎉 活动'], ['rank', '👑 排位'],
+    ];
+    nav.innerHTML = items.map(([k, t]) => `<button data-nav="${k}">${t}</button>`).join('');
+    nav.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      UI.show(b.dataset.nav);
+    });
+    UI.show('home');
+  };
+
+  function topbar() {
+    $('lobby-name').textContent = NS.save.name;
+    $('lobby-level').textContent = 'Lv.' + NS.save.level + ' ' + NS.Eco.rankName();
+    $('gp').textContent = NS.fmt(NS.save.gp);
+    $('diamond').textContent = NS.fmt(NS.save.diamond);
+    $('lobby-rank').textContent = NS.Eco.rankInfo().tier;
+  }
+
+  UI.show = function (screen) {
+    topbar();
+    document.querySelectorAll('#lobby-nav button').forEach(b => b.classList.toggle('active', b.dataset.nav === screen));
+    const el = $('screen');
+    const fn = {
+      home: renderHome, mode: renderMode, arsenal: renderArsenal, gacha: renderGacha,
+      checkin: renderCheckin, mission: renderMission, activity: renderActivity, rank: renderRank,
+    }[screen] || renderHome;
+    el.innerHTML = fn();
+    if (screen === 'arsenal') bindArsenal(el);
+    if (screen === 'gacha') bindGacha(el);
+    if (screen === 'mode') bindMode(el);
+    if (screen === 'home') bindHome(el);
+    if (screen === 'checkin') bindCheckin(el);
+    if (screen === 'mission') bindMission(el);
+    if (screen === 'activity') bindActivity(el);
+  };
+
+  /* ---------- 首页 ---------- */
+  function renderHome() {
+    const s = NS.save.stats;
+    return `
+      <div class="home">
+        <h1 class="logo">火线突击 <span>FIRE STRIKE</span></h1>
+        <p class="tagline">第一人称射击 · 多模式 · 百种武器 · 英雄级技能</p>
+        <button class="big-btn" data-act="mode">⚡ 开始游戏</button>
+        <div class="stat-grid">
+          <div class="stat"><b>${s.kills}</b><span>总击杀</span></div>
+          <div class="stat"><b>${s.wins}</b><span>胜场</span></div>
+          <div class="stat"><b>${s.matches}</b><span>对局</span></div>
+          <div class="stat"><b>${s.bestKills}</b><span>最高击杀</span></div>
+        </div>
+        <div class="home-actions">
+          <button data-act="checkin">📅 每日签到</button>
+          <button data-act="gacha">🎁 抽奖</button>
+          <button data-act="arsenal">🔫 军械库</button>
+          <button data-act="rank">👑 排位</button>
+        </div>
+        <div class="settings">
+          <label>音量</label><input type="range" id="vol-slider" min="0" max="100" value="${Math.round(NS.save.settings.vol * 100)}">
+        </div>
+      </div>`;
+  }
+  function bindHome(el) {
+    el.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => UI.show(b.dataset.act)));
+    const vs = el.querySelector('#vol-slider');
+    if (vs) vs.addEventListener('input', () => { NS.save.settings.vol = vs.value / 100; NS.saveSave(NS.save); NS.Audio.setVol(NS.save.settings.vol); });
+  }
+
+  /* ---------- 模式选择 ---------- */
+  function renderMode() {
+    const cards = Object.values(NS.MODES).map(m => `
+      <div class="mode-card" data-mode="${m.id}">
+        <div class="mode-icon">${m.icon}</div>
+        <div class="mode-name">${m.name}</div>
+        <div class="mode-desc">${m.desc}</div>
+      </div>`).join('');
+    return `<h2>选择模式</h2><div class="mode-grid">${cards}</div>`;
+  }
+  function bindMode(el) {
+    el.querySelectorAll('.mode-card').forEach(c => c.addEventListener('click', () => {
+      NS.startMatch(c.dataset.mode);
+    }));
+  }
+
+  /* ---------- 军械库 ---------- */
+  let arsenalCat = 'rifle';
+  function renderArsenal() {
+    const cats = NS.CAT_ORDER.map(c => `<button class="cat-tab" data-cat="${c}">${NS.CAT_BASE[c].name}</button>`).join('');
+    const loadout = NS.save.loadout;
+    return `
+      <h2>军械库</h2>
+      <div class="loadout-bar">
+        <div class="slot"><span>主武器</span><b>${NS.weapons[loadout.primary].name}</b></div>
+        <div class="slot"><span>副武器</span><b>${NS.weapons[loadout.secondary].name}</b></div>
+        <div class="slot"><span>近战</span><b>${NS.weapons[loadout.melee].name}</b></div>
+      </div>
+      <div class="cat-tabs">${cats}</div>
+      <div id="weapon-list"></div>`;
+  }
+  function weaponListHtml(cat) {
+    const list = NS.weaponList.filter(w => w.cat === cat);
+    const loadout = NS.save.loadout;
+    return list.map(w => {
+      const owned = NS.Eco.hasWeapon(w.id);
+      const equipped = loadout.primary === w.id || loadout.secondary === w.id || loadout.melee === w.id;
+      const slot = loadout.primary === w.id ? 'primary' : loadout.secondary === w.id ? 'secondary' : loadout.melee === w.id ? 'melee' : null;
+      const r = NS.RARITY[w.rarity];
+      const skills = (w.skills || []).map(s => NS.SKILLS[s] ? `<span class="skill" title="${NS.SKILLS[s].desc}">${NS.SKILLS[s].icon}${NS.SKILLS[s].name}</span>` : '').join('');
+      return `
+        <div class="wpn ${owned ? 'owned' : 'locked'}">
+          <div class="wpn-head">
+            <span class="wpn-name" style="color:${r.color}">${w.name}</span>
+            <span class="rarity" style="background:${r.color}">${r.name}</span>
+          </div>
+          <div class="wpn-stats">
+            伤害${w.dmg} · 射速${w.rpm} · 弹匣${w.mag || '—'} · 精准${(100 - w.spread * 400 | 0)}%
+          </div>
+          <div class="wpn-skills">${skills || '<i>无技能</i>'}</div>
+          <div class="wpn-foot">
+            <button class="mini-btn" ${equipped ? 'disabled' : ''} data-equip="${w.id}" data-slot="${w.cat === 'melee' ? 'melee' : w.cat === 'pistol' ? 'secondary' : 'primary'}">${equipped ? '已装备' : (owned ? '装备' : '未拥有')}</button>
+          </div>
+        </div>`;
+    }).join('');
+  }
+  function bindArsenal(el) {
+    const wl = $('weapon-list');
+    const render = () => { wl.innerHTML = weaponListHtml(arsenalCat); };
+    el.querySelectorAll('.cat-tab').forEach(b => b.addEventListener('click', () => {
+      arsenalCat = b.dataset.cat;
+      el.querySelectorAll('.cat-tab').forEach(x => x.classList.toggle('active', x === b));
+      render();
+    }));
+    el.querySelectorAll('.cat-tab')[0].classList.add('active');
+    render();
+    wl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-equip]'); if (!b || b.disabled) return;
+      if (!NS.Eco.hasWeapon(b.dataset.equip)) { UI.toast('该武器尚未拥有，去抽奖获取吧'); return; }
+      NS.Eco.setLoadout(b.dataset.slot, b.dataset.equip);
+      UI.toast('已装备 ' + NS.weapons[b.dataset.equip].name);
+      UI.show('arsenal');
+    });
+  }
+
+  /* ---------- 抽奖 ---------- */
+  let lastPull = null;
+  function renderGacha() {
+    const boxes = Object.values(NS.GACHA).map(b => {
+      const cost = b.cost.gp ? `${NS.fmt(b.cost.gp)} 金币` : `${NS.fmt(b.cost.diamond)} 钻石`;
+      const pity = NS.save.pity[b.pityKey] || 0;
+      return `
+        <div class="gacha-box">
+          <div class="gb-name">${b.name}</div>
+          <div class="gb-desc">${b.desc}</div>
+          <div class="gb-cost">${cost}</div>
+          <div class="gb-pity">保底进度 ${pity}/60</div>
+          <button class="pull-btn" data-box="${b.pityKey}" data-n="1">单抽</button>
+          <button class="pull-btn gold" data-box="${b.pityKey}" data-n="10">十连抽</button>
+        </div>`;
+    }).join('');
+    let resHtml = '';
+    if (lastPull) {
+      resHtml = `<div class="pull-result"><h3>本次抽奖结果</h3><div class="pull-grid">${lastPull.map(r => {
+        const c = NS.RARITY[r.rarity].color;
+        return `<div class="pull-item" style="border-color:${c}"><div style="color:${c}">${r.weapon.name}</div><small>${r.rarity >= 3 ? '⭐英雄/传说' : NS.RARITY[r.rarity].name}${r.dup ? ' · 重复+' + r.refund + '金币' : ''}</small></div>`;
+      }).join('')}</div></div>`;
+    }
+    return `<h2>武器补给</h2><div class="gacha-grid">${boxes}</div>${resHtml}`;
+  }
+  function bindGacha(el) {
+    el.querySelectorAll('.pull-btn').forEach(b => b.addEventListener('click', () => {
+      const key = b.dataset.box, n = +b.dataset.n;
+      const res = NS.Eco.pull(key, n);
+      if (!res) { UI.toast('货币不足，先去打几局吧'); return; }
+      lastPull = res;
+      const top = Math.max(...res.map(r => r.rarity));
+      NS.Audio.gacha(top);
+      NS.saveSave(NS.save);
+      UI.show('gacha');
+    }));
+  }
+
+  /* ---------- 签到 ---------- */
+  function renderCheckin() {
+    const day = NS.save.checkin.day, last = NS.save.checkin.last;
+    const canClaim = last !== todayStr();
+    const rewards = [
+      ['500 金币', ''], ['800 金币', '💎5'], ['1000 金币', '💎10'], ['1500 金币', '💎15'],
+      ['2000 金币', '💎20'], ['2500 金币', '💎30'], ['3000 金币', '🔪英雄刀'],
+    ];
+    const grid = rewards.map((r, i) => {
+      const claimed = i < day;
+      const today = i === day && canClaim;
+      return `<div class="ck ${claimed ? 'done' : today ? 'today' : ''}"><div>Day ${i + 1}</div><div>${r[0]}</div><div>${r[1]}</div></div>`;
+    }).join('');
+    return `<h2>每日签到</h2><p>已连续签到 ${day} 天</p><div class="ck-grid">${grid}</div>
+      <button class="big-btn" id="ck-btn" ${canClaim ? '' : 'disabled'}>${canClaim ? '签到领奖' : '今日已签到'}</button>`;
+  }
+  function bindCheckin(el) {
+    const b = el.querySelector('#ck-btn');
+    if (b) b.addEventListener('click', () => { const r = NS.Eco.checkin(); if (r) { UI.toast('签到成功！获得 ' + (r.gp ? r.gp + '金币 ' : '') + (r.diamond ? r.diamond + '钻石' : '')); NS.saveSave(NS.save); UI.show('checkin'); } });
+  }
+  function todayStr() { const d = new Date(); return d.getFullYear() + '-' + NS.pad(d.getMonth() + 1) + '-' + NS.pad(d.getDate()); }
+
+  /* ---------- 任务 ---------- */
+  function renderMission() {
+    NS.Eco.ensureMissions();
+    const list = NS.save.missions.list.map(m => {
+      const def = NS.MISSION_POOL.find(d => d.id === m.id);
+      const pct = Math.min(100, (m.prog / def.need * 100) | 0);
+      return `<div class="mission"><div>${def.name}</div><div class="bar"><i style="width:${pct}%"></i></div>
+        <div>${m.prog}/${def.need} · 奖励 ${def.reward.gp ? def.reward.gp + '金币' : ''}${def.reward.diamond ? ' +' + def.reward.diamond + '💎' : ''}</div>
+        <button class="mini-btn" data-claim="${m.id}" ${m.claimed || m.prog < def.need ? 'disabled' : ''}>${m.claimed ? '已领取' : '领取'}</button></div>`;
+    }).join('');
+    return `<h2>每日任务</h2><div class="mission-list">${list || '暂无任务'}</div>`;
+  }
+  function bindMission(el) {
+    el.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () => {
+      const r = NS.Eco.claimMission(b.dataset.claim);
+      if (r) { UI.toast('领取成功！+' + (r.gp || 0) + '金币' + (r.diamond ? ' +' + r.diamond + '💎' : '')); NS.saveSave(NS.save); UI.show('mission'); }
+    }));
+  }
+
+  /* ---------- 活动 ---------- */
+  function renderActivity() {
+    const list = NS.ACTIVITIES.map(a => {
+      const rec = NS.save.activities[a.id] || { prog: 0, claimed: false };
+      let body = '';
+      if (a.type === 'double') body = `<div class="act-tag">进行中</div>`;
+      else body = `<div class="bar"><i style="width:${Math.min(100, rec.prog / a.need * 100)}%"></i></div><div>${rec.prog}/${a.need}</div>`;
+      return `<div class="mission"><h4>${a.name}</h4><p>${a.desc}</p>${body}
+        ${a.reward ? `<button class="mini-btn" data-claim="${a.id}" ${rec.claimed || (a.need && rec.prog < a.need) ? 'disabled' : ''}>${rec.claimed ? '已领取' : '领取'}</button>` : ''}</div>`;
+    }).join('');
+    return `<h2>限时活动</h2><div class="mission-list">${list}</div>`;
+  }
+  function bindActivity(el) {
+    el.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () => {
+      const a = NS.Eco.claimActivity(b.dataset.claim);
+      if (a) { UI.toast('活动奖励已到账！'); NS.saveSave(NS.save); UI.show('activity'); }
+    }));
+  }
+
+  /* ---------- 排位 ---------- */
+  function renderRank() {
+    const info = NS.Eco.rankInfo();
+    const rp = NS.save.rankPoints;
+    const ladder = NS.RANKS.map(r => `<div class="rank-row ${r.tier === info.tier ? 'cur' : ''}" style="color:${r.color}">${r.tier} <span>${r.max === Infinity ? '∞' : r.max}</span></div>`).join('');
+    return `<h2>排位模式</h2>
+      <div class="rank-now" style="border-color:${info.color}"><div class="big-tier" style="color:${info.color}">${info.tier}</div><div>积分 ${rp}</div></div>
+      <div class="rank-ladder">${ladder}</div>
+      <p class="hint">进入「开战」选择排位模式，胜场 +28 积分，败场 -14 积分，冲击王者之巅！</p>`;
+  }
+
+  /* ---------- 结算 ---------- */
+  UI.renderResult = function (res) {
+    if (!res) return;
+    const el = $('result');
+    el.innerHTML = `
+      <div class="result-card ${res.won ? 'win' : 'lose'}">
+        <div class="r-title">${res.won ? '🏆 胜利！' : '💀 战败'}</div>
+        <div class="r-stats">
+          <div class="stat"><b>${res.kills}</b><span>击杀</span></div>
+          <div class="stat"><b>${res.deaths}</b><span>死亡</span></div>
+          <div class="stat"><b>${res.gp}</b><span>金币</span></div>
+          <div class="stat"><b>${res.diamond}</b><span>钻石</span></div>
+        </div>
+        <div class="r-reward">+${res.xp} 经验${res.leveled ? ' · ⬆️ 升级！' : ''}${res.rankChange ? ' · 排位 ' + (res.rankChange > 0 ? '+' : '') + res.rankChange : ''}${res.weekend ? ' · 周末双倍生效' : ''}</div>
+        <div class="r-btns"><button class="big-btn" onclick="NS.startMatch('${NS.G ? NS.G.mode : 'tdm'}')">再来一局</button><button class="big-btn ghost" onclick="NS.endToLobby()">返回大厅</button></div>
+      </div>`;
+  };
+
+  /* ---------- Toast ---------- */
+  let toastT = null;
+  UI.toast = function (msg) {
+    const t = $('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
+  };
+  UI.hideToast = function () { $('toast').classList.remove('show'); };
+})();

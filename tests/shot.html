@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:960px;height:540px;image-rendering:pixelated}</style></head>
+<body><canvas id="game"></canvas>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script>
+  NS.save = NS.loadSave();
+  NS.Eco.ensureStarter();
+  var canvas = document.getElementById('game');
+  NS.Engine.setup(canvas, 480, 16 / 9);
+  NS.Modes.setup('tdm', 'dust');
+  var G = NS.G;
+  var camera = { x: G.player.x, y: G.player.y, ang: 0.7, pitch: -8, fov: 66 };
+  NS.Engine.render(camera, NS.Bots.sprites(G));
+  var ctx = canvas.getContext('2d');
+  var w = NS.weapons[G.player.weapon];
+  var tex = NS.Tex.gun(w.cat, w.rarity);
+  var gs = (canvas.width * 0.5) / tex.width;
+  var dw = tex.width * gs, dh = tex.height * gs;
+  ctx.drawImage(tex, canvas.width / 2 - dw / 2, canvas.height - dh + 6, dw, dh);
+  // 准星
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(canvas.width/2, canvas.height/2-8); ctx.lineTo(canvas.width/2, canvas.height/2+8); ctx.moveTo(canvas.width/2-8, canvas.height/2); ctx.lineTo(canvas.width/2+8, canvas.height/2); ctx.stroke();
+</script>
+</body></html>

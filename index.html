@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>火线突击 FIRE STRIKE</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- 游戏内 HUD -->
+  <div id="hud" style="display:none">
+    <div id="crosshair"><span></span></div>
+    <div id="hitmarker">✕</div>
+    <div id="damage-flash"></div>
+    <div id="zombie-role"></div>
+
+    <div id="hp-wrap">
+      <div id="hp-bar"></div>
+      <div id="hp-val">100</div>
+    </div>
+
+    <div id="scoreboard">
+      <span class="sb-a" id="score-a">0</span>
+      <span class="sb-vs">:</span>
+      <span class="sb-b" id="score-b">0</span>
+      <span id="time">120</span>
+    </div>
+
+    <div id="minimap-wrap"><canvas id="minimap" width="150" height="150"></canvas></div>
+
+    <div id="ammo-wrap">
+      <div id="wpn-name">M4A1</div>
+      <div id="ammo">30 / 120</div>
+      <div id="reload-hint">换弹中…</div>
+    </div>
+    <div id="kill-count">击杀 0</div>
+  </div>
+
+  <!-- 暂停 -->
+  <div id="pause" style="display:none">
+    <div class="pause-card">
+      <h2>已暂停</h2>
+      <button class="big-btn" onclick="NS.resumeGame()">继续游戏</button>
+      <button class="big-btn ghost" onclick="NS.quitGame()">退出对局</button>
+    </div>
+  </div>
+
+  <!-- 大厅 -->
+  <div id="lobby" style="display:none">
+    <div class="lobby-top">
+      <div class="lobby-id">
+        <span id="lobby-name">战士</span>
+        <span class="lv" id="lobby-level">Lv.1</span>
+        <span class="lv" id="lobby-rank">青铜</span>
+      </div>
+      <div class="cur">
+        <span class="cur-gp">🪙 <b id="gp">0</b></span>
+        <span class="cur-dm">💎 <b id="diamond">0</b></span>
+      </div>
+    </div>
+    <div id="screen"></div>
+    <div id="lobby-nav"></div>
+  </div>
+
+  <!-- 结算 -->
+  <div id="result" style="display:none"></div>
+
+  <!-- 提示 -->
+  <div id="toast"></div>
+
+  <script src="js/util.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/economy.js"></script>
+  <script src="js/modes.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
