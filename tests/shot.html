@@ -1,32 +1,37 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:960px;height:540px;image-rendering:pixelated}</style></head>
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:960px;height:540px;display:block}</style></head>
 <body><canvas id="game"></canvas>
+<script src="../js/lib/three.min.js"></script>
 <script src="../js/util.js"></script>
 <script src="../js/audio.js"></script>
 <script src="../js/data.js"></script>
-<script src="../js/textures.js"></script>
 <script src="../js/engine.js"></script>
 <script src="../js/entities.js"></script>
 <script src="../js/economy.js"></script>
 <script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-render.js"></script>
 <script>
   NS.save = NS.loadSave();
   NS.Eco.ensureStarter();
   var canvas = document.getElementById('game');
-  NS.Engine.setup(canvas, 480, 16 / 9);
-  NS.Modes.setup('tdm', 'dust');
+  NS.Render3D.init(canvas);
+  NS.Modes.setup('zombie', 'dust');
   var G = NS.G;
-  var camera = { x: G.player.x, y: G.player.y, ang: 0.7, pitch: -8, fov: 66 };
-  NS.Engine.render(camera, NS.Bots.sprites(G));
-  var ctx = canvas.getContext('2d');
-  var w = NS.weapons[G.player.weapon];
-  var tex = NS.Tex.gun(w.cat, w.rarity);
-  var gs = (canvas.width * 0.5) / tex.width;
-  var dw = tex.width * gs, dh = tex.height * gs;
-  ctx.drawImage(tex, canvas.width / 2 - dw / 2, canvas.height - dh + 6, dw, dh);
-  // 准星
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(canvas.width/2, canvas.height/2-8); ctx.lineTo(canvas.width/2, canvas.height/2+8); ctx.moveTo(canvas.width/2-8, canvas.height/2); ctx.lineTo(canvas.width/2+8, canvas.height/2); ctx.stroke();
+  NS.Render3D.loadWorld(G);
+
+  // 摆位：玩家居中，前方布置 士兵/队友/僵尸，展示 3D 人物
+  G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0; G.player.pitch = -3;
+  var bots = G.bots;
+  if (bots[0]) { bots[0].x = 19; bots[0].y = 14; bots[0].ang = Math.PI; bots[0].team = 'b'; bots[0].kind = 'soldier'; }
+  if (bots[1]) { bots[1].x = 20; bots[1].y = 16; bots[1].ang = Math.PI; bots[1].team = 'a'; bots[1].kind = 'soldier'; }
+  if (bots[2]) { bots[2].x = 18; bots[2].y = 15.5; bots[2].ang = Math.PI; bots[2].team = 'b'; bots[2].kind = 'zombie'; }
+  if (bots[3]) { bots[3].x = 17; bots[3].y = 13.2; bots[3].ang = Math.PI; bots[3].team = 'b'; bots[3].kind = 'soldier'; }
+
+  // 渲染数帧
+  for (var i = 0; i < 3; i++) NS.Render3D.frame(G, 0.016);
+  G.player.flash = 0.06; // 枪口火焰
+  NS.Render3D.frame(G, 0.016);
 </script>
 </body></html>

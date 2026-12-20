@@ -48,7 +48,7 @@
         hp: 100, maxHp: 100, armor: 0, team: 'a',
         weapon: meleeOnly ? 'knife' : (NS.save.loadout.primary || 'm4a1'),
         ammo: 30, reserve: 120, reloading: false, reloadT: 0, fireCd: 0, switchCd: 0,
-        dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false,
+        dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
         velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: NS.save.settings.fov || 66,
         grenades: 2,
       },
@@ -97,6 +97,10 @@
 
     // 回调
     G.onKill = (killer, victim, kw) => {
+      const vicName = victim && victim.name ? victim.name : '敌人';
+      const kName = killer === G.player ? '你' : (killer && killer.name ? killer.name : '敌人');
+      const wName = NS.weapons[kw] ? NS.weapons[kw].name : '';
+      if (NS.UI && NS.UI.killfeed) NS.UI.killfeed(kName, vicName, wName);
       if (killer === G.player) {
         G.player.kills++;
         G.score.a++;
@@ -105,11 +109,14 @@
         const wk = NS.weapons[kw] || NS.weapons[G.player.weapon];
         if (wk && wk.skills && wk.skills.includes('vamp')) G.player.hp = Math.min(G.player.maxHp, G.player.hp + 15);
         G.hitmarker = 0.12;
+        G.player.streak = (G.player.streak || 0) + 1;
+        G.player.streakTimer = 10;
+        if (NS.UI && NS.UI.streak) NS.UI.streak(G.player.streak);
       } else if (killer && killer.team) {
         killer.kills++;
         G.score[killer.team === 'a' ? 'a' : 'b']++;
       }
-      if (victim === G.player) { /* 玩家死亡在 onPlayerDeath 处理 */ }
+      if (victim === G.player) { G.player.streak = 0; G.player.streakTimer = 0; }
       if (cfg.zombie) { /* 感染类击杀 */ }
     };
     G.onPlayerHurt = (src) => { G.player.hurt = 0.12; G.damageFlash = 0.3; };
@@ -250,6 +257,7 @@
     if (P.hurt > 0) P.hurt -= dt;
     if (P.fireCd > 0) P.fireCd -= dt;
     if (P.switchCd > 0) P.switchCd -= dt;
+    if (P.streakTimer > 0) { P.streakTimer -= dt; if (P.streakTimer <= 0) P.streak = 0; }
 
     // 换弹完成
     if (P.reloading) {
@@ -303,6 +311,7 @@
 
   function explode(G, pr) {
     NS.Audio.explode(NS.dist(G.player.x, G.player.y, pr.x, pr.y));
+    if (NS.Render3D) NS.Render3D.explode(pr.x, pr.y);
     const radius = 4;
     for (const bot of G.bots) {
       if (bot.dead) continue;

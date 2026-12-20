@@ -87,6 +87,7 @@
     if (!target || target.dead) return;
     target.hp -= dmg;
     target.hurt = 0.1;
+    if (NS.Render3D) NS.Render3D.hit(target.x, target.y);
     if (target === G.player) { NS.Audio.hurt(); if (G.onPlayerHurt) G.onPlayerHurt(src); }
     if (target.hp <= 0) {
       target.hp = 0;

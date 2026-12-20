@@ -13,10 +13,10 @@
   UI.init = function () {
     const nav = $('lobby-nav');
     const items = [
-      ['home', '🏠 首页'], ['mode', '🎮 开战'], ['arsenal', '🔫 军械库'], ['gacha', '🎁 抽奖'],
-      ['checkin', '📅 签到'], ['mission', '📋 任务'], ['activity', '🎉 活动'], ['rank', '👑 排位'],
+      ['home', '🏠', '首页'], ['mode', '⚔️', '开战'], ['arsenal', '🔫', '军械库'], ['gacha', '🎁', '抽奖'],
+      ['checkin', '📅', '签到'], ['mission', '📋', '任务'], ['activity', '🎉', '活动'], ['rank', '👑', '排位'],
     ];
-    nav.innerHTML = items.map(([k, t]) => `<button data-nav="${k}">${t}</button>`).join('');
+    nav.innerHTML = items.map(([k, ic, t]) => `<button data-nav="${k}"><span class="nav-ic">${ic}</span>${t}</button>`).join('');
     nav.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       UI.show(b.dataset.nav);
@@ -281,6 +281,29 @@
         <div class="r-reward">+${res.xp} 经验${res.leveled ? ' · ⬆️ 升级！' : ''}${res.rankChange ? ' · 排位 ' + (res.rankChange > 0 ? '+' : '') + res.rankChange : ''}${res.weekend ? ' · 周末双倍生效' : ''}</div>
         <div class="r-btns"><button class="big-btn" onclick="NS.startMatch('${NS.G ? NS.G.mode : 'tdm'}')">再来一局</button><button class="big-btn ghost" onclick="NS.endToLobby()">返回大厅</button></div>
       </div>`;
+  };
+
+  /* ---------- 击杀播报 ---------- */
+  UI.killfeed = function (killer, victim, weapon) {
+    const el = $('killfeed'); if (!el) return;
+    const d = document.createElement('div');
+    d.className = 'kf';
+    d.innerHTML = `<span class="k">${killer}</span> <span class="wpn">${weapon || '—'}</span> <span class="v">${victim}</span>`;
+    el.appendChild(d);
+    while (el.children.length > 5) el.removeChild(el.firstChild);
+    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 3200);
+  };
+
+  /* ---------- 连杀提示 ---------- */
+  let streakT = null;
+  UI.streak = function (n) {
+    const el = $('streak'); if (!el) return;
+    if (n < 2) return;
+    const map = { 2: '双杀', 3: '三杀', 4: '高手在此', 5: '杀敌如麻' };
+    el.textContent = `${n} 连杀 · ${map[n] || '势不可挡'}`;
+    el.classList.add('show');
+    clearTimeout(streakT);
+    streakT = setTimeout(() => el.classList.remove('show'), 1400);
   };
 
   /* ---------- Toast ---------- */

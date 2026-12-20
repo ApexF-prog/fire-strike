@@ -6,25 +6,18 @@
   'use strict';
   const NS = window.NS;
 
-  let canvas, ctx2d;
+  let canvas;
   let keys = {}, mouseDown = false, locked = false;
-  let lastTime = 0, bob = 0, recoil = 0;
-  let internalW = 480;
+  let lastTime = 0, bob = 0;
+  let fpsAcc = 0, fpsFrames = 0;
   let state = 'lobby'; // lobby | playing | result
-  const ASPECT = 16 / 9;
 
   function $(id) { return document.getElementById(id); }
 
-  function internalRes() {
-    const q = NS.save.settings.quality;
-    return q === 'low' ? 360 : q === 'ultra' ? 640 : 480;
-  }
-
   function setupCanvas() {
     canvas = $('game');
-    internalW = internalRes();
-    NS.Engine.setup(canvas, internalW, ASPECT);
-    ctx2d = canvas.getContext('2d');
+    NS.Render3D.init(canvas);
+    window.addEventListener('resize', () => NS.Render3D.resize(canvas));
   }
 
   /* ---------- 输入 ---------- */
@@ -67,6 +60,7 @@
   function startMatch(modeId, mapId) {
     NS.Audio.resume();
     NS.Modes.setup(modeId, mapId || NS.pick(Object.keys(NS.MAPS)));
+    NS.Render3D.loadWorld(NS.G);
     state = 'playing';
     $('lobby').style.display = 'none';
     $('result').style.display = 'none';
@@ -86,6 +80,7 @@
   function endToLobby() {
     state = 'lobby';
     unlock();
+    NS.Render3D.dispose();
     NS.G = null;
     $('hud').style.display = 'none';
     $('pause').style.display = 'none';
@@ -111,6 +106,7 @@
       if (keys['KeyS'] || keys['ArrowDown']) my -= 1;
       if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
       if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+      NS._moving = !!(mx || my);
       if (mx || my) {
         const len = Math.hypot(mx, my);
         mx /= len; my /= len;
@@ -147,46 +143,11 @@
   }
 
   /* ---------- 渲染 ---------- */
-  function render() {
+  function render(dt) {
     const G = NS.G; if (!G) return;
-    const P = G.player;
-    // 跳跃视觉：视线随跳跃抛物线升降
-    const jumpOff = P.onGround ? 0 : Math.sin((0.4 - P.jumpT) / 0.8 * Math.PI) * 30;
-    const camera = { x: P.x, y: P.y, ang: P.ang, pitch: P.pitch - jumpOff, fov: P.fov };
-    const sprites = NS.Bots.sprites(G);
-    NS.Engine.render(camera, sprites);
-    drawViewmodel(G);
+    NS.Render3D.frame(G, dt);
     drawMinimap(G);
     updateHUD(G);
-  }
-
-  function drawViewmodel(G) {
-    const P = G.player;
-    if (P.dead) return;
-    const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
-    const tex = NS.Tex.gun(w.cat, w.rarity);
-    const W = canvas.width, H = canvas.height;
-    const gunScale = (W * 0.5) / tex.width;
-    const dw = tex.width * gunScale, dh = tex.height * gunScale;
-    const moving = (keys['KeyW'] || keys['KeyA'] || keys['KeyS'] || keys['KeyD']) && !P.dead;
-    const bobX = moving ? Math.sin(bob) * 8 : 0;
-    const bobY = moving ? Math.abs(Math.cos(bob)) * 6 : 0;
-    recoil = P.flash > 0 ? 1 : Math.max(0, recoil - 0.08);
-    const dx = W / 2 - dw / 2 + bobX;
-    const dy = H - dh + 6 + bobY + recoil * 26;
-    ctx2d.drawImage(tex, dx, dy, dw, dh);
-    // 枪口火光（枪口/准星附近）
-    if (P.flash > 0) {
-      const mx = W / 2 + bobX, my = dy + 18 * gunScale;
-      ctx2d.save();
-      ctx2d.fillStyle = 'rgba(255,214,90,0.95)';
-      ctx2d.beginPath(); ctx2d.arc(mx, my, 16 + Math.random() * 12, 0, Math.PI * 2); ctx2d.fill();
-      ctx2d.fillStyle = 'rgba(255,180,40,0.9)';
-      ctx2d.beginPath(); ctx2d.arc(mx, my, 9 + Math.random() * 8, 0, Math.PI * 2); ctx2d.fill();
-      ctx2d.fillStyle = '#fff';
-      ctx2d.beginPath(); ctx2d.arc(mx, my, 4 + Math.random() * 4, 0, Math.PI * 2); ctx2d.fill();
-      ctx2d.restore();
-    }
   }
 
   function drawMinimap(G) {
@@ -215,8 +176,13 @@
   function updateHUD(G) {
     const P = G.player;
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
+    const hpRatio = Math.max(0, P.hp / P.maxHp);
     $('hp-val').textContent = Math.max(0, Math.ceil(P.hp));
-    $('hp-bar').style.width = Math.max(0, P.hp / P.maxHp * 100) + '%';
+    const hb = $('hp-bar');
+    hb.style.width = (hpRatio * 100) + '%';
+    hb.style.background = hpRatio < 0.3 ? 'linear-gradient(90deg,#b03030,#ff5a4d)' : 'linear-gradient(90deg,#2fae4f,#46e07a)';
+    const lv = $('low-hp-vignette');
+    if (lv) lv.style.opacity = hpRatio < 0.3 ? 0.55 : 0;
     $('ammo').textContent = P.ammo + ' / ' + P.reserve;
     $('wpn-name').textContent = w.name;
     $('wpn-name').style.color = NS.RARITY[w.rarity].color;
@@ -239,7 +205,9 @@
   function loop(ts) {
     const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
     lastTime = ts;
-    if (state === 'playing') { update(dt); render(); }
+    fpsAcc += dt; fpsFrames++;
+    if (fpsAcc >= 1) { const fl = $('fps-label'); if (fl) fl.textContent = 'FPS ' + Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+    if (state === 'playing') { update(dt); render(dt); }
     requestAnimationFrame(loop);
   }
 

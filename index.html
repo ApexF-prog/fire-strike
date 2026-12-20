@@ -9,18 +9,16 @@
 <body>
   <canvas id="game"></canvas>
 
-  <!-- 游戏内 HUD -->
+  <!-- ============ 战斗内 HUD（CF 式布局） ============ -->
   <div id="hud" style="display:none">
+    <!-- 准星 -->
     <div id="crosshair"><span class="ct"></span><span class="cb"></span><span class="cl"></span><span class="cr"></span><i class="dot"></i></div>
     <div id="hitmarker">✕</div>
     <div id="damage-flash"></div>
     <div id="zombie-role"></div>
+    <div id="low-hp-vignette"></div>
 
-    <div id="hp-wrap">
-      <div id="hp-bar"></div>
-      <div id="hp-val">100</div>
-    </div>
-
+    <!-- 顶部中央：比分 + 倒计时 -->
     <div id="scoreboard">
       <span class="sb-a" id="score-a">0</span>
       <span class="sb-vs">:</span>
@@ -28,14 +26,31 @@
       <span id="time">120</span>
     </div>
 
+    <!-- 左上：圆形小地图 -->
     <div id="minimap-wrap"><canvas id="minimap" width="150" height="150"></canvas></div>
 
+    <!-- 左下：血量 + 护甲 -->
+    <div id="hp-wrap">
+      <div class="hp-label">HP</div>
+      <div class="hp-bar-track"><div id="hp-bar"></div></div>
+      <div id="hp-val">100</div>
+    </div>
+
+    <!-- 右下：弹药 -->
     <div id="ammo-wrap">
       <div id="wpn-name">M4A1</div>
       <div id="ammo">30 / 120</div>
       <div id="reload-hint">换弹中…</div>
     </div>
+
+    <!-- 击杀数 -->
     <div id="kill-count">击杀 0</div>
+
+    <!-- 右侧：击杀播报滚动栏 -->
+    <div id="killfeed"></div>
+
+    <!-- 底部中央：连杀提示 -->
+    <div id="streak"></div>
   </div>
 
   <!-- 暂停 -->
@@ -47,21 +62,31 @@
     </div>
   </div>
 
-  <!-- 大厅 -->
+  <!-- ============ 大厅（暗黑科技风，左侧导航） ============ -->
   <div id="lobby" style="display:none">
-    <div class="lobby-top">
+    <header id="lobby-top">
+      <div class="brand">火线突击 <span>FIRE STRIKE</span></div>
       <div class="lobby-id">
-        <span id="lobby-name">战士</span>
-        <span class="lv" id="lobby-level">Lv.1</span>
-        <span class="lv" id="lobby-rank">青铜</span>
+        <div class="avatar">🪖</div>
+        <div class="id-text">
+          <div id="lobby-name">战士</div>
+          <div class="lv" id="lobby-level">Lv.1</div>
+        </div>
+        <div class="rank-badge" id="lobby-rank">青铜</div>
       </div>
       <div class="cur">
         <span class="cur-gp">🪙 <b id="gp">0</b></span>
         <span class="cur-dm">💎 <b id="diamond">0</b></span>
       </div>
+    </header>
+    <div class="lobby-body">
+      <aside id="lobby-nav"></aside>
+      <main id="screen"></main>
     </div>
-    <div id="screen"></div>
-    <div id="lobby-nav"></div>
+    <footer id="lobby-status">
+      <span>🟢 频道：新兵训练营</span>
+      <span id="fps-label">FPS 60</span>
+    </footer>
   </div>
 
   <!-- 结算 -->
@@ -70,14 +95,16 @@
   <!-- 提示 -->
   <div id="toast"></div>
 
+  <script src="js/lib/three.min.js"></script>
   <script src="js/util.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/data.js"></script>
-  <script src="js/textures.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/entities.js"></script>
   <script src="js/economy.js"></script>
   <script src="js/modes.js"></script>
+  <script src="js/three-models.js"></script>
+  <script src="js/three-render.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>
 </body>
