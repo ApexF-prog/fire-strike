@@ -99,6 +99,37 @@
     noiseOn(g, 64, 64, 12);
     return texOf(c, 1, 1);
   };
+  // 枪械金属纹理：金属拉丝 + 磨损划痕 + 高光，告别纯色塑料感
+  M.gunMetalTexture = function (baseHex) {
+    const c = cv(128, 128), g = c.getContext('2d');
+    const base = new T.Color(baseHex);
+    g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, 128, 128);
+    // 金属拉丝（横向细线）
+    for (let i = 0; i < 90; i++) {
+      const y = Math.random() * 128;
+      const a = 0.03 + Math.random() * 0.06;
+      g.fillStyle = 'rgba(255,255,255,' + a + ')';
+      g.fillRect(0, y, 128, 1);
+    }
+    // 暗色拉丝
+    for (let i = 0; i < 60; i++) {
+      const y = Math.random() * 128;
+      g.fillStyle = 'rgba(0,0,0,' + (0.05 + Math.random() * 0.08) + ')';
+      g.fillRect(0, y, 128, 1);
+    }
+    // 磨损划痕（随机短线）
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = 'rgba(255,255,255,' + (0.06 + Math.random() * 0.1) + ')';
+      g.fillRect(Math.random() * 128, Math.random() * 128, 3 + Math.random() * 10, 1);
+    }
+    // 边缘暗角磨损
+    for (let i = 0; i < 16; i++) {
+      g.fillStyle = 'rgba(0,0,0,0.10)';
+      g.fillRect(0, Math.random() * 128, 128, 1 + Math.random() * 2);
+    }
+    noiseOn(g, 128, 128, 10);
+    return texOf(c, 1, 1);
+  };
 
   /* ============================================================
    * 世界场景
@@ -692,9 +723,11 @@
     body.offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.2) * 0.1, (rnd() - 0.5) * 0.06);
 
     // 材质：英雄级更高金属度 + 金色发光；普通武器也保留金属反光与微光纹路
-    const matBody = new T.MeshStandardMaterial({ color: body, roughness: isHero ? 0.28 : 0.38, metalness: isHero ? 0.72 : 0.55 });
-    const matDark = steel(GUN_METAL2, 0.5, 0.65);
-    const matSteel = steel(GUN_STEEL, 0.35, 0.62);
+    // 加金属拉丝纹理，告别纯色塑料感
+    const bodyTex = M.gunMetalTexture(body.getHex());
+    const matBody = new T.MeshStandardMaterial({ color: body, map: bodyTex, roughness: isHero ? 0.26 : 0.34, metalness: isHero ? 0.75 : 0.6 });
+    const matDark = new T.MeshStandardMaterial({ color: GUN_METAL2, map: M.gunMetalTexture(GUN_METAL2), roughness: 0.5, metalness: 0.65 });
+    const matSteel = new T.MeshStandardMaterial({ color: GUN_STEEL, map: M.gunMetalTexture(GUN_STEEL), roughness: 0.32, metalness: 0.7 });
     const matChrome = chrome();
     // 发光能量色：普通青 / 精英绿 / 稀有蓝 / 英雄金 / 传说橙 / 史诗红（鲜明科技感，且亮度高利于 bloom）
     const GLOW_COLORS = [0x55e0ff, 0x4fd17a, 0x4da3ff, 0xffc24d, 0xffb84d, 0xff4d6a];
@@ -720,8 +753,24 @@
       g.add(m); return m;
     }
     function cyl(rt, rb, h, mat, x, y, z, alongZ) {
-      const m = new T.Mesh(cylGeo(rt, rb, h, 18), mat); m.position.set(x || 0, y || 0, z || 0);
+      const m = new T.Mesh(cylGeo(rt, rb, h, 32), mat); m.position.set(x || 0, y || 0, z || 0);
       if (alongZ) m.rotation.x = Math.PI / 2; g.add(m); return m;
+    }
+    // 圆角机匣：用「主体方盒 + 四边圆角圆柱」模拟真实枪械的倒角，告别方块感
+    function rbox(w2, h2, d2, mat, x, y, z) {
+      // 主体略微缩小，四周贴圆角圆柱
+      const r = Math.min(w2, h2, d2) * 0.32;
+      const bw = w2 - r * 1.2, bh = h2 - r * 1.2, bd = d2 - r * 1.2;
+      const m = new T.Mesh(boxGeo(bw, bh, bd), mat); m.position.set(x || 0, y || 0, z || 0);
+      g.add(m);
+      // 四条竖边圆角（沿 Z 的四角）
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        const c = new T.Mesh(cylGeo(r, r, bd, 20), mat);
+        c.position.set(x + sx * bw / 2, y + sy * bh / 2, z);
+        c.rotation.x = Math.PI / 2;
+        g.add(c);
+      }
+      return m;
     }
     // 发光能量灯带（沿 Z 的细条，枪身科技感）。用 MeshBasicMaterial 保证第一人称可见、自发光。
     const matGlowCore = new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
@@ -994,11 +1043,11 @@
       default: {
         if (v === 1) {
           // AK 式：木护木 + 木托 + 弯弹匣
-          box(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);
+          rbox(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);
           box(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);
           cyl(0.024, 0.024, 0.42, matSteel, 0, 0.02, 0.42, true);
           cyl(0.028, 0.028, 0.06, matChrome, 0, 0.02, 0.62, true);
-          box(0.08, 0.08, 0.26, matWood, 0, 0, 0.24);
+          cyl(0.05, 0.05, 0.26, matWood, 0, 0, 0.24, true);
           box(0.07, 0.09, 0.24, matWood2, 0, 0.02, -0.3);
           box(0.05, 0.14, 0.1, lam(0x4a3a28), 0, -0.12, -0.02);
           box(0.05, 0.09, 0.1, lam(0x4a3a28), 0, -0.19, 0.05, 0.5);
@@ -1009,7 +1058,7 @@
           muzzleRing(0.64, 0.036);
         } else if (v === 2) {
           // 无托步枪（bullpup：AUG/95式）：弹匣后置 + 前置短枪管 + 一体化托
-          box(0.09, 0.1, 0.48, matBody, 0, 0, 0);
+          rbox(0.09, 0.1, 0.48, matBody, 0, 0, 0);
           box(0.07, 0.07, 0.2, matDark, 0, -0.04, -0.06);
           cyl(0.024, 0.024, 0.38, matSteel, 0, 0, 0.4, true);
           cyl(0.027, 0.027, 0.05, matChrome, 0, 0, 0.6, true);
@@ -1024,11 +1073,11 @@
           muzzleRing(0.62, 0.03);
         } else if (v === 3) {
           // 卡宾短突（SCAR式）：短枪管 + 战术托 + 大护木
-          box(0.08, 0.08, 0.44, matBody, 0, 0.02, 0);
+          rbox(0.08, 0.08, 0.44, matBody, 0, 0.02, 0);
           box(0.07, 0.06, 0.3, matDark, 0, -0.04, 0);
           cyl(0.024, 0.024, 0.3, matSteel, 0, 0.02, 0.36, true);
           cyl(0.028, 0.028, 0.06, matChrome, 0, 0.02, 0.5, true);
-          box(0.08, 0.07, 0.22, matDark, 0, 0, 0.18);             // 大护木
+          cyl(0.05, 0.05, 0.22, matDark, 0, 0, 0.18, true);       // 大护木（圆润）
           box(0.03, 0.03, 0.3, matDark, 0, 0.08, 0.02);           // 皮轨
           box(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02, 0.1);   // 直弹匣
           box(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.24);         // 战术托
@@ -1040,11 +1089,11 @@
           muzzleRing(0.52, 0.032);
         } else {
           // M4 式：皮轨护木 + 直弹匣 + 伸缩托
-          box(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);
+          rbox(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);
           box(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);
           cyl(0.024, 0.024, 0.4, matSteel, 0, 0.02, 0.4, true);
           cyl(0.028, 0.028, 0.06, matChrome, 0, 0.02, 0.6, true);
-          box(0.075, 0.07, 0.24, matDark, 0, 0, 0.2);
+          cyl(0.05, 0.05, 0.24, matDark, 0, 0, 0.2, true);        // 圆润护木
           box(0.03, 0.03, 0.34, matDark, 0, 0.08, 0.02);
           box(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02, 0.1);
           box(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.26);
