@@ -78,7 +78,7 @@
     /* ---- 经典旗舰武器：形神对标 CF 经典英雄级（原创建模与特效） ---- */
     { id: 'hero_m4thunder', name: 'M4A1-雷神', cat: 'rifle', dmg: 38, rpm: 720, mag: 38, reload: 1.05, spread: 0.008, range: 46, move: 0.95, skills: ['penetrate', 'fastreload'], sig: 'thunder', flagship: true, desc: '雷神降临。电磁加速枪管配高射速，穿甲弹可连穿敌阵，电弧环绕枪身。' },
     { id: 'hero_akflame', name: 'AK47-火麒麟', cat: 'rifle', dmg: 46, rpm: 600, mag: 38, reload: 1.2, spread: 0.010, range: 45, move: 0.93, skills: ['crit', 'lifesteal'], sig: 'flame', flagship: true, desc: '烈焰麒麟盘踞枪口。单发威力冠绝步枪，暴击并附带嗜血回复。' },
-    { id: 'hero_m4holo', name: 'M4A1-幻神', cat: 'rifle', dmg: 40, rpm: 700, mag: 36, reload: 1.1, spread: 0.008, range: 48, move: 0.95, skills: ['steady', 'vamp'], sig: 'holo', flagship: true, desc: '幻影光翼展开。全息瞄具与极低后坐力，击杀吸魂回血。' },
+    { id: 'hero_m200holo', name: 'M200-幻神', cat: 'sniper', dmg: 120, rpm: 52, mag: 10, reload: 1.45, spread: 0.001, range: 70, move: 0.86, skills: ['penetrate', 'fastreload'], sig: 'm200', flagship: true, desc: '黑金轻狙之王。六边形消音器压制枪声，高穿透可连穿掩体，切枪换弹行云流水，开镜稳如磐石。' },
     { id: 'hero_kar98kstar', name: 'Kar98K-星神', cat: 'sniper', dmg: 128, rpm: 58, mag: 8, reload: 1.75, spread: 0.001, range: 68, move: 0.86, skills: ['headshot', 'fastreload'], sig: 'star', flagship: true, desc: '星神之眼。栓动狙击的极致，爆头专精并大幅加快换弹。' },
     { id: 'hero_barrettdoom', name: '巴雷特-毁灭', cat: 'sniper', dmg: 165, rpm: 42, mag: 5, reload: 2.2, spread: 0.001, range: 72, move: 0.76, skills: ['penetrate', 'crit'], sig: 'barrett', flagship: true, desc: '毁灭者重炮。大口径穿甲弹一枪贯穿，命中即暴击。' },
     { id: 'hero_dragonsaber', name: '尼泊尔-屠龙', cat: 'melee', dmg: 125, rpm: 140, mag: 0, reload: 0, spread: 0, range: 2.5, move: 1.07, skills: ['movespeed', 'vamp'], sig: 'dragonblade', flagship: true, desc: '屠龙长刀。攻击范围极大，疾步突进，击杀回血。' },

@@ -926,7 +926,7 @@
     const SIGS = {
       thunder:     { body: 0x9aa8b8, glow: 0x3fc8ff },
       flame:       { body: 0x5e1512, glow: 0xff6a1c },
-      holo:        { body: 0x878fb0, glow: 0xa46bff },
+      m200:        { body: 0x1b1d24, glow: 0x3fa8ff },
       star:        { body: 0x2c3c72, glow: 0x6fe4ff },
       barrett:     { body: 0x332f2a, glow: 0xff4636 },
       dragonblade: { body: 0x3b3b42, glow: 0xff9a2e },
@@ -1035,7 +1035,7 @@
 
 
     /* ============================================================
-     * 经典旗舰武器专属建模（雷神 / 火麒麟 / 幻神 / 星神 / 毁灭 /
+     * 经典旗舰武器专属建模（雷神 / 火麒麟 / M200-幻神 / 星神 / 毁灭 /
      * 屠龙 / 麒麟刺 / COP357 / 双持柯尔特 / 炼狱加特林）
      * ============================================================ */
     let sigBuilt = false;
@@ -1133,35 +1133,64 @@
       g.userData.core = energySphere(0.038, 0, 0.115, 0.3);
       sigRing(0.99, 0.045, 0.0);
       sigBuilt = true;
-    } else if (sig === 'holo') {
-      // M4A1-幻神：银灰镂空托 + 全息瞄具 + 双侧幻影光翼
-      profile([[-0.44,0.035],[-0.44,-0.02],[-0.32,-0.03],[-0.30,-0.005],[-0.16,-0.005],[-0.16,-0.03],[0.14,-0.03],[0.14,-0.015],[0.4,-0.015],[0.4,0.018],[0.14,0.035],[-0.16,0.06],[-0.30,0.05],[-0.44,0.05]], 0.085, matBody);
-      profile([[-0.47,0.052],[-0.30,0.058],[-0.30,0.005],[-0.47,-0.005]], 0.07, matSteel, 0, 0, 0, 0.004);
-      box(0.046, 0.07, 0.2, matDark, 0, 0.01, -0.37);
-      profile([[-0.09,-0.03],[0.01,-0.03],[-0.01,-0.17],[-0.11,-0.17]], 0.055, matDark, 0, 0, 0, 0.005);
-      profile([[0.04,-0.03],[0.11,-0.03],[0.12,-0.15],[0.06,-0.19],[-0.01,-0.17]], 0.05, matDark, 0, 0, 0, 0.005);
-      box(0.058, 0.016, 0.05, matGoldS, 0.07, -0.1, 0.09);
-      profile([[0.16,-0.03],[0.4,-0.022],[0.4,0.026],[0.16,0.036]], 0.082, matSteel, 0, 0, 0, 0.006);
-      for (let i = 0; i < 4; i++) box(0.09, 0.01, 0.034, matDark, 0, 0.002, 0.21 + i * 0.055);
-      cyl(0.022, 0.022, 0.3, matSteel, 0, 0.008, 0.56, true);
-      cyl(0.032, 0.032, 0.1, matChrome, 0, 0.008, 0.75, true);
-      // 全息瞄具
-      box(0.06, 0.03, 0.16, matDark, 0, 0.078, 0.0);
-      box(0.012, 0.075, 0.02, matDark, -0.03, 0.125, 0.07); box(0.012, 0.075, 0.02, matDark, 0.03, 0.125, 0.07);
-      box(0.07, 0.014, 0.026, matDark, 0, 0.165, 0.07);
-      const holoLens = new T.Mesh(new T.PlaneGeometry(0.052, 0.066), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.62, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
-      holoLens.position.set(0, 0.125, 0.07); g.add(holoLens);
-      energySphere(0.01, 0, 0.125, 0.072);
-      // 幻影光翼（每侧三片，自机匣向后上方展开）
-      for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
-        const wing = new T.Mesh(boxGeo(0.007, 0.075 + i * 0.04, 0.36 - i * 0.075), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.26 - i * 0.06, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
-        wing.position.set(sx * (0.085 + i * 0.045), 0.085 + i * 0.05, -0.12 - i * 0.015);
-        wing.rotation.set(0.32 + i * 0.1, 0, sx * (0.55 + i * 0.38)); g.add(wing);
+    } else if (sig === 'm200') {
+      // M200-幻神：黑金轻狙 —— 细长重管 + 六边形消音器 + 大倍率瞄准镜 + 镂空枪托 + 折叠脚架 + 幽蓝光效
+      // 机匣（黑金主体）
+      profile([[-0.28,0.05],[-0.28,-0.035],[-0.15,-0.052],[-0.1,-0.02],[0.18,-0.02],[0.18,-0.045],[0.32,-0.028],[0.32,0.045],[0.14,0.064],[-0.14,0.064],[-0.22,0.052]], 0.105, matBody);
+      box(0.11, 0.02, 0.26, matGoldS, 0, 0.052, 0.02);
+      for (const sx of [-1, 1]) box(0.012, 0.028, 0.32, matGoldS2, sx * 0.056, 0.016, 0.02);
+      // 细长枪管 + 六边形消音器 + 金箍
+      cyl(0.024, 0.028, 0.74, matSteel, 0, 0.014, 0.68, true);
+      const sup = new T.Mesh(new T.CylinderGeometry(0.052, 0.052, 0.36, 6), matDark); sup.rotation.x = Math.PI / 2; sup.position.set(0, 0.014, 1.16); g.add(sup);
+      const supR1 = new T.Mesh(new T.CylinderGeometry(0.062, 0.062, 0.038, 6), matGoldS); supR1.rotation.x = Math.PI / 2; supR1.position.set(0, 0.014, 0.985); g.add(supR1);
+      const supR2 = new T.Mesh(new T.CylinderGeometry(0.058, 0.058, 0.024, 6), matGoldS2); supR2.rotation.x = Math.PI / 2; supR2.position.set(0, 0.014, 1.325); g.add(supR2);
+      // 消音器侧面散热槽（幽蓝发光缝）
+      for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) box(0.01, 0.012, 0.07, matGlowC, sx * 0.046, 0.014, 1.06 + i * 0.1);
+      sigRing(1.345, 0.04, 0.014);
+      // 大倍率瞄准镜：主镜筒 + 物镜喇叭口 + 目镜 + 调节旋钮 + 镀膜镜片
+      cyl(0.042, 0.042, 0.5, matDark, 0, 0.155, 0.06, true);
+      cyl(0.062, 0.046, 0.11, matDark, 0, 0.155, 0.34, true);
+      cyl(0.056, 0.044, 0.09, matDark, 0, 0.155, -0.22, true);
+      cyl(0.048, 0.048, 0.026, matGoldS, 0, 0.155, 0.275, true);
+      cyl(0.046, 0.046, 0.022, matGoldS, 0, 0.155, -0.17, true);
+      box(0.046, 0.05, 0.05, matGoldS2, 0, 0.212, 0.05);
+      box(0.05, 0.04, 0.05, matDark, 0.05, 0.155, 0.05); box(0.05, 0.04, 0.05, matDark, -0.05, 0.155, 0.05);
+      for (const zz of [-0.08, 0.16]) { box(0.036, 0.06, 0.05, matDark, 0, 0.105, zz); box(0.05, 0.018, 0.06, matSteel, 0, 0.082, zz); }
+      const lensF = new T.Mesh(new T.CircleGeometry(0.056, 24), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      lensF.position.set(0, 0.155, 0.398); g.add(lensF);
+      const lensB = new T.Mesh(new T.CircleGeometry(0.044, 24), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.35, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      lensB.position.set(0, 0.155, -0.268); lensB.rotation.y = Math.PI; g.add(lensB);
+      // 镂空枪托：上梁 + 贴腮板 + 下撑杆 + 缓冲垫 + 尾部单脚架
+      box(0.066, 0.042, 0.3, matDark, 0, 0.026, -0.42);
+      box(0.088, 0.052, 0.26, matDark, 0, 0.078, -0.44);
+      box(0.094, 0.014, 0.2, matGoldS2, 0, 0.108, -0.44);
+      box(0.028, 0.05, 0.03, matChrome, 0.05, 0.07, -0.36);
+      box(0.06, 0.04, 0.32, matDark, 0, -0.132, -0.44, -0.34, 0, 0);
+      box(0.1, 0.2, 0.05, matDark, 0, -0.022, -0.66);
+      box(0.104, 0.03, 0.058, matGoldS, 0, 0.062, -0.66); box(0.104, 0.03, 0.058, matGoldS2, 0, -0.105, -0.66);
+      cyl(0.014, 0.014, 0.12, matSteel, 0, -0.13, -0.6, false);
+      box(0.05, 0.03, 0.06, matSteel, 0, -0.075, -0.59);
+      // 握把 / 扳机护圈 / 弹匣
+      profile([[-0.15,-0.045],[-0.05,-0.045],[-0.04,-0.17],[-0.055,-0.25],[-0.125,-0.25],[-0.14,-0.17]], 0.06, matDark, 0, 0, 0, 0.006);
+      box(0.02, 0.012, 0.11, matSteel, 0, -0.1, 0.06); box(0.02, 0.05, 0.014, matSteel, 0, -0.075, 0.11);
+      box(0.016, 0.034, 0.016, matGoldS, 0, -0.07, 0.035, 0.3, 0, 0);
+      box(0.072, 0.13, 0.11, matDark, 0, -0.105, 0.02);
+      box(0.078, 0.022, 0.116, matGoldS, 0, -0.176, 0.02);
+      // 枪机拉柄 + 抛壳窗
+      box(0.014, 0.03, 0.12, matDark, 0.054, 0.02, -0.04);
+      box(0.03, 0.018, 0.06, matSteel, 0.062, 0.026, -0.09);
+      const boltKnob = new T.Mesh(sphGeo(0.024, 12), matChrome); boltKnob.position.set(0.088, 0.026, -0.11); g.add(boltKnob);
+      // 折叠两脚架（收拢在护木下方）
+      box(0.06, 0.03, 0.05, matSteel, 0, -0.03, 0.46);
+      for (const sx of [-1, 1]) {
+        box(0.022, 0.022, 0.3, matGoldS2, sx * 0.036, -0.045, 0.6, 0, sx * 0.05, 0);
+        const foot = new T.Mesh(sphGeo(0.022, 10), matDark); foot.position.set(sx * 0.05, -0.05, 0.75); g.add(foot);
       }
-      strip(0.016, 0.01, 0.46, 0.05, 0.026, 0.04); strip(0.016, 0.01, 0.46, -0.05, 0.026, 0.04);
-      strip(0.014, 0.012, 0.3, 0, 0.066, -0.22);
-      g.userData.core = energySphere(0.05, 0, 0.082, -0.04);
-      sigRing(0.82, 0.042, 0.008);
+      // 幽蓝能量灯带 + 能量核心
+      strip(0.014, 0.01, 0.42, 0.054, 0.02, 0.03); strip(0.014, 0.01, 0.42, -0.054, 0.02, 0.03);
+      strip(0.014, 0.01, 0.24, 0, 0.12, -0.44);
+      strip(0.012, 0.01, 0.3, 0, 0.01, 0.44);
+      g.userData.core = energySphere(0.04, 0, 0.12, 0.18);
       sigBuilt = true;
     } else if (sig === 'star') {
       // Kar98K-星神：深蓝枪身 + 金色件 + 长镜星芒 + 星空光条

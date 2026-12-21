@@ -217,12 +217,13 @@ for (let i = 0; i < 10; i++) NS.Modes.update(1 / 30);
 ok(PK.pickups.length === 0, '超时未拾取的补给自动消失');
 
 console.log('\n[11] 经典旗舰武器');
-const FLAG = ['hero_m4thunder', 'hero_akflame', 'hero_m4holo', 'hero_kar98kstar', 'hero_barrettdoom', 'hero_dragonsaber', 'hero_kylinspike', 'hero_cop357', 'hero_coltpair', 'hero_gatlinghell'];
+const FLAG = ['hero_m4thunder', 'hero_akflame', 'hero_m200holo', 'hero_kar98kstar', 'hero_barrettdoom', 'hero_dragonsaber', 'hero_kylinspike', 'hero_cop357', 'hero_coltpair', 'hero_gatlinghell'];
 ok(FLAG.every(id => NS.weapons[id] && NS.weapons[id].flagship), '十把经典旗舰武器全部入库（雷神/火麒麟/幻神/星神/毁灭/屠龙/麒麟刺/COP/柯尔特/炼狱）');
 ok(FLAG.every(id => NS.Eco.hasWeapon(id)), '旗舰武器默认已拥有（可直接装备）');
 ok(FLAG.map(id => NS.weapons[id].sig).every(Boolean), '旗舰武器均带专属外观建模标识');
 ok(NS.weapons.hero_cop357.cat === 'pistol' && NS.weapons.hero_cop357.mag === 4, 'COP 357 为四管手枪');
 ok(NS.weapons.hero_coltpair.cat === 'pistol' && NS.weapons.hero_coltpair.mag === 24, '柯尔特双持为 24 发手枪');
+ok(NS.weapons.hero_m200holo.cat === 'sniper' && NS.weapons.hero_m200holo.name === 'M200-幻神' && NS.weapons.hero_m200holo.sig === 'm200', '幻神为 M200-幻神 轻狙（非步枪）');
 ok(NS.weapons.hero_dragonsaber.range >= 2.4 && NS.weapons.hero_kylinspike.rpm >= 220, '屠龙大范围 / 麒麟刺高攻速');
 ok(NS.weapons.hero_dragonsaber.id === NS.save.loadout.melee || NS.weapons[NS.save.loadout.primary], '自动装备逻辑生效（当前主武器 ' + NS.weapons[NS.save.loadout.primary].name + '）');
 

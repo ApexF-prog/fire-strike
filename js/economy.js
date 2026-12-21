@@ -148,6 +148,10 @@
     if (!NS.save.weapons.m4a1) NS.save.weapons.m4a1 = { owned: 1 };
     if (!NS.save.weapons.glock) NS.save.weapons.glock = { owned: 1 };
     if (!NS.save.weapons.knife) NS.save.weapons.knife = { owned: 1 };
+    // 旧存档迁移：昔日误建的 hero_m4holo 更正为 M200-幻神
+    if (NS.save.weapons.hero_m4holo) { delete NS.save.weapons.hero_m4holo; if (!NS.save.weapons.hero_m200holo) NS.save.weapons.hero_m200holo = { owned: 1, trial: 1 }; }
+    const lo0 = NS.save.loadout;
+    if (lo0) for (const k of ['primary', 'secondary', 'melee']) if (lo0[k] === 'hero_m4holo') lo0[k] = 'hero_m200holo';
     // 经典旗舰武器默认开通（英雄体验卡），开局即可在仓库/大厅装备使用
     let granted = false;
     NS.weaponList.forEach(w => {

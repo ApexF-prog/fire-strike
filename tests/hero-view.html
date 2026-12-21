@@ -42,10 +42,10 @@
     var grid = document.getElementById('grid');
     var gx = grid.getContext('2d');
     var shots = [
-      { id: 'hero_cop357', aiming: false, label: 'COP 357-猎魔' },
-      { id: 'hero_coltpair', aiming: false, label: '柯尔特-双持' },
-      { id: 'hero_kylinspike', aiming: false, label: '指虎-麒麟刺' },
-      { id: 'hero_gatlinghell', aiming: false, label: '加特林-炼狱' }
+      { id: 'hero_m200holo', aiming: false, label: 'M200-幻神 持枪' },
+      { id: 'hero_m200holo', aiming: true, label: 'M200-幻神 开镜' },
+      { id: 'hero_barrettdoom', aiming: false, label: '巴雷特-毁灭' },
+      { id: 'hero_m4thunder', aiming: false, label: 'M4A1-雷神' }
     ];
     for (var i = 0; i < shots.length; i++) {
       G.player.weapon = shots[i].id;
