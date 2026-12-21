@@ -14,6 +14,39 @@
   function boxGeo(w, h, d) { const k = 'b' + w + 'x' + h + 'x' + d; if (!_geo[k]) _geo[k] = new T.BoxGeometry(w, h, d); return _geo[k]; }
   function cylGeo(rt, rb, h, seg) { const k = 'c' + rt + 'x' + rb + 'x' + h + 'x' + (seg || 12); if (!_geo[k]) _geo[k] = new T.CylinderGeometry(rt, rb, h, seg || 12); return _geo[k]; }
   function sphGeo(r, s) { const k = 's' + r + 'x' + (s || 12); if (!_geo[k]) _geo[k] = new T.SphereGeometry(r, s || 12, 8); return _geo[k]; }
+  // 真·圆角盒（RoundedBox）：8 个角全部圆润，彻底告别方块感。
+  // 原理：细分 BoxGeometry，将顶点按到最近边的距离向中心收缩，形成倒角。
+  function rboxGeo(w, h, d, r, seg) {
+    const sg = seg || 6;
+    const k = 'rb' + w + 'x' + h + 'x' + d + 'x' + r + 'x' + sg;
+    if (_geo[k]) return _geo[k];
+    const g = new T.BoxGeometry(w, h, d, sg, sg, sg);
+    const pos = g.attributes.position;
+    const hw = w / 2, hh = h / 2, hd = d / 2;
+    const rr = Math.min(r, Math.min(hw, hh, hd) * 0.9);
+    const v = new T.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const ax = Math.abs(v.x), ay = Math.abs(v.y), az = Math.abs(v.z);
+      const dx = Math.max(0, ax - (hw - rr));
+      const dy = Math.max(0, ay - (hh - rr));
+      const dz = Math.max(0, az - (hd - rr));
+      const over = (dx > 0 ? 1 : 0) + (dy > 0 ? 1 : 0) + (dz > 0 ? 1 : 0);
+      if (over >= 2) {
+        const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (len > 0) {
+          const k2 = rr / len;
+          v.x = (v.x > 0 ? 1 : -1) * (hw - rr + dx * k2);
+          v.y = (v.y > 0 ? 1 : -1) * (hh - rr + dy * k2);
+          v.z = (v.z > 0 ? 1 : -1) * (hd - rr + dz * k2);
+        }
+      }
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals();
+    _geo[k] = g;
+    return g;
+  }
   function lam(color, o) { const mo = Object.assign({ color: color }, o || {}); return new T.MeshLambertMaterial(mo); }
   function steel(color, rough, meta) { return new T.MeshStandardMaterial({ color: color, roughness: rough || 0.5, metalness: meta || 0.7 }); }
   function addBox(parent, w, h, d, color, x, y, z, o) {
@@ -375,6 +408,14 @@
   const SKIN = 0xd9a066;
   const SKIN_TEX = M.skinTexture();
 
+  // 圆角盒：真·8角圆润（RoundedBox），用于躯干护甲/靴子/破布等，彻底告别方块感
+  function rbox(parent, w, h, d, mat, x, y, z) {
+    const r = Math.min(w, h, d) * 0.34;
+    const m = new T.Mesh(rboxGeo(w, h, d, r, 6), mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    parent.add(m);
+    return m;
+  }
   function buildHumanoid(o) {
     const root = new T.Group();
     const parts = {};
@@ -385,35 +426,41 @@
     const matHelm = lam(o.helm);
     const matBoot = lam(o.boot);
 
-    // 腿（圆润大腿+小腿，pivot 在髋部）
+    // 腿（圆润大腿+小腿，pivot 在髋部；护膝改圆角，靴子改圆角胶囊）
     parts.legL = new T.Group(); parts.legL.position.set(-0.12, 0.84, 0);
     parts.legR = new T.Group(); parts.legR.position.set(0.12, 0.84, 0);
     [parts.legL, parts.legR].forEach(leg => {
       const thigh = new T.Mesh(cylGeo(0.105, 0.09, 0.42, 14), matPants); thigh.position.y = -0.21;
       const shin = new T.Mesh(cylGeo(0.07, 0.06, 0.42, 14), matPants); shin.position.y = -0.62;
-      const knee = new T.Mesh(boxGeo(0.13, 0.09, 0.13), matVest); knee.position.set(0, -0.42, 0.09);
-      const boot = new T.Mesh(boxGeo(0.14, 0.1, 0.27), matBoot); boot.position.set(0, -0.84, 0.04);
-      leg.add(thigh, shin, knee, boot);
+      // 护膝：半球贴合膝盖，圆润不突兀
+      const knee = new T.Mesh(new T.SphereGeometry(0.075, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), matVest);
+      knee.position.set(0, -0.42, 0.06);
+      leg.add(thigh, shin, knee);
+      // 靴子：圆角胶囊（主体 + 前后圆头），告别方盒
+      rbox(leg, 0.14, 0.11, 0.27, matBoot, 0, -0.84, 0.05);
+      const toe = new T.Mesh(sphGeo(0.065, 12), matBoot); toe.position.set(0, -0.86, 0.17); leg.add(toe);
     });
     root.add(parts.legL, parts.legR);
 
-    // 躯干（圆润胸→腰曲线）
+    // 躯干（圆润胸→腰曲线 + 圆角护甲 + 圆柱弹匣袋 + 圆柱护颈 + 半球肩甲）
     parts.torso = new T.Group(); parts.torso.position.set(0, 1.14, 0);
-    const chest = new T.Mesh(cylGeo(0.22, 0.19, 0.44, 14), matShirt); chest.position.y = 0.02;
-    const waist = new T.Mesh(cylGeo(0.19, 0.17, 0.2, 14), matShirt); waist.position.y = -0.3;
+    const chest = new T.Mesh(cylGeo(0.22, 0.19, 0.44, 16), matShirt); chest.position.y = 0.02;
+    const waist = new T.Mesh(cylGeo(0.19, 0.17, 0.2, 16), matShirt); waist.position.y = -0.3;
     parts.torso.add(chest, waist);
-    const vest = new T.Mesh(boxGeo(0.42, 0.3, 0.34), matVest); vest.position.set(0, 0.04, 0.04);
-    parts.torso.add(vest);
-    for (let i = 0; i < 2; i++) {
-      const pouch = new T.Mesh(boxGeo(0.08, 0.12, 0.05), matVest);
-      pouch.position.set(-0.1 + i * 0.2, -0.08, 0.2); parts.torso.add(pouch);
+    // 战术背心：圆角盒，贴合躯干曲线
+    rbox(parts.torso, 0.42, 0.3, 0.34, matVest, 0, 0.04, 0.04);
+    // 弹匣袋：三个圆角小袋（圆柱切面，圆润）
+    for (let i = 0; i < 3; i++) {
+      const pouch = new T.Mesh(cylGeo(0.045, 0.045, 0.06, 12), matVest);
+      pouch.position.set(-0.1 + i * 0.1, -0.08, 0.2); pouch.rotation.x = Math.PI / 2;
+      parts.torso.add(pouch);
     }
-    // 护颈
-    const collar = new T.Mesh(cylGeo(0.16, 0.18, 0.07, 14), matVest); collar.position.set(0, 0.2, 0); parts.torso.add(collar);
-    // 肩垫（护肩）
+    // 护颈：圆柱
+    const collar = new T.Mesh(cylGeo(0.16, 0.18, 0.07, 16), matVest); collar.position.set(0, 0.2, 0); parts.torso.add(collar);
+    // 肩垫（护肩）：半球贴合肩部
     for (const s of [-1, 1]) {
-      const pauld = new T.Mesh(boxGeo(0.13, 0.09, 0.17), matVest);
-      pauld.position.set(s * 0.25, 0.18, 0); pauld.rotation.x = -0.25; parts.torso.add(pauld);
+      const pauld = new T.Mesh(new T.SphereGeometry(0.09, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), matVest);
+      pauld.position.set(s * 0.25, 0.18, 0); pauld.rotation.x = -0.15; parts.torso.add(pauld);
     }
     root.add(parts.torso);
 
@@ -421,28 +468,31 @@
     parts.armL = new T.Group(); parts.armL.position.set(-0.27, 1.42, 0);
     parts.armR = new T.Group(); parts.armR.position.set(0.27, 1.42, 0);
     [parts.armL, parts.armR].forEach(arm => {
-      const upper = new T.Mesh(cylGeo(0.07, 0.065, 0.3, 14), matShirt); upper.position.y = -0.15;
-      const fore = new T.Mesh(cylGeo(0.06, 0.055, 0.28, 14), matShirt); fore.position.y = -0.43;
-      const hand = new T.Mesh(sphGeo(0.06, 12), matSkin); hand.position.y = -0.57;
+      const upper = new T.Mesh(cylGeo(0.07, 0.065, 0.3, 16), matShirt); upper.position.y = -0.15;
+      const fore = new T.Mesh(cylGeo(0.06, 0.055, 0.28, 16), matShirt); fore.position.y = -0.43;
+      const hand = new T.Mesh(sphGeo(0.06, 14), matSkin); hand.position.y = -0.57;
       arm.add(upper, fore, hand);
     });
     parts.armL.rotation.x = -1.0; parts.armR.rotation.x = -1.0;
     root.add(parts.armL, parts.armR);
 
-    // 头（球形 + 半球头盔 + 护目镜）
+    // 头（球形 + 半球头盔 + 弧形护目镜）
     parts.head = new T.Group(); parts.head.position.set(0, 1.72, 0);
-    const face = new T.Mesh(sphGeo(0.15, 16), matSkin); face.position.set(0, 0, 0);
+    const face = new T.Mesh(sphGeo(0.15, 20), matSkin); face.position.set(0, 0, 0);
     parts.head.add(face);
-    const helm = new T.Mesh(new T.SphereGeometry(0.17, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), matHelm);
+    const helm = new T.Mesh(new T.SphereGeometry(0.17, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), matHelm);
     helm.position.set(0, 0.02, 0); parts.head.add(helm);
-    const brim = new T.Mesh(boxGeo(0.3, 0.04, 0.13), matHelm); brim.position.set(0, 0.02, 0.15);
-    parts.head.add(brim);
-    // 耳罩
+    // 头盔前檐：弧形（半圆环切片），非方盒
+    const brim = new T.Mesh(new T.TorusGeometry(0.16, 0.025, 8, 16, Math.PI * 0.7), matHelm);
+    brim.position.set(0, 0.01, 0.12); brim.rotation.x = Math.PI / 2; parts.head.add(brim);
+    // 耳罩：圆柱
     for (const s of [-1, 1]) {
-      const earcup = new T.Mesh(boxGeo(0.05, 0.1, 0.12), matHelm); earcup.position.set(s * 0.17, 0.0, 0); parts.head.add(earcup);
+      const earcup = new T.Mesh(cylGeo(0.05, 0.05, 0.05, 14), matHelm);
+      earcup.position.set(s * 0.17, 0.0, 0); earcup.rotation.x = Math.PI / 2; parts.head.add(earcup);
     }
-    const goggle = new T.Mesh(boxGeo(0.2, 0.055, 0.05), lam(0x14181d, { emissive: new T.Color(0x1a2a3a), emissiveIntensity: 0.35 })); goggle.position.set(0, 0.0, 0.11);
-    parts.head.add(goggle);
+    // 护目镜：弧形（半圆环），非方盒
+    const goggle = new T.Mesh(new T.TorusGeometry(0.11, 0.02, 8, 16, Math.PI * 0.85), lam(0x14181d, { emissive: new T.Color(0x1a2a3a), emissiveIntensity: 0.35 }));
+    goggle.position.set(0, 0.0, 0.13); goggle.rotation.y = Math.PI; goggle.rotation.x = -Math.PI / 2 + 0.0; parts.head.add(goggle);
     root.add(parts.head);
 
     // 枪（双手持握，枪口朝 +Z）
@@ -484,28 +534,31 @@
     const matCloth = lam(0x4a3426);    // 破布
     const matFang = lam(0xe8e0d0);     // 尖牙
 
-    // 腿（瘦长、微前倾）
+    // 腿（瘦长、微前倾；脚改圆角胶囊）
     parts.legL = new T.Group(); parts.legL.position.set(-0.13, 0.86, 0);
     parts.legR = new T.Group(); parts.legR.position.set(0.13, 0.86, 0);
     [parts.legL, parts.legR].forEach(leg => {
-      const thigh = new T.Mesh(cylGeo(0.1, 0.09, 0.44, 12), matSkin); thigh.position.y = -0.22;
-      const shin = new T.Mesh(cylGeo(0.07, 0.06, 0.44, 12), matSkin); shin.position.y = -0.64;
-      const foot = new T.Mesh(boxGeo(0.13, 0.08, 0.3), matDark); foot.position.set(0, -0.86, 0.08);
-      leg.add(thigh, shin, foot);
+      const thigh = new T.Mesh(cylGeo(0.1, 0.09, 0.44, 14), matSkin); thigh.position.y = -0.22;
+      const shin = new T.Mesh(cylGeo(0.07, 0.06, 0.44, 14), matSkin); shin.position.y = -0.64;
+      rbox(leg, 0.13, 0.09, 0.3, matDark, 0, -0.86, 0.08);
+      const toe = new T.Mesh(sphGeo(0.06, 12), matDark); toe.position.set(0, -0.87, 0.22); leg.add(toe);
+      leg.add(thigh, shin);
     });
     root.add(parts.legL, parts.legR);
 
     // 躯干（驼背前倾 + 肌肉纹路 + 破布）
     parts.torso = new T.Group(); parts.torso.position.set(0, 1.18, 0);
     parts.torso.rotation.x = 0.32;
-    const chest = new T.Mesh(cylGeo(0.24, 0.2, 0.46, 12), matSkin); chest.position.y = 0.02;
-    const waist = new T.Mesh(cylGeo(0.2, 0.16, 0.22, 12), matSkin); waist.position.y = -0.3;
+    const chest = new T.Mesh(cylGeo(0.24, 0.2, 0.46, 16), matSkin); chest.position.y = 0.02;
+    const waist = new T.Mesh(cylGeo(0.2, 0.16, 0.22, 16), matSkin); waist.position.y = -0.3;
     parts.torso.add(chest, waist);
+    // 腹肌纹路：用圆柱切片贴合，替代方盒
     for (let i = 0; i < 3; i++) {
-      const abs = new T.Mesh(boxGeo(0.18, 0.04, 0.02), lam(0x3a4a28)); abs.position.set(0, -0.06 - i * 0.08, 0.22);
+      const abs = new T.Mesh(cylGeo(0.09, 0.09, 0.02, 12), lam(0x3a4a28)); abs.position.set(0, -0.06 - i * 0.08, 0.21); abs.rotation.x = Math.PI / 2;
       parts.torso.add(abs);
     }
-    const rag = new T.Mesh(boxGeo(0.42, 0.3, 0.22), matCloth); rag.position.set(0, 0.05, -0.04); parts.torso.add(rag);
+    // 破布：圆角盒贴合驼背
+    rbox(parts.torso, 0.42, 0.3, 0.22, matCloth, 0, 0.05, -0.04);
     root.add(parts.torso);
 
     // 长臂 + 三指利爪（前伸，攻击姿态）
@@ -756,21 +809,12 @@
       const m = new T.Mesh(cylGeo(rt, rb, h, 32), mat); m.position.set(x || 0, y || 0, z || 0);
       if (alongZ) m.rotation.x = Math.PI / 2; g.add(m); return m;
     }
-    // 圆角机匣：用「主体方盒 + 四边圆角圆柱」模拟真实枪械的倒角，告别方块感
-    function rbox(w2, h2, d2, mat, x, y, z) {
-      // 主体略微缩小，四周贴圆角圆柱
-      const r = Math.min(w2, h2, d2) * 0.32;
-      const bw = w2 - r * 1.2, bh = h2 - r * 1.2, bd = d2 - r * 1.2;
-      const m = new T.Mesh(boxGeo(bw, bh, bd), mat); m.position.set(x || 0, y || 0, z || 0);
-      g.add(m);
-      // 四条竖边圆角（沿 Z 的四角）
-      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-        const c = new T.Mesh(cylGeo(r, r, bd, 20), mat);
-        c.position.set(x + sx * bw / 2, y + sy * bh / 2, z);
-        c.rotation.x = Math.PI / 2;
-        g.add(c);
-      }
-      return m;
+    // 圆角机匣：真·8角圆润（RoundedBox），告别方块感
+    function rbox(w2, h2, d2, mat, x, y, z, rz) {
+      const r = Math.min(w2, h2, d2) * 0.34;
+      const m = new T.Mesh(rboxGeo(w2, h2, d2, r, 6), mat); m.position.set(x || 0, y || 0, z || 0);
+      if (rz) m.rotation.z = rz;
+      g.add(m); return m;
     }
     // 发光能量灯带（沿 Z 的细条，枪身科技感）。用 MeshBasicMaterial 保证第一人称可见、自发光。
     const matGlowCore = new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
@@ -790,7 +834,7 @@
       case 'sniper': {
         if (v === 1) {
           // 重狙（巴雷特式）：粗枪管 + 大型制退器 + 重型机匣
-          box(0.12, 0.12, 0.5, matBody, 0, 0, 0);
+          rbox(0.12, 0.12, 0.5, matBody, 0, 0, 0);
           box(0.08, 0.08, 0.22, matDark, 0, -0.04, 0.04);
           cyl(0.04, 0.04, 0.9, matSteel, 0, 0, 0.68, true);
           cyl(0.055, 0.055, 0.12, matChrome, 0, 0, 1.16, true);   // 大制退器
@@ -809,7 +853,7 @@
           muzzleRing(1.2, 0.05);
         } else if (v === 2) {
           // 无托狙击（bullpup）：弹匣后置 + 前置长枪管 + 一体化托
-          box(0.1, 0.11, 0.5, matBody, 0, 0, 0);                  // 一体化机匣
+          rbox(0.1, 0.11, 0.5, matBody, 0, 0, 0);                  // 一体化机匣
           box(0.07, 0.07, 0.18, matDark, 0, -0.04, -0.08);
           cyl(0.028, 0.028, 0.7, matSteel, 0, 0, 0.55, true);     // 枪管
           cyl(0.032, 0.032, 0.08, matChrome, 0, 0, 0.92, true);   // 制退器
@@ -825,7 +869,7 @@
           muzzleRing(0.94, 0.032);
         } else {
           // AWM 枪栓式（经典）：长枪管 + 枪栓 + 托腮枪托 + 两脚架
-          box(0.09, 0.1, 0.44, matBody, 0, 0, 0);
+          rbox(0.09, 0.1, 0.44, matBody, 0, 0, 0);
           box(0.07, 0.07, 0.2, matDark, 0, -0.04, 0.05);
           cyl(0.026, 0.026, 0.85, matSteel, 0, 0, 0.64, true);
           cyl(0.03, 0.03, 0.09, matChrome, 0, 0, 1.06, true);
@@ -849,7 +893,7 @@
       case 'shotgun': {
         if (v === 1) {
           // 半自动霰弹枪：弹匣供弹 + 长机匣 + 战术托
-          box(0.09, 0.1, 0.46, matBody, 0, 0, 0);
+          rbox(0.09, 0.1, 0.46, matBody, 0, 0, 0);
           cyl(0.034, 0.034, 0.5, matSteel, 0, 0, 0.44, true);
           cyl(0.036, 0.036, 0.05, matChrome, 0, 0, 0.7, true);
           box(0.06, 0.12, 0.09, matDark, 0, -0.1, -0.02, 0.12);   // 直弹匣
@@ -862,7 +906,7 @@
           muzzleRing(0.72, 0.034);
         } else if (v === 2) {
           // 短管双管霰弹枪（竖排双管）
-          box(0.08, 0.09, 0.3, matBody, 0, 0, 0);
+          rbox(0.08, 0.09, 0.3, matBody, 0, 0, 0);
           cyl(0.028, 0.028, 0.42, matSteel, 0, 0.03, 0.34, true);  // 上管
           cyl(0.028, 0.028, 0.42, matSteel, 0, -0.03, 0.34, true); // 下管
           cyl(0.03, 0.03, 0.04, matChrome, 0, 0, 0.56, true);      // 枪口
@@ -872,7 +916,7 @@
           muzzleRing(0.58, 0.03);
         } else {
           // 泵动霰弹枪（经典）：粗枪管 + 弹仓 + 木质泵 + 木托
-          box(0.08, 0.09, 0.38, matBody, 0, 0, 0);
+          rbox(0.08, 0.09, 0.38, matBody, 0, 0, 0);
           cyl(0.034, 0.034, 0.55, matSteel, 0, 0, 0.46, true);
           cyl(0.028, 0.028, 0.42, matDark, 0, -0.04, 0.4, true);
           cyl(0.032, 0.032, 0.05, matChrome, 0, 0, 0.74, true);
@@ -887,7 +931,7 @@
       case 'mg': {
         if (v === 1) {
           // 加特林：多管旋转 + 圆筒机匣
-          box(0.12, 0.13, 0.4, matBody, 0, 0, -0.05);            // 机匣
+          rbox(0.12, 0.13, 0.4, matBody, 0, 0, -0.05);            // 机匣
           for (let i = 0; i < 6; i++) {
             const a = (i / 6) * Math.PI * 2;
             cyl(0.022, 0.022, 0.6, matSteel, Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.28, true);
@@ -901,7 +945,7 @@
           muzzleRing(0.62, 0.05);
         } else if (v === 2) {
           // 重机枪（RPK式）：长粗枪管 + 大弹鼓 + 提把
-          box(0.1, 0.12, 0.48, matBody, 0, 0, 0);
+          rbox(0.1, 0.12, 0.48, matBody, 0, 0, 0);
           cyl(0.032, 0.032, 0.8, matSteel, 0, 0, 0.6, true);
           cyl(0.035, 0.035, 0.06, matChrome, 0, 0, 1.0, true);
           box(0.08, 0.1, 0.14, matDark, 0, -0.09, -0.04);        // 大弹鼓
@@ -913,7 +957,7 @@
           muzzleRing(1.02, 0.034);
         } else {
           // M249 轻机枪：粗枪管 + 弹链盒 + 提把 + 两脚架
-          box(0.11, 0.13, 0.5, matBody, 0, 0, 0);
+          rbox(0.11, 0.13, 0.5, matBody, 0, 0, 0);
           cyl(0.034, 0.034, 0.7, matSteel, 0, 0, 0.58, true);
           cyl(0.036, 0.036, 0.05, matChrome, 0, 0, 0.94, true);
           box(0.1, 0.13, 0.32, matDark, 0, 0.09, -0.03);
@@ -930,7 +974,7 @@
       case 'smg': {
         if (v === 1) {
           // P90 bullpup：顶部弹匣
-          box(0.13, 0.15, 0.42, matBody, 0, 0, 0);
+          rbox(0.13, 0.15, 0.42, matBody, 0, 0, 0);
           cyl(0.022, 0.022, 0.26, matSteel, 0, 0, 0.32, true);
           cyl(0.024, 0.024, 0.04, matChrome, 0, 0, 0.46, true);
           box(0.07, 0.06, 0.3, matDark, 0, 0.12, 0);
@@ -940,7 +984,7 @@
           muzzleRing(0.48, 0.024);
         } else if (v === 2) {
           // UZI 短突：短胖机匣 + 前握把 + 折叠托
-          box(0.1, 0.12, 0.32, matBody, 0, 0, 0);
+          rbox(0.1, 0.12, 0.32, matBody, 0, 0, 0);
           cyl(0.02, 0.02, 0.3, matSteel, 0, 0, 0.3, true);
           cyl(0.022, 0.022, 0.05, matChrome, 0, 0, 0.46, true);
           box(0.06, 0.13, 0.08, matDark, 0, -0.1, 0.08, 0.1);   // 前倾弹匣
@@ -951,7 +995,7 @@
           muzzleRing(0.48, 0.022);
         } else {
           // MP5 风格：直弹匣 + 消焰器 + 折叠托
-          box(0.08, 0.1, 0.36, matBody, 0, 0, 0);
+          rbox(0.08, 0.1, 0.36, matBody, 0, 0, 0);
           cyl(0.02, 0.02, 0.38, matSteel, 0, 0, 0.35, true);
           cyl(0.02, 0.02, 0.06, matChrome, 0, 0, 0.56, true);
           box(0.05, 0.15, 0.09, matDark, 0, -0.1, -0.02);
@@ -973,7 +1017,7 @@
           strip(0.014, 0.012, 0.2, 0, 0.05, 0);
         } else if (v === 2) {
           // 左轮：转轮 + 长枪管 + 木握把
-          box(0.05, 0.06, 0.22, matBody, 0, 0, 0);             // 枪身
+          rbox(0.05, 0.06, 0.22, matBody, 0, 0, 0);             // 枪身
           cyl(0.018, 0.018, 0.14, matSteel, 0, 0, 0.16, true);  // 枪管
           cyl(0.03, 0.03, 0.07, matChrome, 0, 0, -0.04, true);  // 转轮
           cyl(0.035, 0.035, 0.06, matChrome, 0, 0, -0.04, true);// 转轮外圈
@@ -982,7 +1026,7 @@
           strip(0.012, 0.012, 0.16, 0, 0.04, 0);
         } else {
           // 格洛克：方套筒
-          box(0.06, 0.07, 0.2, matBody, 0, 0, 0);
+          rbox(0.06, 0.07, 0.2, matBody, 0, 0, 0);
           cyl(0.02, 0.02, 0.08, matChrome, 0, 0, 0.13, true);
           box(0.055, 0.14, 0.08, matDark, 0, -0.09, -0.02, -0.22);
           box(0.03, 0.05, 0.02, matChrome, 0, 0.05, 0.04);
@@ -1044,14 +1088,14 @@
         if (v === 1) {
           // AK 式：木护木 + 木托 + 弯弹匣
           rbox(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);
-          box(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);
+          rbox(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);
           cyl(0.024, 0.024, 0.42, matSteel, 0, 0.02, 0.42, true);
           cyl(0.028, 0.028, 0.06, matChrome, 0, 0.02, 0.62, true);
           cyl(0.05, 0.05, 0.26, matWood, 0, 0, 0.24, true);
-          box(0.07, 0.09, 0.24, matWood2, 0, 0.02, -0.3);
-          box(0.05, 0.14, 0.1, lam(0x4a3a28), 0, -0.12, -0.02);
+          rbox(0.07, 0.09, 0.24, matWood2, 0, 0.02, -0.3);          // 木托（圆角）
+          rbox(0.05, 0.14, 0.1, lam(0x4a3a28), 0, -0.12, -0.02);    // 弯弹匣（圆角）
           box(0.05, 0.09, 0.1, lam(0x4a3a28), 0, -0.19, 0.05, 0.5);
-          box(0.05, 0.13, 0.07, matDark, 0, -0.1, 0.12, -0.15);
+          rbox(0.05, 0.13, 0.07, matDark, 0, -0.1, 0.12, -0.15);
           box(0.035, 0.05, 0.03, matChrome, 0, 0.08, 0.6);
           strip(0.02, 0.012, 0.46, 0, 0.075, 0);
           strip(0.012, 0.02, 0.46, 0, 0, 0);
@@ -1062,26 +1106,26 @@
           box(0.07, 0.07, 0.2, matDark, 0, -0.04, -0.06);
           cyl(0.024, 0.024, 0.38, matSteel, 0, 0, 0.4, true);
           cyl(0.027, 0.027, 0.05, matChrome, 0, 0, 0.6, true);
-          box(0.05, 0.14, 0.09, matDark, 0, -0.11, -0.08, 0.12);  // 后置弹匣
-          box(0.06, 0.08, 0.26, matDark, 0, -0.03, -0.3);         // 一体化托
-          box(0.07, 0.05, 0.05, matDark, 0, -0.03, -0.42);        // 托垫
-          box(0.05, 0.13, 0.07, matDark, 0, -0.11, 0.04, -0.15);  // 握把
-          box(0.04, 0.04, 0.14, matDark, 0, 0.07, 0.1);           // 提把/镜桥
-          box(0.035, 0.05, 0.03, matChrome, 0, 0.08, 0.58);       // 准星
+          rbox(0.05, 0.14, 0.09, matDark, 0, -0.11, -0.08);         // 后置弹匣（圆角）
+          rbox(0.06, 0.08, 0.26, matDark, 0, -0.03, -0.3);          // 一体化托（圆角）
+          rbox(0.07, 0.05, 0.05, matDark, 0, -0.03, -0.42);         // 托垫（圆角）
+          box(0.05, 0.13, 0.07, matDark, 0, -0.11, 0.04, -0.15);    // 握把
+          box(0.04, 0.04, 0.14, matDark, 0, 0.07, 0.1);             // 提把/镜桥
+          box(0.035, 0.05, 0.03, matChrome, 0, 0.08, 0.58);         // 准星
           strip(0.02, 0.012, 0.44, 0, 0.065, 0);
           strip(0.012, 0.02, 0.44, 0, 0, 0);
           muzzleRing(0.62, 0.03);
         } else if (v === 3) {
           // 卡宾短突（SCAR式）：短枪管 + 战术托 + 大护木
           rbox(0.08, 0.08, 0.44, matBody, 0, 0.02, 0);
-          box(0.07, 0.06, 0.3, matDark, 0, -0.04, 0);
+          rbox(0.07, 0.06, 0.3, matDark, 0, -0.04, 0);
           cyl(0.024, 0.024, 0.3, matSteel, 0, 0.02, 0.36, true);
           cyl(0.028, 0.028, 0.06, matChrome, 0, 0.02, 0.5, true);
-          cyl(0.05, 0.05, 0.22, matDark, 0, 0, 0.18, true);       // 大护木（圆润）
-          box(0.03, 0.03, 0.3, matDark, 0, 0.08, 0.02);           // 皮轨
-          box(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02, 0.1);   // 直弹匣
-          box(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.24);         // 战术托
-          box(0.07, 0.1, 0.04, matDark, 0, 0.02, -0.34);          // 托垫
+          cyl(0.05, 0.05, 0.22, matDark, 0, 0, 0.18, true);         // 大护木（圆润）
+          box(0.03, 0.03, 0.3, matDark, 0, 0.08, 0.02);             // 皮轨
+          rbox(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02);         // 直弹匣（圆角）
+          rbox(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.24);          // 战术托（圆角）
+          rbox(0.07, 0.1, 0.04, matDark, 0, 0.02, -0.34);           // 托垫（圆角）
           box(0.05, 0.13, 0.07, matDark, 0, -0.1, 0.1, -0.15);
           box(0.035, 0.05, 0.03, matChrome, 0, 0.08, 0.48);
           strip(0.02, 0.012, 0.4, 0, 0.075, 0);
@@ -1090,15 +1134,15 @@
         } else {
           // M4 式：皮轨护木 + 直弹匣 + 伸缩托
           rbox(0.08, 0.08, 0.5, matBody, 0, 0.02, 0);
-          box(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);
+          rbox(0.07, 0.06, 0.36, matDark, 0, -0.04, 0);
           cyl(0.024, 0.024, 0.4, matSteel, 0, 0.02, 0.4, true);
           cyl(0.028, 0.028, 0.06, matChrome, 0, 0.02, 0.6, true);
-          cyl(0.05, 0.05, 0.24, matDark, 0, 0, 0.2, true);        // 圆润护木
+          cyl(0.05, 0.05, 0.24, matDark, 0, 0, 0.2, true);          // 圆润护木
           box(0.03, 0.03, 0.34, matDark, 0, 0.08, 0.02);
-          box(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02, 0.1);
-          box(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.26);
-          box(0.07, 0.1, 0.04, matDark, 0, 0.02, -0.36);
-          box(0.05, 0.13, 0.07, matDark, 0, -0.1, 0.12, -0.15);
+          rbox(0.05, 0.15, 0.09, matDark, 0, -0.11, -0.02);         // 直弹匣（圆角）
+          rbox(0.06, 0.08, 0.22, matDark, 0, 0.02, -0.26);          // 伸缩托（圆角）
+          rbox(0.07, 0.1, 0.04, matDark, 0, 0.02, -0.36);           // 托垫（圆角）
+          rbox(0.05, 0.13, 0.07, matDark, 0, -0.1, 0.12, -0.15);
           box(0.035, 0.05, 0.03, matChrome, 0, 0.08, 0.58);
           strip(0.02, 0.012, 0.46, 0, 0.075, 0);
           strip(0.012, 0.02, 0.46, 0, 0, 0);
@@ -1133,31 +1177,51 @@
   };
   /* ============================================================
    * 外部 GLB 模型加载（写实军人，AI 生成）
+   * 关键：file:// 协议（Electron 桌面应用）下 XHR 无法加载 .glb，
+   *       因此优先用内联 base64 数据（js/lib/soldier-glb-data.js），
+   *       彻底规避 file:// 的跨域/安全策略，保证真人模型一定加载成功。
    * ============================================================ */
   M.soldierGltf = null;
+  // 把 GLTFLoader 解析出的 scene 适配为「1.8 米高、脚底落地」的 holder
+  function finalizeSoldier(model, cb) {
+    model.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(model);
+    const size = box.getSize(new T.Vector3());
+    if (size.y <= 0) { if (cb) cb(null); return; }
+    const scale = 1.8 / size.y; // 目标身高 1.8 游戏单位
+    const holder = new T.Group();
+    model.scale.setScalar(scale);
+    model.position.y = -box.min.y * scale;   // 脚底落到 y=0
+    model.position.x = -box.getCenter(new T.Vector3()).x * scale;
+    model.position.z = -box.getCenter(new T.Vector3()).z * scale;
+    model.updateMatrixWorld(true);
+    model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    holder.add(model);
+    M.soldierGltf = holder;
+    if (cb) cb(holder);
+  }
+  // 从 base64 字符串解析 GLB（绕过 file:// 的 XHR 限制）
+  function loadGltfFromBase64(b64, loader, cb) {
+    try {
+      const bin = atob(b64);
+      const buf = new ArrayBuffer(bin.length);
+      const view = new Uint8Array(buf);
+      for (let i = 0; i < bin.length; i++) view[i] = bin.charCodeAt(i);
+      loader.parse(buf, '', (gltf) => {
+        finalizeSoldier(gltf.scene || gltf, cb);
+      }, (err) => { if (cb) cb(null); });
+    } catch (e) { if (cb) cb(null); }
+  }
   M.loadSoldierGltf = function (url, cb) {
     if (M.soldierGltf) { if (cb) cb(M.soldierGltf); return; }
     if (!T.GLTFLoader) { if (cb) cb(null); return; }
     const loader = new T.GLTFLoader();
+    // 1) 优先：内联 base64（Electron file:// 下唯一可靠路径）
+    const b64 = window.__SOLDIER_GLB_BASE64__;
+    if (b64) { loadGltfFromBase64(b64, loader, cb); return; }
+    // 2) 兜底：URL 加载（http 服务器环境下）
     loader.load(url, (gltf) => {
-      const model = gltf.scene;
-      model.updateMatrixWorld(true);
-      const box = new T.Box3().setFromObject(model);
-      const size = box.getSize(new T.Vector3());
-      if (size.y <= 0) { if (cb) cb(null); return; }
-      const scale = 1.8 / size.y; // 目标身高 1.8 游戏单位
-      // 用容器 Group 承载「缩放 + 脚底落地」，保留模型内部 node 旋转不变。
-      // 这样 clone 后 holder 的 scale/position 都是默认值，游戏帧里设置 holder 位置不会破坏适配。
-      const holder = new T.Group();
-      model.scale.setScalar(scale);
-      model.position.y = -box.min.y * scale;   // 脚底落到 y=0
-      model.position.x = -box.getCenter(new T.Vector3()).x * scale;
-      model.position.z = -box.getCenter(new T.Vector3()).z * scale;
-      model.updateMatrixWorld(true);
-      model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      holder.add(model);
-      M.soldierGltf = holder;
-      if (cb) cb(holder);
+      finalizeSoldier(gltf.scene || gltf, cb);
     }, undefined, () => { if (cb) cb(null); });
   };
 

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:960px;height:540px;display:block}</style></head>
+<body><canvas id="game"></canvas>
+<div id="st" style="position:fixed;top:0;left:0;color:#0f0;font:14px monospace;z-index:9;background:rgba(0,0,0,0.7);white-space:pre-wrap"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-render.js"></script>
+<script>
+  var log = [];
+  function st(t){ log.push(t); document.getElementById('st').textContent = log.join('\n'); }
+  NS.save = NS.loadSave();
+  NS.Eco.ensureStarter();
+  var canvas = document.getElementById('game');
+  NS.Render3D.init(canvas);
+  NS.Modes.setup('zombie', 'dust');
+  var G = NS.G;
+  NS.Render3D.loadWorld(G);
+  G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0; G.player.pitch = -3;
+
+  // 关键：不加载 GLB，强制走 buildHumanoid/buildZombie 兜底几何体，
+  // 验证圆润化后的"方块人"是否已消除。
+  st('FORCE FALLBACK (no GLB): 圆润化兜底几何体验证');
+  var sBots = [], zBot = null;
+  for (var k = 0; k < G.bots.length; k++) {
+    var b = G.bots[k];
+    if (b.kind === 'zombie' && !zBot) zBot = b;
+    else if (b.kind === 'soldier' && sBots.length < 3) sBots.push(b);
+  }
+  while (sBots.length < 3) { var nb = G.bots[sBots.length]; nb.kind = 'soldier'; nb.team = 'b'; sBots.push(nb); }
+  if (!zBot) { zBot = G.bots[6]; zBot.kind = 'zombie'; zBot.team = 'b'; }
+  sBots[0].x = 17.5; sBots[0].y = 13.0; sBots[0].ang = Math.PI; sBots[0].dead = false;
+  sBots[1].x = 17.5; sBots[1].y = 14.8; sBots[1].ang = Math.PI; sBots[1].dead = false;
+  sBots[2].x = 17.5; sBots[2].y = 16.6; sBots[2].ang = Math.PI; sBots[2].dead = false;
+  zBot.x = 17.5; zBot.y = 18.4; zBot.ang = Math.PI; zBot.dead = false;
+  for (var k = 0; k < G.bots.length; k++) {
+    var b2 = G.bots[k];
+    if (sBots.indexOf(b2) < 0 && b2 !== zBot) { b2.x = 99; b2.y = 99; b2.dead = true; }
+  }
+  G.player.x = 14.5; G.player.y = 15.7; G.player.ang = 0;
+  for (var i = 0; i < 5; i++) { try { NS.Render3D.frame(G, 0.016); } catch(e){ st('FRAME ERR: '+e.message); } }
+  st('frame done: 兜底几何体(士兵x3 + 僵尸x1) 圆润化验证');
+  document.getElementById('st').style.display = 'none';
+  document.title = 'DONE';
+  setTimeout(function(){ if(document.title!=='DONE'){ st('timeout'); for(var i=0;i<5;i++)NS.Render3D.frame(G,0.016); } }, 8000);
+</script>
+</body></html>
