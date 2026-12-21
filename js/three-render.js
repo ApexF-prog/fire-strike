@@ -31,6 +31,9 @@
   let glowTex = null;
   let blobShadowTex = null;
   let recoil = 0, bobT = 0, reloadAnim = 0;
+  let bombProp = null, bombLed = null;
+  let magMesh = null, barrelGlow = null;
+  let swayX = 0, swayY = 0, prevAng = 0, prevPitch = 0, barrelHeat = 0;
   let slowFrames = 0; // 连续慢帧计数，用于 bloom 自适应降级
   const CELL = 2, OFF = 15;
   const EYE = 1.62;
@@ -141,6 +144,11 @@
     muzzleFlame.visible = false;
     muzzleLight = new T.PointLight(0xffb85c, 0, 10);
     camera.add(muzzleGlow, muzzleFlame, muzzleLight);
+    // 换弹时脱落的弹匣
+    magMesh = new T.Mesh(new T.BoxGeometry(0.055, 0.2, 0.1), new T.MeshStandardMaterial({ color: 0x24282d, roughness: 0.5, metalness: 0.5 }));
+    magMesh.visible = false; camera.add(magMesh);
+    // 机枪连射后的枪管灼热光晕
+    barrelGlow = makeSprite(0xff5a1e, 0); barrelGlow.visible = false; camera.add(barrelGlow);
 
     // 泛光后处理（bloom）+ 电影感调色（对比/饱和/冷暖分离/暗角/颗粒）
     if (T.EffectComposer && T.UnrealBloomPass && T.RenderPass) {
@@ -282,6 +290,10 @@
     charMap = {};
     if (viewmodel) { camera.remove(viewmodel); disposeMaterials(viewmodel); viewmodel = null; }
     if (viewArms) { camera.remove(viewArms); viewArms = null; }
+    if (bombProp) { scene.remove(bombProp); bombProp = null; bombLed = null; }
+    if (magMesh) magMesh.visible = false;
+    if (barrelGlow) barrelGlow.visible = false;
+    barrelHeat = 0; swayX = 0; swayY = 0;
     if (worldGroup) { scene.remove(worldGroup); disposeMaterials(worldGroup); worldGroup = null; }
     for (const p of particles) { scene.remove(p.sprite); p.sprite.material.dispose(); }
     particles = [];
@@ -295,7 +307,7 @@
     // 清理仍在飞行的投射物网格
     for (let i = scene.children.length - 1; i >= 0; i--) {
       const o = scene.children[i];
-      if (o.userData && o.userData.isProjectile) {
+      if (o.userData && (o.userData.isProjectile || o.userData.isPickup)) {
         scene.remove(o);
         if (o.material) o.material.dispose();
         if (o.geometry) o.geometry.dispose();
@@ -419,7 +431,7 @@
   function viewCfg(w) {
     const c = w.cat || 'rifle';
     if (c === 'sniper') return { scale: 0.88, baseX: 0.46, baseY: -0.42, baseZ: -0.98, yaw: 0.38, aimX: 0.04, aimY: -0.17, aimZ: -0.9, muzzleZ: 0.92 };
-    if (c === 'pistol') return { scale: 1.05, baseX: 0.33, baseY: -0.34, baseZ: -0.74, yaw: 0.14, aimX: 0.03, aimY: -0.155, aimZ: -0.62, muzzleZ: 0.44 };
+    if (c === 'pistol') return { scale: 1.08, baseX: 0.31, baseY: -0.27, baseZ: -0.7, yaw: 0.16, aimX: 0.025, aimY: -0.135, aimZ: -0.6, muzzleZ: 0.44 };
     if (c === 'melee' || c === 'grenade') return { scale: 0.95, baseX: 0.36, baseY: -0.38, baseZ: -0.78, yaw: 0.4, aimX: 0.14, aimY: -0.2, aimZ: -0.66, muzzleZ: 0.3 };
     if (c === 'smg') return { scale: 0.92, baseX: 0.46, baseY: -0.42, baseZ: -0.94, yaw: 0.42, aimX: 0.045, aimY: -0.16, aimZ: -0.84, muzzleZ: 0.62 };
     if (c === 'mg') return { scale: 0.86, baseX: 0.5, baseY: -0.44, baseZ: -1.0, yaw: 0.42, aimX: 0.05, aimY: -0.17, aimZ: -0.88, muzzleZ: 0.68 };
@@ -432,6 +444,18 @@
     if (P.dead) {
       if (viewmodel) viewmodel.visible = false;
       if (viewArms) viewArms.visible = false;
+      if (magMesh) magMesh.visible = false;
+      if (barrelGlow) barrelGlow.visible = false;
+      if (muzzleGlow) muzzleGlow.visible = false;
+      if (muzzleFlame) muzzleFlame.visible = false;
+      if (muzzleLight) muzzleLight.intensity = 0;
+      return;
+    }
+    if (R.hideViewmodel) {
+      if (viewmodel) viewmodel.visible = false;
+      if (viewArms) viewArms.visible = false;
+      if (magMesh) magMesh.visible = false;
+      if (barrelGlow) barrelGlow.visible = false;
       if (muzzleGlow) muzzleGlow.visible = false;
       if (muzzleFlame) muzzleFlame.visible = false;
       if (muzzleLight) muzzleLight.intensity = 0;
@@ -467,19 +491,61 @@
     adsAnim += ((P.aiming ? 1 : 0) - adsAnim) * Math.min(1, 0.24);
     const a = adsAnim;
     const VC = viewCfg(w);
-    const gx = VC.baseX + (VC.aimX - VC.baseX) * a + bobX * (1 - a * 0.75);
-    const gy = VC.baseY + (VC.aimY - VC.baseY) * a + bobY * (1 - a * 0.75) - reloadAnim * 0.2 + recoil * 0.03 - inspectAnim * 0.2;
-    const gz = VC.baseZ + (VC.aimZ - VC.baseZ) * a + recoil * 0.11;
+    // 狙击开镜到一定程度：隐藏枪模与手臂，交给 HUD 狙击镜遮罩
+    const scopedOut = (w.cat === 'sniper' && a > 0.6);
+    viewmodel.visible = !scopedOut;
+    if (viewArms) viewArms.visible = !scopedOut;
+    if (scopedOut) {
+      if (muzzleGlow) muzzleGlow.visible = false;
+      if (muzzleFlame) muzzleFlame.visible = false;
+      if (muzzleLight) muzzleLight.intensity = 0;
+      if (magMesh) magMesh.visible = false;
+      if (barrelGlow) barrelGlow.visible = false;
+      return;
+    }
+    // 切枪：新枪从屏幕下方抬起
+    const swT = P.switchCd > 0 ? Math.min(1, P.switchCd / 0.3) : 0;
+    const switchDrop = swT * 0.34;
+    // 近战挥砍
+    const slash = (w.cat === 'melee' && P.flash > 0) ? Math.min(1, P.flash / 0.06) : 0;
+    const swM = 1 - a * 0.72;
+    const gx = VC.baseX + (VC.aimX - VC.baseX) * a + bobX * (1 - a * 0.75) + swayX * swM;
+    const gy = VC.baseY + (VC.aimY - VC.baseY) * a + bobY * (1 - a * 0.75) + swayY * swM - reloadAnim * 0.2 + recoil * 0.03 - inspectAnim * 0.2 - switchDrop;
+    const gz = VC.baseZ + (VC.aimZ - VC.baseZ) * a + recoil * 0.11 + slash * 0.3;
     viewmodel.position.set(gx, gy, gz);
-    viewmodel.rotation.x = recoil * 0.11 - reloadAnim * 0.5 - inspectAnim * 0.4;
-    viewmodel.rotation.y = Math.PI + VC.yaw * (1 - a);
-    viewmodel.rotation.z = -0.05 * (1 - a) + recoil * 0.04 + inspectAnim * 0.7 + reloadAnim * 0.25;
+    viewmodel.rotation.x = recoil * 0.11 - reloadAnim * 0.5 - inspectAnim * 0.4 - switchDrop * 0.9 - slash * 0.55 - swayY * 1.5;
+    viewmodel.rotation.y = Math.PI + VC.yaw * (1 - a) + slash * 0.5 + swayX * 1.8;
+    viewmodel.rotation.z = -0.05 * (1 - a) + recoil * 0.04 + inspectAnim * 0.7 + reloadAnim * 0.25 + slash * 0.85 + swayX * 1.1;
     // 手臂跟随枪模做完全相同的位姿变化（子件以枪模原点为基准）
     if (viewArms) {
       viewArms.position.set(gx, gy, gz);
       viewArms.rotation.x = viewmodel.rotation.x;
-      viewArms.rotation.y = VC.yaw * (1 - a);
+      viewArms.rotation.y = VC.yaw * (1 - a) + viewmodel.rotation.y - (Math.PI + VC.yaw * (1 - a));
       viewArms.rotation.z = viewmodel.rotation.z;
+    }
+    // 换弹：弹匣下落再插回（步枪/冲锋枪/手枪/机枪）
+    if (magMesh) {
+      const magGun = w.cat !== 'melee' && w.cat !== 'shotgun' && w.cat !== 'sniper';
+      if (magGun && reloadAnim > 0.2 && reloadAnim < 0.96) {
+        const ph = (reloadAnim - 0.2) / 0.76;
+        const drop = Math.sin(Math.min(1, ph * 1.15) * Math.PI);
+        magMesh.visible = true;
+        magMesh.position.set(gx - 0.005, gy - 0.11 - drop * 0.42, gz + 0.03);
+        magMesh.rotation.set(drop * 0.85, 0, drop * 0.55);
+      } else magMesh.visible = false;
+    }
+    // 机枪枪管灼热：持续连射后枪管泛红发光，停火后冷却
+    if (barrelGlow) {
+      if (w.cat === 'mg') {
+        barrelHeat = Math.min(1, barrelHeat + (P.flash > 0 ? 0.035 : -0.012));
+        if (barrelHeat > 0.3) {
+          barrelGlow.visible = true;
+          barrelGlow.position.set(gx - 0.02, gy + 0.075, gz - VC.muzzleZ * 0.55);
+          const hs = 0.3 + barrelHeat * 0.28;
+          barrelGlow.scale.set(hs, hs, 1);
+          barrelGlow.material.opacity = (barrelHeat - 0.3) * 0.85;
+        } else barrelGlow.visible = false;
+      } else { barrelHeat = 0; barrelGlow.visible = false; }
     }
     // 英雄级能量核心：开火瞬间脉动放大
     if (viewmodel.userData.core) {
@@ -505,6 +571,15 @@
       muzzleFlame.scale.set(s2 * 1.6, s2, 1);
       muzzleLight.position.set(mx, my, mz + 0.05);
       muzzleLight.intensity = 3.5 * f;
+      // 枪口硝烟：每发子弹随机冒出 1~2 团灰白烟，向上升腾消散
+      if (Math.random() < 0.5 && particles.length < MAX_PARTICLES - 8) {
+        camera.updateMatrixWorld();
+        const wm = new T.Vector3(mx, my, mz - 0.05).applyMatrix4(camera.matrixWorld);
+        const sp = makeSprite(0x9a9a9a, 0.38);
+        sp.position.copy(wm); sp.scale.set(0.14, 0.14, 1);
+        scene.add(sp);
+        particles.push({ sprite: sp, type: 'smoke', vx: (Math.random() - 0.5) * 0.45, vy: 0.8 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.45, life: 0, max: 0.65 });
+      }
     } else {
       muzzleGlow.visible = false;
       muzzleFlame.visible = false;
@@ -533,6 +608,14 @@
     const Rr = 20;
     const angWithRecoil = P.ang + recoilYaw * 0.01;
     camera.lookAt(px + Math.cos(angWithRecoil) * Rr, py + Math.tan(pitchRad) * Rr, pz + Math.sin(angWithRecoil) * Rr);
+    // 枪模转向滞后（sway）：镜头转动时枪身稍慢半拍，增加重量感
+    {
+      const dA = NS.angNorm(P.ang - prevAng), dP = ((P.pitch || 0) - prevPitch) / 57.3;
+      prevAng = P.ang; prevPitch = P.pitch || 0;
+      const tx = Math.max(-0.055, Math.min(0.055, dA * 1.4)), ty = Math.max(-0.045, Math.min(0.045, dP * 1.0));
+      swayX += (tx - swayX) * 0.22;
+      swayY += (ty - swayY) * 0.22;
+    }
     // 开镜 FOV（文档 2.3.3：默认75，步枪开镜50，狙击25，冲锋枪55）
     let fov = (P.fov && P.fov !== 66) ? P.fov : 75;
     if (P.aiming) {
@@ -626,6 +709,50 @@
       if (bot.hurt > 0 && !bot._bloodT) { spawn('blood', bwx, 1.2, bwz, 2); bot._bloodT = 0.8; }
     }
 
+    // C4 炸弹道具（已安放时显示：黑色装置 + 键盘 + 闪烁红灯 + 天线）
+    if (G.bombPlanted) {
+      if (!bombProp) {
+        bombProp = new T.Group();
+        const bodyM = new T.MeshStandardMaterial({ color: 0x1d2124, roughness: 0.62, metalness: 0.35 });
+        const tanM = new T.MeshStandardMaterial({ color: 0x6b5a3a, roughness: 0.85, metalness: 0.05 });
+        const body = new T.Mesh(new T.BoxGeometry(0.42, 0.1, 0.3), bodyM); body.position.y = 0.05; body.castShadow = true; bombProp.add(body);
+        const pack = new T.Mesh(new T.BoxGeometry(0.3, 0.11, 0.22), tanM); pack.position.set(0, 0.1, 0); bombProp.add(pack);
+        const pad = new T.Mesh(new T.BoxGeometry(0.16, 0.03, 0.12), new T.MeshStandardMaterial({ color: 0x3b4b3a, roughness: 0.5, metalness: 0.3 }));
+        pad.position.set(0.08, 0.18, 0.03); pad.rotation.x = 0.35; bombProp.add(pad);
+        const ant = new T.Mesh(new T.CylinderGeometry(0.008, 0.008, 0.34, 6), new T.MeshStandardMaterial({ color: 0x111111, roughness: 0.4, metalness: 0.7 }));
+        ant.position.set(-0.16, 0.28, -0.1); bombProp.add(ant);
+        bombLed = new T.Mesh(new T.SphereGeometry(0.035, 10, 10), new T.MeshBasicMaterial({ color: 0xff2a1a }));
+        bombLed.position.set(0.08, 0.2, 0.02); bombProp.add(bombLed);
+        scene.add(bombProp);
+      }
+      bombProp.visible = true;
+      bombProp.position.set(wx(G.bombX), 0.03, wz(G.bombY));
+      const blink = (Math.sin(performance.now() * (G.bombTimer < 10 ? 0.03 : 0.012)) > 0) ? 1 : 0.15;
+      if (bombLed) bombLed.material.color.setRGB(1.0 * blink, 0.16 * blink, 0.1 * blink);
+    } else if (bombProp) {
+      bombProp.visible = false;
+    }
+
+    // 战场补给掉落箱（弹药/医疗/护甲：彩色箱 + 光柱，缓慢旋转，快消失时闪烁）
+    for (const pk of G.pickups || []) {
+      if (!pk._mesh) {
+        const g = new T.Group();
+        const col = pk.type === 'ammo' ? 0xe0a030 : pk.type === 'med' ? 0x3fbf5a : 0x4a9fe0;
+        const box = new T.Mesh(new T.BoxGeometry(0.44, 0.28, 0.32), new T.MeshStandardMaterial({ color: col, roughness: 0.48, metalness: 0.3, emissive: new T.Color(col), emissiveIntensity: 0.4 }));
+        box.castShadow = true; g.add(box);
+        const band = new T.Mesh(new T.BoxGeometry(0.46, 0.07, 0.34), new T.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.6, metalness: 0.3 }));
+        g.add(band);
+        const lid = new T.Mesh(new T.BoxGeometry(0.34, 0.04, 0.24), new T.MeshStandardMaterial({ color: 0xf2f2ea, roughness: 0.5 }));
+        lid.position.y = 0.165; g.add(lid);
+        const beacon = makeSprite(col, 0.6); beacon.position.y = 0.62; beacon.scale.set(1.0, 1.0, 1); g.add(beacon);
+        g.userData.isPickup = true;
+        scene.add(g); pk._mesh = g;
+      }
+      pk._mesh.position.set(wx(pk.x), 0.26 + Math.sin(performance.now() / 300 + pk.bob) * 0.06, wz(pk.y));
+      pk._mesh.rotation.y = performance.now() / 750 + pk.bob;
+      pk._mesh.visible = pk.ttl > 4 || Math.sin(performance.now() / 110) > 0;
+    }
+
     // 投射物（手雷）视觉
     for (const pr of G.projectiles || []) {
       if (!pr._mesh) {
@@ -712,6 +839,21 @@
   };
   // 供 modes/外部触发爆炸、命中特效
   R.explode = function (x, y) { spawn('fire', wx(x), 0.5, wz(y), 22); spawn('smoke', wx(x), 0.5, wz(y), 8); };
+  R.bombExplode = function (x, y) {
+    // 大爆炸：多层火球 + 烟柱 + 冲击闪光
+    spawn('fire', wx(x), 0.6, wz(y), 70);
+    spawn('fire', wx(x), 2.2, wz(y), 40);
+    spawn('smoke', wx(x), 1.6, wz(y), 36);
+    spawn('smoke', wx(x), 3.4, wz(y), 24);
+    spawn('spark', wx(x), 1.0, wz(y), 40);
+    if (glowTex && scene) {
+      const fl = makeSprite(0xffd9a0, 1.0);
+      fl.position.set(wx(x), 2.0, wz(y));
+      fl.scale.set(14, 14, 1);
+      scene.add(fl);
+      particles.push({ sprite: fl, type: 'fire', vx: 0, vy: 2.5, vz: 0, life: 0, max: 0.55 });
+    }
+  };
   R.hit = function (x, y) { spawn('spark', wx(x), 1.0, wz(y), 4); spawn('blood', wx(x), 1.2, wz(y), 3); };
   // 投射物销毁时释放其网格（避免残留 scene）
   R.removeProjectile = function (pr) {

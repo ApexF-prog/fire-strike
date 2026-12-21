@@ -72,10 +72,12 @@
         ammo: 30, reserve: 120, reloading: false, reloadT: 0, fireCd: 0, switchCd: 0,
         dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
         velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: NS.save.settings.fov || 66,
-        grenades: 2, aiming: false, lastWeapon: null, inspectT: 0, crouch: false, walk: false,
+        grenades: 2, aiming: false, lastWeapon: null, inspectT: 0, crouch: false, walk: false, hits: 0, headshots: 0, shotsFired: 0,
       },
-      bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.zombie ? (cfg.goalVal || 120) : (cfg.goal === 'kill' ? 180 : 120),
-      projectiles: [], bombPlanted: false, bombTimer: 0, bombX: 0, bombY: 0, plantProg: 0,
+      bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.zombie ? (cfg.goalVal || 120) : (cfg.goal === 'kill' ? 180 : (cfg.bomb ? 110 : 120)),
+      projectiles: [], bombPlanted: false, bombTimer: 0, bombX: 0, bombY: 0, plantProg: 0, bombTotal: 35,
+      bombSites: cfg.bomb ? NS.bombSites(map) : null, bombSite: null, nearSite: null, plantKey: false, defuseProg: 0, defuser: null, bombBeepT: 0,
+      pickups: [],
       hitmarker: 0, result: null, ended: false, endTimer: 0,
     };
     // 初始化玩家弹药（用技能修正后的有效弹匣，bigmag 扩容在开局即生效）
@@ -123,7 +125,8 @@
       const vicName = victim && victim.name ? victim.name : '敌人';
       const kName = killer === G.player ? '你' : (killer && killer.name ? killer.name : '敌人');
       const wName = NS.weapons[kw] ? NS.weapons[kw].name : '';
-      if (NS.UI && NS.UI.killfeed) NS.UI.killfeed(kName, vicName, wName);
+      if (NS.UI && NS.UI.killfeed) NS.UI.killfeed(kName, vicName, wName, { hs: !!G._pendingHead, ally: killer !== G.player && killer && killer.team === G.player.team });
+      G._pendingHead = false;
       if (killer === G.player) {
         G.player.kills++;
         G.score.a++;
@@ -142,6 +145,16 @@
         G.score[killer.team === 'a' ? 'a' : 'b']++;
       }
       if (victim === G.player) { G.player.streak = 0; G.player.streakTimer = 0; }
+      // 击杀掉落：弹药箱 / 医疗包 / 防弹衣（生化与刀战不掉落）
+      if (victim && victim !== G.player && victim.kind === 'soldier' && !cfg.zombie && !cfg.meleeOnly) {
+        if (Math.random() < 0.42) {
+          const roll = Math.random();
+          let type = 'ammo';
+          if (G.player.hp < 55) type = roll < 0.6 ? 'med' : (roll < 0.82 ? 'armor' : 'ammo');
+          else type = roll < 0.46 ? 'ammo' : (roll < 0.76 ? 'med' : 'armor');
+          G.pickups.push({ x: victim.x, y: victim.y, type: type, ttl: 24, bob: Math.random() * 6.28 });
+        }
+      }
       if (cfg.zombie) { /* 感染类击杀 */ }
     };
     G.onPlayerHurt = (src) => {
@@ -205,7 +218,8 @@
     if (NS.addRecoil) NS.addRecoil(w);
     if (NS.Render3D && NS.Render3D.tracer) NS.Render3D.tracer(P.x, P.y, P.ang, P.pitch);
     if (NS.Render3D && NS.Render3D.impact && w.cat !== 'melee') NS.Render3D.impact(P.x, P.y, P.ang, P.pitch, s.range);
-    NS.Audio.gunshot({ pitch: NS.rnd(-1, 1), kind: w.cat, dist: 0, vol: 0.8 });
+    if (w.cat === 'melee') NS.Audio.meleeSwing();
+    else NS.Audio.gunshot({ pitch: NS.rnd(-1, 1), kind: w.cat, dist: 0, vol: 0.8 });
     const burst = w.skills && w.skills.includes('burst') ? 3 : 1;
     for (let b = 0; b < burst; b++) shootOnce(G, P, w, s);
   }
@@ -242,11 +256,14 @@
       if (Math.random() < headChance) { isCrit = true; dmg *= 2; }
       if (Math.random() < (0.08 + (w.skills && w.skills.includes('headshot') ? 0.2 : 0))) { isHead = true; dmg *= (w.skills && w.skills.includes('headshot') ? 2 : 1.6); }
     }
+    G._pendingHead = isHead || isCrit;
+    P.hits = (P.hits || 0) + 1;
+    if (isHead || isCrit) P.headshots = (P.headshots || 0) + 1;
     NS.Bots.applyDamage(hit, Math.round(dmg), P, G);
     if (w.skills && w.skills.includes('lifesteal')) P.hp = Math.min(P.maxHp, P.hp + Math.round(dmg * 0.08));
     G.hitmarker = 0.08; G.killMark = false;
     G.headshot = isHead || isCrit; // 爆头/暴击时 HUD 命中标记变金色
-    NS.Audio.hitmark(isHead || isCrit);
+    if (w.cat === 'melee') NS.Audio.meleeHit(); else NS.Audio.hitmark(isHead || isCrit);
     if (isHead) Eco_inc('headshot', 1);
     if (w.cat === 'melee' || w.cat === 'knife') Eco_inc('knifeKill', 0); // 击杀在 onKill 记
   }
@@ -312,8 +329,8 @@
     NS.Audio.click();
   };
 
-  /* 安包/拆包占位（生化/爆破在 updateBomb 自动判定） */
-  Modes.plant = function () {};
+  /* 按住 E 安放 C4（松开取消，进度回落） */
+  Modes.plant = function (flag) { const G = NS.G; if (G) G.plantKey = flag !== false; };
 
   /* 暴露有效属性计算给 HUD 使用 */
   Modes.__eff = effStats;
@@ -374,6 +391,33 @@
     // bot 更新
     NS.Bots.update(dt, G);
 
+    // 战场补给：旋转展示、超时消失、玩家靠近拾取
+    for (let i = G.pickups.length - 1; i >= 0; i--) {
+      const pk = G.pickups[i];
+      pk.ttl -= dt;
+      if (pk.ttl <= 0) { G.pickups.splice(i, 1); continue; }
+      if (P.dead) continue;
+      if (NS.dist(P.x, P.y, pk.x, pk.y) < 0.95) {
+        let got = '';
+        if (pk.type === 'ammo') {
+          const w = NS.weapons[P.weapon]; const e = effStats(w);
+          const add = Math.max(e.mag, 24);
+          P.reserve = Math.min(e.mag * 6, P.reserve + add);
+          got = '弹药补给 +' + add;
+        } else if (pk.type === 'med') {
+          if (P.hp >= P.maxHp) continue;
+          P.hp = Math.min(P.maxHp, P.hp + 35); got = '医疗包 生命 +35';
+        } else {
+          if ((P.armor || 0) >= 100) continue;
+          P.armor = Math.min(100, (P.armor || 0) + 50); got = '防弹衣 护甲 +50';
+        }
+        NS.Audio.pickup();
+        if (NS.UI && NS.UI.toast) NS.UI.toast(got);
+        Eco_inc('pickup', 1);
+        G.pickups.splice(i, 1);
+      }
+    }
+
     // 投射物（手雷）
     const dropProjectile = (idx) => {
       const pr = G.projectiles[idx];
@@ -400,9 +444,11 @@
     // 爆破模式
     if (cfgv.bomb) updateBomb(G, dt);
 
-    // 倒计时
-    G.timeLeft -= dt;
-    if (G.timeLeft <= 0) G.timeLeft = 0;
+    // 倒计时（C4 已安放后由炸弹倒计时接管）
+    if (!(cfgv.bomb && G.bombPlanted)) {
+      G.timeLeft -= dt;
+      if (G.timeLeft <= 0) G.timeLeft = 0;
+    }
 
     checkEnd(G);
   };
@@ -423,22 +469,79 @@
 
   function updateBomb(G, dt) {
     const P = G.player;
-    const site = { x: G.map.length / 2, y: G.map[0].length / 2 };
-    const atSite = NS.dist(P.x, P.y, site.x, site.y) < 2;
+    const sites = G.bombSites || NS.bombSites(G.map);
     if (!G.bombPlanted) {
-      if (atSite && !P.dead) {
-        G.plantProg += dt;
-        if (G.plantProg >= 3) { G.bombPlanted = true; G.bombTimer = 30; NS.Audio.bombBeep(); }
-      } else G.plantProg = 0;
+      // 玩家（潜伏者）寻找所在包点
+      let near = null;
+      for (const k of ['a', 'b']) {
+        const s = sites[k];
+        if (s && NS.dist(P.x, P.y, s.x, s.y) < 2.6) near = { k: k, s: s };
+      }
+      G.nearSite = near ? near.k.toUpperCase() : null;
+      if (near && !P.dead && P.team === 'a') {
+        if (G.plantKey) {
+          if (G.plantProg === 0) NS.Audio.plantStart();
+          G.plantProg += dt;
+          if (G.plantProg >= 3.2) {
+            G.plantProg = 0; G.plantKey = false;
+            G.bombPlanted = true; G.bombSite = near.k; G.bombX = near.s.x; G.bombY = near.s.y;
+            G.bombTimer = G.bombTotal; G.bombBeepT = 1; G.defuseProg = 0; G.defuser = null;
+            NS.Audio.plantDone();
+            NS.Audio.bombBeep();
+            if (NS.UI && NS.UI.banner) NS.UI.banner('C4 已安放', '包点 ' + G.bombSite + ' · 守住直到引爆', 'win', 2200);
+            if (NS.UI && NS.UI.killfeed) NS.UI.killfeed('你', 'C4 已安放 · 包点 ' + G.bombSite, '爆破', { ally: true });
+            Eco_inc('bombPlant', 1);
+          }
+        } else if (G.plantProg > 0) G.plantProg = Math.max(0, G.plantProg - dt * 2.5);
+      } else if (G.plantProg > 0) G.plantProg = Math.max(0, G.plantProg - dt * 2.5);
     } else {
+      G.nearSite = null;
       G.bombTimer -= dt;
-      if (G.bombTimer % 1 < dt) NS.Audio.bombBeep();
-      if (G.bombTimer <= 0) { G.result = 'win'; G.ended = true; } // 安放方获胜
-      // 拆包
-      if (atSite && P.team === 'b' && !P.dead) {
-        G.defuseProg = (G.defuseProg || 0) + dt;
-        if (G.defuseProg >= 3) { G.result = 'lose'; G.ended = true; }
-      } else G.defuseProg = 0;
+      // 滴答声：最后 10 秒加速
+      G.bombBeepT -= dt;
+      if (G.bombBeepT <= 0) {
+        const urgent = G.bombTimer <= 10;
+        G.bombBeepT = G.bombTimer > 10 ? 1 : Math.max(0.14, G.bombTimer / 10 * 0.55 + 0.12);
+        NS.Audio.bombBeep(urgent);
+      }
+      // 防守方 bot 拆包：最近的一名防守者贴近 C4 持续 5 秒即拆除
+      let defuser = null, dd = 1e9;
+      for (const b of G.bots) {
+        if (b.dead || b.team !== 'b' || b.kind === 'zombie') continue;
+        const d = NS.dist(b.x, b.y, G.bombX, G.bombY);
+        if (d < dd) { dd = d; defuser = b; }
+      }
+      if (defuser && dd < 1.35) {
+        if (G.defuseProg === 0) {
+          NS.Audio.plantStart();
+          if (NS.UI && NS.UI.banner) NS.UI.banner('对方正在拆除 C4', '回防！还剩 ' + Math.ceil(G.bombTimer) + ' 秒', 'lose', 1600);
+        }
+        G.defuser = defuser; G.defuseProg += dt;
+        G.defuseBeepT = (G.defuseBeepT || 0) - dt;
+        if (G.defuseBeepT <= 0) { G.defuseBeepT = 0.42; NS.Audio.bombBeep(false); }
+        if (G.defuseProg >= 5) {
+          G.bombDefused = true; G.result = 'lose'; G.ended = true;
+          NS.Audio.bombDefused();
+          if (NS.UI && NS.UI.banner) NS.UI.banner('C4 已被拆除', '防守方获胜', 'lose', 2200);
+        }
+      } else { G.defuser = null; G.defuseProg = Math.max(0, G.defuseProg - dt * 1.5); }
+      // 引爆
+      if (!G.ended && G.bombTimer <= 0) {
+        G.bombTimer = 0;
+        const bx = G.bombX, by = G.bombY;
+        NS.Audio.explode(NS.dist(P.x, P.y, bx, by));
+        if (NS.Render3D && NS.Render3D.bombExplode) NS.Render3D.bombExplode(bx, by);
+        G.damageFlash = 0.9; G.bombFlash = 1;
+        const R = 9;
+        for (const b of G.bots) {
+          if (b.dead) continue;
+          const d = NS.dist(b.x, b.y, bx, by);
+          if (d < R) NS.Bots.applyDamage(b, 500, P, G);
+        }
+        if (P.team === 'a') { G.result = 'win'; G.ended = true; if (NS.UI && NS.UI.banner) NS.UI.banner('C4 引爆', '目标已被摧毁 · 潜伏者获胜', 'win', 2400); }
+        else if (!P.dead && NS.dist(P.x, P.y, bx, by) < R) { P.hp = 0; G.onPlayerDeath && G.onPlayerDeath(null); }
+        Eco_inc('bombExplode', 1);
+      }
     }
   }
 
@@ -471,9 +574,10 @@
       if (!G.ended && G.timeLeft <= 0) { G.result = G.score.a >= G.score.b ? 'win' : 'lose'; G.ended = true; }
     }
     if (cfgv.bomb) {
-      // 爆破模式：全灭即胜负；未下包超时判负
-      if (aliveB === 0) { G.result = 'win'; G.ended = true; }
-      else if (aliveA === 0) { G.result = 'lose'; G.ended = true; }
+      // 爆破模式：防守方全灭 → 潜伏者胜；未下包时进攻方全灭或超时 → 防守方胜
+      if (G.bombDefused) { G.result = 'lose'; G.ended = true; }
+      else if (aliveB === 0) { G.result = 'win'; G.ended = true; }
+      else if (aliveA === 0 && !G.bombPlanted) { G.result = 'lose'; G.ended = true; }
       else if (G.timeLeft <= 0 && !G.bombPlanted) { G.result = 'lose'; G.ended = true; }
     }
   }
@@ -486,7 +590,8 @@
     const r = NS.Eco.rewardMatch(G.mode, won, G.player.kills, G.cfg.goalVal - G.timeLeft + 1);
     if (G.cfg.ranked) r.rankChange = NS.Eco.applyRankResult(won);
     NS.Audio[won ? 'win' : 'lose']();
-    return { won, kills: G.player.kills, deaths: G.player.deaths, ...r, result: G.result };
+    const acc = G.player.shotsFired ? Math.min(100, Math.round((G.player.hits || 0) / G.player.shotsFired * 100)) : 0;
+    return { won, kills: G.player.kills, deaths: G.player.deaths, headshots: G.player.headshots || 0, accuracy: acc, ...r, result: G.result };
   };
 
   /* 玩家开火/换弹对外接口 */

@@ -161,5 +161,60 @@ const fuse0 = NS.G.projectiles[0].fuse;
 for (let i = 0; i < 60; i++) NS.Modes.update(1 / 30);
 ok(NS.G.projectiles.length === 0 || NS.G.projectiles[0].fuse < fuse0, '手雷引信随时间递减');
 
+console.log('\n[9] 爆破模式 2.0');
+NS.Modes.setup('bomb', 'dust');
+const B = NS.G;
+ok(B.bombSites && B.bombSites.a && B.bombSites.b, '爆破模式生成 A/B 两个包点');
+ok(B.timeLeft <= 110, '爆破回合时长 110 秒');
+// 把玩家放到包点 A
+B.bots.forEach(b => { b.dead = true; b.respawnT = 999; });
+B.player.x = B.bombSites.a.x; B.player.y = B.bombSites.a.y;
+B.plantKey = true;
+for (let i = 0; i < 30; i++) NS.Modes.update(1 / 30);
+ok(B.plantProg > 0 && !B.bombPlanted, '按住 E 安放进度递增');
+for (let i = 0; i < 90; i++) NS.Modes.update(1 / 30);
+ok(B.bombPlanted && B.bombSite === 'a', '按住 E 约 3.2 秒后在 A 点成功安放 C4');
+ok(B.bombTimer > 30 && B.bombTimer <= 35, '安放后进入 35 秒倒计时');
+// 防守方 bot 贴近 C4 拆包
+const def = B.bots.find(b => b.team === 'b' && b.kind === 'soldier');
+def.dead = false; def.x = B.bombX; def.y = B.bombY; def.hp = 100; def.speed = 0; def.cooldown = 999;
+for (let i = 0; i < 60; i++) NS.Modes.update(1 / 30);
+ok(B.defuseProg > 0, '防守方 bot 贴近 C4 开始拆包');
+for (let i = 0; i < 130; i++) NS.Modes.update(1 / 30);
+ok(B.ended && B.result === 'lose' && B.bombDefused, '拆包 5 秒完成 → 潜伏者判负');
+// 再次开局：B 点安放且无人拆包 → 引爆获胜
+NS.Modes.setup('bomb', 'dust');
+const B2 = NS.G;
+B2.bots.forEach(b => { b.dead = true; b.respawnT = 999; });
+B2.player.x = B2.bombSites.b.x; B2.player.y = B2.bombSites.b.y;
+B2.plantKey = true;
+for (let i = 0; i < 120; i++) NS.Modes.update(1 / 30);
+ok(B2.bombPlanted && B2.bombSite === 'b', 'B 点安放成功');
+const farDef = B2.bots.find(b => b.team === 'b' && b.kind === 'soldier');
+farDef.dead = false; farDef.x = 28.5; farDef.y = 28.5; farDef.hp = 100; farDef.speed = 0; farDef.cooldown = 999;
+for (let i = 0; i < 1100; i++) NS.Modes.update(1 / 30);
+ok(B2.ended && B2.result === 'win', 'C4 倒计时归零引爆 → 潜伏者获胜');
+ok(B2.bombTimer === 0 || B2.bombTimer < 0.1, '引爆后炸弹计时归零');
+
+console.log('\n[10] 补给掉落与拾取');
+NS.Modes.setup('tdm', 'dust');
+const PK = NS.G;
+PK.bots.forEach(b => { b.dead = true; b.respawnT = 999; });
+PK.pickups.length = 0;
+PK.player.x = 10.5; PK.player.y = 10.5; PK.player.hp = 40; PK.player.armor = 20;
+PK.pickups.push({ x: 10.5, y: 10.5, type: 'med', ttl: 20, bob: 0 });
+for (let i = 0; i < 10; i++) NS.Modes.update(1 / 30);
+ok(PK.player.hp > 40 && PK.pickups.length === 0, '拾取医疗包后生命恢复（' + Math.round(PK.player.hp) + '）');
+PK.pickups.push({ x: PK.player.x, y: PK.player.y, type: 'ammo', ttl: 20, bob: 0 });
+const res0 = PK.player.reserve;
+for (let i = 0; i < 5; i++) NS.Modes.update(1 / 30);
+ok(PK.player.reserve > res0, '拾取弹药箱后备弹增加（+' + (PK.player.reserve - res0) + '）');
+PK.pickups.push({ x: PK.player.x, y: PK.player.y, type: 'armor', ttl: 20, bob: 0 });
+for (let i = 0; i < 5; i++) NS.Modes.update(1 / 30);
+ok(PK.player.armor === 70, '拾取防弹衣护甲 +50（当前 ' + PK.player.armor + '）');
+PK.pickups.push({ x: PK.player.x + 6, y: PK.player.y, type: 'armor', ttl: 0.1, bob: 0 });
+for (let i = 0; i < 10; i++) NS.Modes.update(1 / 30);
+ok(PK.pickups.length === 0, '超时未拾取的补给自动消失');
+
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

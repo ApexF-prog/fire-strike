@@ -133,6 +133,7 @@
       <div class="armory-preview">
         <canvas id="armory-canvas"></canvas>
         <div class="armory-3d-hint">点击下方武器查看 3D 外观 · 自动旋转</div>
+        <div class="armory-info" id="armory-info"></div>
       </div>
       <div class="cat-tabs">${cats}</div>
       <div id="weapon-list"></div>`;
@@ -195,6 +196,27 @@
     const wl = $('weapon-list');
     if (wl) wl.querySelectorAll('.wpn[data-id]').forEach(c => c.classList.toggle('sel', c.dataset.id === id));
     armory3DShow(id);
+    renderArmoryInfo(id);
+  }
+  function renderArmoryInfo(id) {
+    const el = $('armory-info'); const w = NS.weapons[id];
+    if (!el || !w) return;
+    const r = NS.RARITY[w.rarity];
+    const bar = (label, val, color) => `<div class="ai-bar"><span>${label}</span><div class="ai-track"><i style="width:${Math.max(4, Math.min(100, val))}%;background:${color}"></i></div></div>`;
+    const acc = Math.max(5, 100 - (w.spread || 0) * 420);
+    const skills = (w.skills || []).map(k => NS.SKILLS[k] ? `<div class="ai-skill"><b>${NS.SKILLS[k].icon} ${NS.SKILLS[k].name}</b><span>${NS.SKILLS[k].desc}</span></div>` : '').join('');
+    el.innerHTML = `
+      <div class="ai-head"><b style="color:${r.color}">${w.name}</b><span class="rarity" style="background:${r.color}">${r.name}</span></div>
+      <div class="ai-cat">${NS.CAT_BASE[w.cat].name}${w.isHero ? ' · 英雄级' : ''}</div>
+      <div class="ai-bars">
+        ${bar('伤害', w.dmg / 50 * 100, '#ff7a4a')}
+        ${bar('射速', w.rpm / 1100 * 100, '#ffd15a')}
+        ${bar('精准', acc, '#5ad8ff')}
+        ${bar('机动', Math.min(100, w.move * 92), '#6be07a')}
+        ${bar('弹匣', (w.mag || 1) / 120 * 100, '#c89bff')}
+      </div>
+      <div class="ai-nums"><span>单发伤害 <b>${w.dmg}</b></span><span>射速 <b>${w.rpm}/分</b></span><span>弹匣 <b>${w.mag || '—'}</b></span><span>射程 <b>${w.range}m</b></span></div>
+      ${skills ? '<div class="ai-skills">' + skills + '</div>' : '<div class="ai-desc">' + (w.desc || '') + '</div>'}`;
   }
 
   /* ---------- 军械库 3D 武器预览 ---------- */
@@ -376,15 +398,23 @@
     const el = $('result');
     const kd = res.deaths ? (res.kills / res.deaths).toFixed(2) : String(res.kills);
     const modeName = NS.G && NS.MODES[NS.G.mode] ? NS.MODES[NS.G.mode].name : '对局';
+    // 本局击杀王
+    let mvpName = '你', mvpKills = res.kills;
+    if (NS.G && NS.G.bots) for (const b of NS.G.bots) if ((b.kills || 0) > mvpKills) { mvpKills = b.kills; mvpName = b.name || '对手'; }
+    const isMvp = mvpName === '你';
+    const mvpHtml = mvpKills > 0 ? `<div class="r-mvp ${isMvp ? 'me' : ''}"><span>本局击杀王</span><b>${mvpName}</b><i>${mvpKills} 杀</i></div>` : '';
     el.innerHTML = `
       <div class="result-card ${res.won ? 'win' : 'lose'}">
         <div class="r-ribbon">${modeName} · 战斗结算</div>
         <div class="r-title">${res.won ? '胜 利' : '战 败'}</div>
         <div class="r-sub">${res.won ? 'MISSION COMPLETE · 佣兵凯旋' : 'MISSION FAILED · 整备再战'}</div>
+        ${mvpHtml}
         <div class="r-stats">
           <div class="stat"><b>${res.kills}</b><span>击杀</span></div>
           <div class="stat"><b>${res.deaths}</b><span>死亡</span></div>
           <div class="stat"><b>${kd}</b><span>K/D</span></div>
+          <div class="stat"><b>${res.headshots || 0}</b><span>爆头</span></div>
+          <div class="stat"><b>${res.accuracy || 0}%</b><span>命中率</span></div>
           <div class="stat"><b>${res.gp}</b><span>金币</span></div>
           <div class="stat"><b>${res.diamond}</b><span>钻石</span></div>
         </div>
@@ -400,6 +430,7 @@
     const d = document.createElement('div');
     d.className = 'kf' + (opt.ally ? ' ally' : '');
     const isMe = killer === '你';
+    if (opt.hs) d.classList.add('head');
     d.innerHTML = `<span class="k">${killer}</span>${opt.hs ? '<span class="hs">爆头</span>' : ''}<span class="wpn">${weapon || '—'}</span><span class="v">${victim}</span>`;
     if (isMe) d.style.borderRightColor = '#ffd166';
     el.appendChild(d);
@@ -423,8 +454,10 @@
   UI.streak = function (n) {
     const el = $('streak'); if (!el) return;
     if (n < 2) return;
-    const map = { 2: '双杀', 3: '三杀', 4: '四杀', 5: '五杀', 6: '六杀', 7: '杀敌如麻', 8: '势不可挡', 9: '无人能挡', 10: '超神' };
-    el.textContent = `${n} 连杀 · ${map[n] || '战神降临'}`;
+    const map = { 2: '双杀', 3: '三杀', 4: '四杀', 5: '五杀', 6: '六杀', 7: '七杀', 8: '八杀', 9: '九杀', 10: '十杀', 11: '超神', 12: '主宰战场' };
+    const icon = n >= 10 ? '★ ' : n >= 5 ? '✦ ' : '';
+    el.innerHTML = `<span class="st-ico">${icon}</span>${n} 连杀 <em>${map[n] || '战神降临'}</em>`;
+    el.classList.remove('big'); void el.offsetWidth; if (n >= 5) el.classList.add('big');
     el.classList.add('show');
     clearTimeout(streakT);
     streakT = setTimeout(() => el.classList.remove('show'), 1700);
@@ -433,12 +466,27 @@
   /* ---------- Tab 战绩面板 ---------- */
   UI.toggleScoreboard = function (G) {
     const el = $('scoreboard-panel'); if (!el || !G) return;
-    let rows = `<div class="sb-row sb-head"><span>玩家</span><span>击杀</span><span>死亡</span></div>`;
-    rows += `<div class="sb-row self"><span>你</span><span>${G.player.kills}</span><span>${G.player.deaths}</span></div>`;
-    for (const b of G.bots) {
-      rows += `<div class="sb-row"><span>${b.name || '敌人'}</span><span>${b.kills || 0}</span><span>${b.deaths || 0}</span></div>`;
+    const bombOn = !!G.cfg.bomb;
+    const nameA = bombOn ? '潜伏者' : '佣兵', nameB = bombOn ? '佣兵' : '潜伏者';
+    const row = (name, k, d, cls) => `<div class="sb-row ${cls || ''}"><span>${name}</span><span>${k}</span><span>${d}</span></div>`;
+    const head = `<div class="sb-row sb-head"><span>玩家</span><span>击杀</span><span>死亡</span></div>`;
+    let body = '';
+    if (G.cfg.team) {
+      const teamRows = (team) => {
+        const arr = G.bots.filter(b => b.team === team).map(b => ({ name: (b.kind === 'zombie' ? '☠ ' : '') + (b.name || '敌人'), k: b.kills || 0, d: b.deaths || 0, me: false }));
+        if (G.player.team === team) arr.push({ name: '★ 你', k: G.player.kills, d: G.player.deaths, me: true });
+        arr.sort((a, b) => b.k - a.k);
+        return arr.map(r => row(r.name, r.k, r.d, r.me ? 'self' : '')).join('');
+      };
+      body = `<div class="sb-team sb-team-a"><div class="sb-team-title ta">${nameA} · ${G.score.a}</div>${head}${teamRows('a')}</div>`
+        + `<div class="sb-team sb-team-b"><div class="sb-team-title tb">${nameB} · ${G.score.b}</div>${head}${teamRows('b')}</div>`;
+    } else {
+      const arr = G.bots.map(b => ({ name: b.name || '对手', k: b.kills || 0, d: b.deaths || 0, me: false }));
+      arr.push({ name: '★ 你', k: G.player.kills, d: G.player.deaths, me: true });
+      arr.sort((a, b) => b.k - a.k);
+      body = `<div class="sb-team"><div class="sb-team-title ta">个人竞技 · 混战</div>${head}${arr.map(r => row(r.name, r.k, r.d, r.me ? 'self' : '')).join('')}</div>`;
     }
-    el.innerHTML = rows;
+    el.innerHTML = `<div class="sb-title">战 绩 面 板</div><div class="sb-mode">${NS.MODES[G.mode] ? NS.MODES[G.mode].name : '对局'} · ${NS.MAPS[G.mapId] ? NS.MAPS[G.mapId].name : ''}</div>${body}`;
     el.style.display = 'block';
   };
   UI.hideScoreboard = function () {

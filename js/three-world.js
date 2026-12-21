@@ -800,7 +800,40 @@
       return g;
     }
 
-    const propMakers = { sandbag: mkSandbagWall, barrier: mkBarrier, drums: mkDrums, hedgehog: mkHedgehog, wire: mkWire, watchtower: mkWatchtower, truck: mkTruck };
+    // 共享光晕贴图（路灯 / 火光 / 灯头）
+    const glowTexW = (function () {
+      const gc = cv(64, 64), gg = gc.getContext('2d');
+      const gr = gg.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,224,160,0.85)');
+      gr.addColorStop(0.6, 'rgba(255,150,60,0.32)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
+      gg.fillStyle = gr; gg.fillRect(0, 0, 64, 64);
+      return new T.CanvasTexture(gc);
+    })();
+    function mkGlow(col, s, op) {
+      const sp = new T.Sprite(new T.SpriteMaterial({ map: glowTexW, color: col, transparent: true, opacity: op, depthWrite: false, blending: T.AdditiveBlending }));
+      sp.scale.set(s, s, 1); return sp;
+    }
+
+    // 燃烧桶：铁桶 + 炭火 + 双层火焰 + 光晕
+    function mkFireBarrel() {
+      const g = new T.Group();
+      const drum = new T.Mesh(cylGeo(0.29, 0.29, 0.86, 14), rustMat); drum.position.y = 0.43; drum.castShadow = true; g.add(drum);
+      for (const y of [0.2, 0.62]) { const ring = new T.Mesh(cylGeo(0.305, 0.305, 0.05, 14), darkMetal); ring.position.y = y; g.add(ring); }
+      for (let i = 0; i < 6; i++) {
+        const hole = new T.Mesh(new T.CircleGeometry(0.035, 6), new T.MeshBasicMaterial({ color: 0xff7a20 }));
+        const a = i / 6 * Math.PI * 2;
+        hole.position.set(Math.cos(a) * 0.294, 0.46 + (i % 2) * 0.14, Math.sin(a) * 0.294);
+        hole.lookAt(Math.cos(a) * 2, hole.position.y, Math.sin(a) * 2); g.add(hole);
+      }
+      const ember = new T.Mesh(new T.CircleGeometry(0.255, 12), new T.MeshBasicMaterial({ color: 0xff6a1a })); ember.rotation.x = -Math.PI / 2; ember.position.y = 0.87; g.add(ember);
+      const flMat = new T.MeshBasicMaterial({ color: 0xff8a26, transparent: true, opacity: 0.85, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+      const f1 = new T.Mesh(new T.ConeGeometry(0.2, 0.66, 8, 1, true), flMat); f1.position.y = 1.18; g.add(f1);
+      const f2 = new T.Mesh(new T.ConeGeometry(0.11, 0.44, 8, 1, true), new T.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide })); f2.position.y = 1.12; g.add(f2);
+      const gl = mkGlow(0xff7a28, 2.8, 0.62); gl.position.y = 1.2; g.add(gl);
+      return g;
+    }
+
+    const propMakers = { sandbag: mkSandbagWall, barrier: mkBarrier, drums: mkDrums, hedgehog: mkHedgehog, wire: mkWire, watchtower: mkWatchtower, truck: mkTruck, firebarrel: mkFireBarrel };
     for (const p of propList) {
       const mk = propMakers[p.kind];
       if (!mk) continue;
@@ -810,6 +843,98 @@
       o.rotation.y = p.kind === 'truck' ? -p.rot : (-p.rot + Math.PI / 2);
       if (p.kind !== 'watchtower' && p.kind !== 'truck' && p.s) o.scale.setScalar(p.s);
       group.add(o);
+    }
+
+    /* ---------- 街景氛围：路灯（灯头光晕 + 体积光锥）、楼体条幅、路口斑马线 ---------- */
+    {
+      // ---- 路灯：沿街沿布置，灯臂伸向车道 ----
+      const poleMat = new T.MeshStandardMaterial({ color: 0x2e3338, roughness: 0.52, metalness: 0.62 });
+      const lampHeadMat = new T.MeshStandardMaterial({ color: 0xfff2d0, emissive: new T.Color(0xffcf80), emissiveIntensity: 2.2, roughness: 0.35, metalness: 0.1 });
+      const coneMat = new T.MeshBasicMaterial({ color: 0xffc97a, transparent: true, opacity: 0.06, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+      const lampPts = [];
+      for (const k of [6, 12, 18, 24]) {
+        for (const [lx, ly, dx, dz] of [[k + 0, 2, -0.86, 0], [2, k + 0, 0, -0.86], [k + 0, size - 3, -0.86, 0], [size - 3, k + 0, 0, -0.86]]) {
+          if (lx < 2 || ly < 2 || lx > size - 3 || ly > size - 3) continue;
+          if (map[ly][lx] !== 0) continue;
+          const px = wx(lx) + dx, pz = wz(ly) + dz;
+          if (lampPts.some(p => Math.hypot(p[0] - px, p[1] - pz) < 6)) continue;
+          if (rnd() < 0.25) continue;
+          lampPts.push([px, pz]);
+          const g = new T.Group();
+          const base = new T.Mesh(boxGeo(0.36, 0.24, 0.36), poleMat); base.position.y = 0.12; g.add(base);
+          const pole = new T.Mesh(cylGeo(0.055, 0.085, 4.7, 8), poleMat); pole.position.y = 2.35; pole.castShadow = true; g.add(pole);
+          const arm = new T.Mesh(boxGeo(1.2, 0.06, 0.06), poleMat);
+          arm.position.set(-dx * 0.42, 4.62, -dz * 0.42); if (!dx) arm.rotation.y = Math.PI / 2; g.add(arm);
+          const head = new T.Mesh(boxGeo(dx ? 0.5 : 0.22, 0.09, dz ? 0.5 : 0.22), lampHeadMat);
+          head.position.set(-dx * 0.92, 4.56, -dz * 0.92); g.add(head);
+          const glow = mkGlow(0xffd28a, 2.2, 0.8); glow.position.set(-dx * 0.92, 4.48, -dz * 0.92); g.add(glow);
+          const cone = new T.Mesh(new T.ConeGeometry(1.45, 4.2, 18, 1, true), coneMat);
+          cone.position.set(-dx * 0.92, 4.5 - 2.1, -dz * 0.92); g.add(cone);
+          g.position.set(px, 0, pz); group.add(g);
+        }
+      }
+
+      // ---- 楼体条幅（竖幅：穿越火线 / CROSSFIRE，金属孔眼） ----
+      function bannerTex(top, bottom, accent, vertical) {
+        const c = cv(128, 320), g2 = c.getContext('2d');
+        const gr = g2.createLinearGradient(0, 0, 0, 320);
+        gr.addColorStop(0, top); gr.addColorStop(1, bottom);
+        g2.fillStyle = gr; g2.fillRect(0, 0, 128, 320);
+        // 斜纹底
+        g2.save(); g2.globalAlpha = 0.1; g2.strokeStyle = '#fff'; g2.lineWidth = 8;
+        for (let i = -320; i < 200; i += 26) { g2.beginPath(); g2.moveTo(i, 0); g2.lineTo(i + 320, 320); g2.stroke(); }
+        g2.restore();
+        // 上下金属杆
+        g2.fillStyle = '#1c1f24'; g2.fillRect(0, 0, 128, 10); g2.fillRect(0, 310, 128, 10);
+        // 顶部徽标
+        g2.fillStyle = accent; g2.beginPath(); g2.moveTo(64, 22); g2.lineTo(88, 46); g2.lineTo(64, 70); g2.lineTo(40, 46); g2.closePath(); g2.fill();
+        g2.fillStyle = '#1a1206'; g2.font = '900 20px Impact,"Arial Black",sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+        g2.fillText('CF', 64, 47);
+        // 竖排中文
+        g2.fillStyle = '#fff6e0'; g2.font = '900 46px "Microsoft YaHei",SimHei,sans-serif';
+        g2.shadowColor = 'rgba(0,0,0,0.55)'; g2.shadowBlur = 4; g2.shadowOffsetY = 3;
+        const txt = vertical || '穿越火线';
+        for (let i = 0; i < txt.length; i++) g2.fillText(txt[i], 64, 108 + i * 46);
+        g2.shadowBlur = 0; g2.shadowOffsetY = 0;
+        g2.fillStyle = accent; g2.font = '800 13px Arial'; g2.fillText('CROSSFIRE', 64, 300);
+        const t = texOf(c, 1, 1); t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
+        return t;
+      }
+      const bTexs = [
+        bannerTex('#b3341f', '#5c130c', '#ffd15a'),
+        bannerTex('#1c3a5e', '#0c1a2c', '#ffb648'),
+        bannerTex('#2f2a26', '#14110e', '#ff7a3a'),
+      ];
+      let banners = 0;
+      for (let y = 2; y < size - 2 && banners < 6; y++) {
+        for (let x = 2; x < size - 2 && banners < 6; x++) {
+          if (map[y][x] !== 1) continue;
+          if (rnd() > 0.11) continue;
+          const mat = new T.MeshStandardMaterial({ map: bTexs[banners % bTexs.length], roughness: 0.85, metalness: 0.04, side: T.DoubleSide });
+          if (map[y + 1] && map[y + 1][x] === 0) {
+            const bn = new T.Mesh(new T.PlaneGeometry(0.98, 2.45), mat);
+            bn.position.set(wx(x), 3.05, wz(y) + CELL / 2 + 0.05); group.add(bn); banners++;
+          } else if (map[y][x + 1] === 0) {
+            const bn = new T.Mesh(new T.PlaneGeometry(0.98, 2.45), mat);
+            bn.position.set(wx(x) + CELL / 2 + 0.05, 3.05, wz(y)); bn.rotation.y = Math.PI / 2; group.add(bn); banners++;
+          }
+        }
+      }
+
+      // ---- 路口斑马线（中央广场四周） ----
+      const zebraMat = new T.MeshStandardMaterial({ color: 0xd9d6cc, roughness: 0.9, transparent: true, opacity: 0.42, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false });
+      const addZebra = (cx, cz, alongX) => {
+        for (let i = -3; i <= 3; i++) {
+          const st = new T.Mesh(new T.PlaneGeometry(alongX ? 0.3 : 1.5, alongX ? 1.5 : 0.3), zebraMat);
+          st.rotation.x = -Math.PI / 2;
+          st.position.set(cx + (alongX ? i * 0.62 : 0), 0.028, cz + (alongX ? 0 : i * 0.62));
+          st.receiveShadow = true; group.add(st);
+        }
+      };
+      addZebra(wx(mid), wz(mid - 3) - 0.6, true);
+      addZebra(wx(mid), wz(mid + 3) + 0.6, true);
+      addZebra(wx(mid - 3) - 0.6, wz(mid), false);
+      addZebra(wx(mid + 3) + 0.6, wz(mid), false);
     }
 
     /* ---------- 爆破点 A/B 地面喷涂 + 方向箭头 ---------- */
@@ -823,7 +948,8 @@
         }
         return { x: mid, y: mid };
       }
-      const sites = [{ l: 'A', c: '#e8a12a', p: freeNear(mid - 6, mid + 1) }, { l: 'B', c: '#e8a12a', p: freeNear(mid + 6, mid - 1) }];
+      const bs = NS.bombSites ? NS.bombSites(map) : { a: freeNear(mid - 6, mid + 1), b: freeNear(mid + 6, mid - 1) };
+      const sites = [{ l: 'A', c: '#e8a12a', p: bs.a }, { l: 'B', c: '#e8a12a', p: bs.b }];
       for (const s of sites) {
         const mat = new T.MeshBasicMaterial({ map: siteDecalTex(s.l, s.c), transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
         const d = new T.Mesh(new T.PlaneGeometry(3.0, 3.0), mat);

@@ -345,6 +345,21 @@
   ];
   function xpForLevel(lv) { return Math.floor(200 * Math.pow(1.25, lv - 1)); }
 
+  /* 爆破点 A/B（逻辑与渲染共用，确定性）：坐标即逻辑世界坐标（格中心），与 three-world 地面喷涂对齐 */
+  function bombSites(map) {
+    const size = map.length, mid = size >> 1;
+    function freeNear(gx, gy) {
+      for (let r = 0; r < 8; r++) {
+        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+          const x = gx + dx, y = gy + dy;
+          if (x > 1 && y > 1 && x < size - 2 && y < size - 2 && map[y][x] === 0) return { x, y };
+        }
+      }
+      return { x: mid, y: mid };
+    }
+    return { a: freeNear(mid - 6, mid + 1), b: freeNear(mid + 6, mid - 1) };
+  }
+
   /* 场景掩体/道具布点（逻辑与渲染共用，确定性的）：
    * 返回 [{x,y(格坐标), r(格), kind, rot, s(缩放)}]
    * 只贴着墙体/箱子摆放，圆形碰撞体写入 Engine.setProps，视觉由 three-world.js 负责 */
@@ -435,6 +450,21 @@
         }
       }
     }
+    // 4) 燃烧桶（带火光氛围 + 圆形碰撞）
+    {
+      let placed = 0;
+      for (let tries = 0; tries < 90 && placed < 3; tries++) {
+        const x = 2 + Math.floor(rnd() * (size - 4)), y = 2 + Math.floor(rnd() * (size - 4));
+        if (solid(x, y) || isCenter(x, y) || isSpawn(x, y)) continue;
+        if (x % 6 === 0 || y % 6 === 0) continue;
+        const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => solid(x + dx, y + dy));
+        if (!nb.length) continue;
+        const px = x + 0.5, py = y + 0.5;
+        if (out.some(p => Math.hypot(p.x - px, p.y - py) < p.r + 0.8)) continue;
+        out.push({ x: px, y: py, r: 0.26, kind: 'firebarrel', rot: rnd() * 6.28, s: 1 });
+        placed++;
+      }
+    }
     return out;
   }
 
@@ -442,6 +472,6 @@
   Object.assign(NS, {
     RARITY, SKILLS, CAT_BASE, CAT_ORDER,
     weaponList: wb.list, weapons: wb.map,
-    MAPS, buildMap, genProps, RANKS, MODES, MISSION_POOL, ACTIVITIES, GACHA, MILITARY_RANKS, xpForLevel,
+    MAPS, buildMap, genProps, bombSites, RANKS, MODES, MISSION_POOL, ACTIVITIES, GACHA, MILITARY_RANKS, xpForLevel,
   });
 })();

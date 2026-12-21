@@ -433,3 +433,158 @@ button { font-family: inherit; cursor: pointer; border: none; outline: none; }
 .result-card .stat { min-width: 76px; padding: 10px 8px; }
 .result-card .stat b { font-size: 22px; }
 .result-card .big-btn { width: 100%; margin: 10px auto 0; }
+
+
+/* ============================================================
+ * 爆破模式 HUD：C4 状态 / 安放进度 / 包点提示 / 时间紧迫
+ * ============================================================ */
+#time.urgent { color: #ff5a4a !important; animation: lowPulse 0.6s infinite alternate; }
+#bomb-status { position: absolute; top: 78px; left: 50%; transform: translateX(-50%); align-items: center; gap: 10px;
+  padding: 6px 18px 6px 14px; background: linear-gradient(180deg, rgba(60,14,10,0.94), rgba(22,8,6,0.9));
+  border: 1px solid rgba(255,110,70,0.65); border-radius: 4px; box-shadow: 0 4px 20px rgba(0,0,0,0.6), 0 0 18px rgba(255,70,40,0.25);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%); }
+#bomb-status .bs-ico { color: #ff7a4a; font-size: 18px; }
+#bs-text { font-size: 13px; font-weight: 800; letter-spacing: 2px; color: #ffd9c8; text-shadow: 0 1px 2px #000; }
+#bs-timer { font-size: 24px; font-weight: 900; font-style: italic; color: #ff6a4d; min-width: 54px; text-align: right; text-shadow: 0 0 12px rgba(255,80,50,0.7); }
+#bomb-status.urgent { animation: bombPulse 0.45s infinite alternate; border-color: #ff4530; }
+#bomb-status.urgent #bs-timer { color: #fff; background: #c81e12; padding: 0 6px; border-radius: 2px; }
+@keyframes bombPulse { from { box-shadow: 0 0 8px rgba(255,60,30,0.35); } to { box-shadow: 0 0 30px rgba(255,70,40,0.95); } }
+
+#plant-bar { position: absolute; left: 50%; bottom: 21%; transform: translateX(-50%); width: 330px; padding: 10px 14px 8px;
+  background: linear-gradient(180deg, rgba(16,22,30,0.94), rgba(8,10,14,0.92)); border: 1px solid rgba(255,180,90,0.45);
+  border-radius: 4px; box-shadow: 0 6px 26px rgba(0,0,0,0.65); clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+#plant-bar .pb-row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 900; letter-spacing: 3px; color: #ffd88a; margin-bottom: 6px; }
+#plant-bar #pb-pct { color: #fff; font-style: italic; }
+#plant-bar .pb-track { height: 12px; background: rgba(0,0,0,0.7); border: 1px solid rgba(255,255,255,0.14); border-radius: 2px; overflow: hidden; }
+#plant-bar #pb-fill { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ff9a2e, #ffd35a); box-shadow: 0 0 12px rgba(255,170,60,0.65); transition: width 0.05s linear; }
+#plant-bar .pb-hint { margin-top: 5px; font-size: 11px; color: #97a3b5; letter-spacing: 2px; text-align: center; }
+#site-hint { position: absolute; left: 50%; bottom: 15.5%; transform: translateX(-50%); padding: 5px 16px; font-size: 13px; font-weight: 800; letter-spacing: 1px;
+  color: #ffe6b8; background: rgba(8,10,14,0.78); border: 1px solid rgba(255,180,90,0.4); border-radius: 3px; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+#site-hint b { color: #ffb648; }
+#site-hint kbd { display: inline-block; padding: 0 6px; margin: 0 2px; font: 800 12px/17px Consolas, monospace; color: #1a1200; background: linear-gradient(180deg, #ffe08a, #ffb648); border-radius: 3px; box-shadow: 0 1px 0 #8a5a10; }
+
+
+/* ============================================================
+ * 狙击镜 / 机瞄覆盖层
+ * ============================================================ */
+#scope { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 3;
+  background: radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0, rgba(0,0,0,0) 32.2vh, rgba(0,0,0,0.55) 32.9vh, rgba(0,0,0,0.96) 33.7vh, #000 35vh, #000 100%); }
+#scope.on { display: block; }
+#scope .sc-view { position: absolute; left: 50%; top: 50%; width: 66vh; height: 66vh; transform: translate(-50%, -50%); border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(0,0,0,0.95), 0 0 0 7px rgba(30,36,42,0.9), 0 0 0 9px rgba(0,0,0,0.9), inset 0 0 60px rgba(0,0,0,0.55), inset 0 0 0 3px rgba(140,170,200,0.12);
+  animation: scopeSway 5.5s ease-in-out infinite; }
+@keyframes scopeSway { 0%,100% { transform: translate(-50%, -50%); } 25% { transform: translate(calc(-50% + 2px), calc(-50% - 2px)); } 50% { transform: translate(calc(-50% - 1.5px), calc(-50% + 1.5px)); } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 2px)); } }
+#scope .sc-line { position: absolute; background: #050505; }
+#scope .sc-h { left: 0; right: 0; top: 50%; height: 1.6px; margin-top: -0.8px; }
+#scope .sc-v { top: 0; bottom: 0; left: 50%; width: 1.6px; margin-left: -0.8px; }
+#scope .sc-h::after { content: ''; position: absolute; left: 10%; right: 10%; top: 3px; height: 9px;
+  background: radial-gradient(circle at 50% 50%, #050505 0 1.5px, transparent 1.9px) 0 0 / 34px 9px repeat-x; }
+#scope .sc-v::after { content: ''; position: absolute; top: 10%; bottom: 10%; left: 3px; width: 9px;
+  background: radial-gradient(circle at 50% 50%, #050505 0 1.5px, transparent 1.9px) 0 0 / 9px 34px repeat-y; }
+#scope .sc-post { position: absolute; background: #050505; }
+#scope .sc-pb { left: 50%; bottom: 0; width: 5px; height: 26%; margin-left: -2.5px; border-radius: 2px 2px 0 0; }
+#scope .sc-pl { top: 50%; left: 0; height: 5px; width: 26%; margin-top: -2.5px; border-radius: 2px 0 0 2px; }
+#scope .sc-pr { top: 50%; right: 0; height: 5px; width: 26%; margin-top: -2.5px; border-radius: 0 2px 2px 0; }
+#scope .sc-dot { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 30%, #ff3a22 45%, rgba(255,58,34,0) 72%); box-shadow: 0 0 8px rgba(255,60,30,0.9); }
+#scope .sc-read { position: absolute; display: flex; flex-direction: column; gap: 2px; color: rgba(190,220,200,0.85); font-family: Consolas, monospace; text-shadow: 0 0 6px rgba(0,0,0,0.9); }
+#scope .sc-read b { font-size: 20px; font-weight: 800; letter-spacing: 1px; color: #b9ffd0; }
+#scope .sc-read span { font-size: 11px; letter-spacing: 2px; opacity: 0.85; }
+#scope .sc-read-l { left: calc(50% + 23vh); top: calc(50% + 19vh); }
+#scope .sc-read-r { right: calc(50% + 23vh); top: calc(50% + 19vh); text-align: right; }
+#scope .sc-read-r b { color: #ffd88a; font-size: 26px; font-style: italic; }
+
+#reddot { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; pointer-events: none; }
+#reddot.on { display: block; }
+#reddot .rd-ring { position: absolute; left: -25px; top: -25px; width: 50px; height: 50px; border-radius: 50%;
+  border: 2px solid rgba(255,70,45,0.5); box-shadow: 0 0 10px rgba(255,60,30,0.35), inset 0 0 8px rgba(255,60,30,0.18); }
+#reddot .rd-dot { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 25%, #ff3a22 55%, rgba(255,50,30,0) 100%); box-shadow: 0 0 9px 2px rgba(255,60,30,0.95); }
+
+
+/* ============================================================
+ * HUD 端游化 v3：武器快捷栏 / 战绩面板 / 连杀大字 / 结算击杀王
+ * ============================================================ */
+#weapon-bar { position: absolute; right: 24px; bottom: 150px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.wb-slot { display: flex; align-items: center; gap: 8px; padding: 3px 10px 3px 4px; min-width: 132px; justify-content: flex-end;
+  background: linear-gradient(270deg, rgba(10,14,20,0.82), rgba(10,14,20,0.28)); border-right: 2px solid rgba(255,255,255,0.12);
+  opacity: 0.62; transition: all 0.12s; --slot-col: #cfd6df; }
+.wb-slot i { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; font-style: normal; font-size: 11px; font-weight: 900;
+  color: #0d1015; background: #8e9aab; border-radius: 2px; }
+.wb-slot span { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #dfe6ef; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.wb-slot.active { opacity: 1; border-right-color: var(--slot-col); background: linear-gradient(270deg, rgba(40,32,18,0.9), rgba(10,14,20,0.4) 72%); }
+.wb-slot.active i { background: linear-gradient(180deg, #ffe08a, #ffb648); box-shadow: 0 0 8px rgba(255,180,72,0.6); }
+.wb-slot.active span { color: var(--slot-col); }
+
+.kf.head { box-shadow: 0 2px 8px rgba(0,0,0,0.5), 0 0 14px rgba(255,170,60,0.25); }
+.kf .hs { padding: 0 4px; border-radius: 2px; background: rgba(255,190,70,0.16); }
+#streak em { font-style: normal; font-size: 0.72em; letter-spacing: 4px; color: #ffb648; margin-left: 6px; }
+#streak .st-ico { color: #ff7a3a; }
+#streak.big { font-size: 54px; }
+
+#scoreboard-panel { width: 460px; padding: 16px 16px 12px; background: linear-gradient(180deg, rgba(14,19,27,0.95), rgba(8,11,16,0.94)); border: 1px solid rgba(255,170,80,0.35);
+  box-shadow: 0 12px 44px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.06); }
+.sb-title { text-align: center; font-size: 18px; font-weight: 900; letter-spacing: 6px; font-style: italic; color: #ffe0a0; text-shadow: 0 0 14px rgba(255,160,60,0.4); }
+.sb-mode { text-align: center; font-size: 11px; letter-spacing: 3px; color: #8b96a8; margin: 2px 0 10px; }
+.sb-team { margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; background: rgba(255,255,255,0.02); }
+.sb-team-title { padding: 5px 12px; font-size: 13px; font-weight: 900; letter-spacing: 3px; }
+.sb-team-title.ta { color: #9fd0ff; background: linear-gradient(90deg, rgba(40,110,220,0.35), transparent); border-left: 3px solid #4da3ff; }
+.sb-team-title.tb { color: #ffb0a0; background: linear-gradient(90deg, rgba(230,70,50,0.35), transparent); border-left: 3px solid #ff5a4d; }
+.sb-row { padding: 5px 12px; }
+.sb-row.self { background: rgba(255,182,72,0.12); }
+.sb-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.r-mvp { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 8px; padding: 4px 16px; font-size: 12px; letter-spacing: 2px; color: #c8d2e0;
+  background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; }
+.r-mvp b { font-size: 14px; color: #fff; }
+.r-mvp i { font-style: normal; color: #ffb648; font-weight: 800; }
+.r-mvp.me { border-color: rgba(255,180,72,0.6); box-shadow: 0 0 14px rgba(255,170,60,0.25); }
+.r-mvp.me b { color: #ffd45a; }
+.result-card .r-stats { gap: 8px; }
+.result-card .stat { min-width: 62px; padding: 8px 6px; }
+
+
+/* ============================================================
+ * 大厅背景 / 加载界面 / 军械库详情
+ * ============================================================ */
+#lobby { background: linear-gradient(180deg, rgba(6,9,14,0.86) 0%, rgba(6,9,14,0.72) 36%, rgba(6,9,14,0.88) 100%), url('assets/lobby-bg.jpg') center 42% / cover no-repeat; }
+#lobby::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 0%, rgba(255,140,60,0.16), transparent 55%); }
+.lobby-body, #lobby-top, #lobby-status { position: relative; z-index: 1; }
+#lobby-nav { background: linear-gradient(180deg, rgba(10,14,20,0.55), rgba(10,14,20,0.3)); backdrop-filter: blur(4px); }
+#screen { background: transparent; }
+.home-hero { background: linear-gradient(180deg, rgba(10,14,20,0.5), rgba(10,14,20,0.28)); backdrop-filter: blur(2px); }
+.mode-card, .wpn, .stat, .gacha-box, .mission, .slot { background: linear-gradient(180deg, rgba(24,33,47,0.86), rgba(12,17,25,0.84)); backdrop-filter: blur(3px); }
+.home-actions button { background: rgba(18,25,36,0.82); }
+
+#loading { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at 50% 35%, rgba(40,26,14,0.92), rgba(5,7,11,0.98) 70%), #05070b; }
+#loading::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
+  background: repeating-linear-gradient(135deg, rgba(255,255,255,0.018) 0 14px, transparent 14px 30px); }
+.ld-inner { position: relative; width: 620px; max-width: 86vw; text-align: center; }
+.ld-brand { display: inline-flex; align-items: center; gap: 12px; font-size: 34px; font-weight: 900; font-style: italic; letter-spacing: 6px;
+  background: linear-gradient(135deg, #ffe08a, #ff8a3d 55%, #ff4d2e); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 3px 0 rgba(0,0,0,0.6)); }
+.ld-brand span { font-size: 12px; letter-spacing: 8px; -webkit-text-fill-color: rgba(200,210,224,0.7); }
+.ld-mode { margin-top: 26px; font-size: 44px; font-weight: 900; font-style: italic; letter-spacing: 10px; color: #fff3d8; text-shadow: 0 0 26px rgba(255,140,50,0.55), 0 3px 0 rgba(0,0,0,0.6); }
+.ld-map { margin-top: 6px; font-size: 14px; letter-spacing: 8px; color: #ffc879; }
+.ld-bar { margin: 30px auto 10px; height: 10px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,180,90,0.35); transform: skewX(-18deg); overflow: hidden; }
+.ld-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ff8a2e, #ffd166); box-shadow: 0 0 16px rgba(255,170,60,0.8); transition: width 0.08s linear; }
+.ld-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #93a0b3; letter-spacing: 1px; }
+.ld-pct { font-size: 16px; font-style: italic; color: #ffd88a; }
+
+.armory-preview { height: 330px; }
+.armory-info { position: absolute; left: 16px; top: 14px; width: 250px; padding: 12px 14px; text-align: left;
+  background: linear-gradient(180deg, rgba(10,14,20,0.82), rgba(10,14,20,0.62)); border: 1px solid rgba(255,255,255,0.09); border-left: 3px solid var(--gold); border-radius: 4px; backdrop-filter: blur(3px); }
+.ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 16px; font-weight: 900; }
+.ai-cat { font-size: 11px; color: #8b96a8; letter-spacing: 2px; margin: 2px 0 8px; }
+.ai-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 11px; color: #aeb9c9; }
+.ai-bar span { width: 30px; }
+.ai-track { flex: 1; height: 6px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; }
+.ai-track i { display: block; height: 100%; border-radius: 2px; box-shadow: 0 0 6px rgba(255,255,255,0.15); }
+.ai-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 11px; color: #8b96a8; }
+.ai-nums b { color: #eef3fa; }
+.ai-skills { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.ai-skill { font-size: 11px; line-height: 1.45; }
+.ai-skill b { color: #c89bff; margin-right: 4px; }
+.ai-skill span { color: #9aa6b6; }
+.ai-desc { margin-top: 8px; font-size: 11px; line-height: 1.5; color: #9aa6b6; }

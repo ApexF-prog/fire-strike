@@ -40,13 +40,13 @@
       if (e.code === 'Digit4') NS.Modes.switchWeapon('grenade');
       if (e.code === 'KeyQ') NS.Modes.quickSwitch();
       if (e.code === 'KeyG') NS.Modes.throwGrenade();
-      if (e.code === 'KeyE') { if (NS.G && NS.G.cfg.bomb) NS.Modes.plant(); }
+      if (e.code === 'KeyE') { if (NS.G && NS.G.cfg.bomb) NS.Modes.plant(true); }
       if (e.code === 'KeyF') NS.Modes.inspect();
       if (e.code === 'KeyK') NS.Modes.inspect(); // 文档 5.6：K 键检视
       if (e.code === 'Tab') { NS.UI.toggleScoreboard(NS.G); e.preventDefault(); }
       if (e.code === 'Escape') { unlock(); showPause(); }
     });
-    window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab') NS.UI.hideScoreboard(); });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab') NS.UI.hideScoreboard(); if (e.code === 'KeyE' && NS.G) NS.G.plantKey = false; });
     // 鼠标：左键开火、右键开镜（pointer lock 后生效）
     canvas.addEventListener('mousedown', (e) => {
       if (state !== 'playing') return;
@@ -84,18 +84,65 @@
   document.addEventListener('pointerlockerror', () => { locked = false; });
 
   /* ---------- 对局流程 ---------- */
+  let pendingMatch = null;
   function startMatch(modeId, mapId) {
     NS.Audio.resume();
-    NS.Modes.setup(modeId, mapId || NS.pick(Object.keys(NS.MAPS)));
+    modeId = (modeId && NS.MODES[modeId]) ? modeId : 'tdm';
+    mapId = (mapId && NS.MAPS[mapId]) ? mapId : NS.pick(Object.keys(NS.MAPS));
+    const cfg = NS.MODES[modeId] || NS.MODES.tdm;
+    const ld = $('loading');
+    // 加载过渡：模式/地图名 + 进度条 + 小提示（约 0.85 秒）
+    if (ld) {
+      $('lobby').style.display = 'none';
+      $('result').style.display = 'none';
+      $('pause').style.display = 'none';
+      $('hud').style.display = 'none';
+      ld.style.display = 'flex';
+      $('ld-mode').textContent = cfg.name || '团队竞技';
+      $('ld-map').textContent = (NS.MAPS[mapId] || {}).name || '战场';
+      const tips = [
+        '按住 Shift 静步移动，脚步声更小；Ctrl 蹲伏射击更稳',
+        '右键开镜：狙击枪开镜后按 10 倍视野精确瞄准',
+        '瞄准头部造成爆头伤害，命中标记会变金色',
+        '击杀敌人有概率掉落弹药箱 / 医疗包 / 防弹衣，靠近自动拾取',
+        '爆破模式：作为潜伏者前往 A/B 包点，按住 E 安放 C4',
+        '按 F 检视武器 · 按 Tab 查看实时战绩 · 按 Q 快速切枪',
+        '连杀可触发双杀 / 三杀 / 五杀播报，保持连杀不断',
+      ];
+      $('ld-tip').textContent = '提示：' + tips[Math.floor(Math.random() * tips.length)];
+      const fill = $('ld-fill'), pct = $('ld-pct');
+      const t0 = performance.now();
+      const step = () => {
+        const p = Math.min(1, (performance.now() - t0) / 820);
+        if (fill) fill.style.width = (p * 100) + '%';
+        if (pct) pct.textContent = Math.round(p * 100) + '%';
+        if (p < 1) requestAnimationFrame(step);
+      };
+      if (fill) fill.style.width = '0%';
+      if (pct) pct.textContent = '0%';
+      requestAnimationFrame(step);
+    }
+    clearTimeout(pendingMatch);
+    pendingMatch = setTimeout(() => beginMatch(modeId, mapId), ld ? 900 : 0);
+  }
+
+  function beginMatch(modeId, mapId) {
+    NS.Modes.setup(modeId, mapId);
     NS.Render3D.loadWorld(NS.G);
     state = 'playing';
+    window.__loopFrames = 0;
     $('lobby').style.display = 'none';
     $('result').style.display = 'none';
+    $('loading').style.display = 'none';
     $('hud').style.display = 'block';
     $('pause').style.display = 'none';
     lock();
     NS.UI.hideToast();
-    if (NS.UI.banner) NS.UI.banner('战斗开始', (NS.G.cfg && NS.G.cfg.name ? NS.G.cfg.name : '团队竞技') + ' · ' + (NS.MAPS[NS.G.mapId] ? NS.MAPS[NS.G.mapId].name : ''), '', 2600);
+    NS.Audio.ambientStart();
+    NS.Audio.roundStart();
+    const modeLabel = NS.G.cfg && NS.G.cfg.bomb ? '爆破模式' : (NS.G.cfg && NS.G.cfg.name ? NS.G.cfg.name : '团队竞技');
+    if (NS.UI.banner) NS.UI.banner('战斗开始', modeLabel + ' · ' + (NS.MAPS[NS.G.mapId] ? NS.MAPS[NS.G.mapId].name : '') + (NS.G.cfg.bomb ? ' · 前往 A/B 包点按住 E 安放 C4' : ''), '', 2800);
+    if (NS._afterStart) { try { NS._afterStart(NS.G); } catch (e) {} NS._afterStart = null; }
   }
   function showPause() {
     if (state !== 'playing') return;
@@ -108,6 +155,7 @@
   function endToLobby() {
     state = 'lobby';
     unlock();
+    NS.Audio.ambientStop();
     NS.Render3D.dispose();
     NS.G = null;
     $('hud').style.display = 'none';
@@ -204,6 +252,7 @@
     if (!res) return;
     state = 'result';
     unlock();
+    NS.Audio.ambientStop();
     $('hud').style.display = 'none';
     $('result').style.display = 'flex';
     NS.UI.renderResult(res);
@@ -242,6 +291,17 @@
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         if (m[y][x] > 0) { c2.fillStyle = '#4a6688'; c2.fillRect(x * CS, y * CS, CS, CS); c2.fillStyle = 'rgba(160,200,240,0.28)'; c2.fillRect(x * CS, y * CS, CS, 1); }
       }
+      // 爆破点 A/B 标记
+      if (G.bombSites) {
+        c2.font = 'bold 15px Arial'; c2.textAlign = 'center'; c2.textBaseline = 'middle';
+        ['a', 'b'].forEach(function (k) {
+          const st2 = G.bombSites[k]; if (!st2) return;
+          const px = (st2.x + 0.5) * CS, py = (st2.y + 0.5) * CS;
+          c2.strokeStyle = 'rgba(255,200,80,0.95)'; c2.lineWidth = 2;
+          c2.beginPath(); c2.arc(px, py, 13, 0, Math.PI * 2); c2.stroke();
+          c2.fillStyle = 'rgba(255,200,80,0.95)'; c2.fillText(k.toUpperCase(), px, py + 1);
+        });
+      }
       // 街道网格
       c2.strokeStyle = 'rgba(120,160,200,0.08)'; c2.lineWidth = 1;
       for (let k = 0; k < w; k += 6) { c2.beginPath(); c2.moveTo(k * CS, 0); c2.lineTo(k * CS, h * CS); c2.stroke(); }
@@ -262,6 +322,15 @@
     ctx.translate(-sx, -sy);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(minimapCache, 0, 0);
+    // 已安放的 C4：闪烁红点 + 脉冲圈
+    if (G.bombPlanted) {
+      const bx = (G.bombX + 0.5) * CS, by = (G.bombY + 0.5) * CS;
+      const ph = (Math.sin(performance.now() / 160) + 1) / 2;
+      ctx.fillStyle = 'rgba(255,60,40,0.95)';
+      ctx.beginPath(); ctx.arc(bx, by, 4.5 + ph * 2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,90,60,' + (0.85 - ph * 0.6) + ')'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(bx, by, 6 + ph * 10, 0, Math.PI * 2); ctx.stroke();
+    }
     // 视野扇形
     ctx.fillStyle = 'rgba(120,220,255,0.14)';
     ctx.beginPath(); ctx.moveTo(sx, sy); ctx.arc(sx, sy, 52, P.ang - 0.62, P.ang + 0.62); ctx.closePath(); ctx.fill();
@@ -327,9 +396,47 @@
     $('wpn-name').style.borderRightColor = NS.RARITY[w.rarity].color;
     $('score-a').textContent = G.score.a;
     $('score-b').textContent = G.score.b;
-    const tl = Math.max(0, Math.ceil(G.timeLeft));
-    const tstr = NS.pad(Math.floor(tl / 60)) + ':' + NS.pad(tl % 60);
-    if (tstr !== lastTimeStr) { $('time').textContent = tstr; lastTimeStr = tstr; }
+    const bombOn = G.cfg.bomb;
+    const tagA = $('tb-tag-a'), tagB = $('tb-tag-b');
+    if (tagA) tagA.textContent = bombOn ? '潜伏者' : '佣兵';
+    if (tagB) tagB.textContent = bombOn ? '佣兵' : '潜伏';
+    let tl, tstr;
+    if (bombOn && G.bombPlanted) {
+      tl = Math.max(0, Math.ceil(G.bombTimer));
+      tstr = tl + 's';
+    } else {
+      tl = Math.max(0, Math.ceil(G.timeLeft));
+      tstr = NS.pad(Math.floor(tl / 60)) + ':' + NS.pad(tl % 60);
+    }
+    if (tstr !== lastTimeStr) { $('time').textContent = tstr; lastTimeStr = tstr; $('time').classList.toggle('urgent', (bombOn && G.bombPlanted && G.bombTimer <= 10) || (!bombOn && G.timeLeft <= 15)); }
+    // 爆破 HUD：C4 状态 / 安放进度 / 包点提示
+    const bsEl = $('bomb-status');
+    if (bsEl) {
+      if (bombOn && G.bombPlanted) {
+        bsEl.style.display = 'flex';
+        bsEl.classList.toggle('urgent', G.bombTimer <= 10);
+        $('bs-text').textContent = G.defuser ? '对方正在拆除 C4' : ('C4 已安放 · 包点 ' + (G.bombSite || 'A'));
+        $('bs-timer').textContent = Math.max(0, G.bombTimer).toFixed(1);
+      } else bsEl.style.display = 'none';
+    }
+    const pb = $('plant-bar'), sh = $('site-hint');
+    if (pb) {
+      if (bombOn && !G.bombPlanted && !P.dead && G.plantProg > 0.02) {
+        pb.style.display = 'block';
+        const pct = Math.min(100, Math.round(G.plantProg / 3.2 * 100));
+        $('pb-fill').style.width = pct + '%';
+        $('pb-pct').textContent = pct + '%';
+      } else pb.style.display = 'none';
+    }
+    if (sh) {
+      if (bombOn && !G.bombPlanted && !P.dead && G.nearSite) {
+        sh.style.display = 'block';
+        sh.innerHTML = '已进入包点 <b>' + G.nearSite + '</b> · 按住 <kbd>E</kbd> 安放 C4';
+      } else if (bombOn && G.bombPlanted && G.defuser) {
+        sh.style.display = 'block';
+        sh.innerHTML = '防守方正在拆除 C4 · 剩余 <b>' + Math.max(0, G.defuseProg < 0 ? 5 : 5 - G.defuseProg).toFixed(1) + 's</b>';
+      } else sh.style.display = 'none';
+    }
     const kcn = $('kc-num'); if (kcn) kcn.textContent = P.kills;
     // 动态准星
     const ch = $('crosshair');
@@ -342,6 +449,20 @@
     if (P.aiming) gap = 1;
     ch.style.setProperty('--ch-gap', Math.round(gap) + 'px');
     if (P.aiming) ch.classList.add('ads'); else ch.classList.remove('ads');
+    // 狙击镜 / 机瞄 overlay
+    const scoped = !!(P.aiming && !P.dead && w.cat === 'sniper');
+    const scEl = $('scope');
+    if (scEl) {
+      scEl.classList.toggle('on', scoped);
+      if (scoped) {
+        const scA = $('sc-ammo'); if (scA) scA.textContent = P.ammo;
+        const scW = $('sc-wpn'); if (scW) scW.textContent = w.name;
+      }
+    }
+    const rdEl = $('reddot');
+    const hasDot = !!(P.aiming && !P.dead && w.cat !== 'sniper' && w.cat !== 'melee' && w.cat !== 'grenade' && w.cat !== 'knife');
+    if (rdEl) rdEl.classList.toggle('on', hasDot);
+    ch.style.display = (scoped || hasDot) ? 'none' : '';
     // 换弹进度条
     const rh = $('reload-hint');
     if (P.reloading) {
@@ -363,6 +484,29 @@
       const seg = hd.querySelector('.dir-' + d);
       if (seg) seg.style.opacity = (G.hurtDirT > 0 && G.hurtDir === d) ? String(Math.min(1, G.hurtDirT * 2)) : '0';
     }
+    // 武器快捷栏
+    const wb = $('weapon-bar');
+    if (wb) {
+      const lo = NS.save.loadout;
+      const setSlot = (slot, id, extra) => {
+        const el = wb.querySelector('.wb-slot[data-slot="' + slot + '"]');
+        if (!el) return;
+        const wobj = NS.weapons[id];
+        const nm = wobj ? wobj.name : '—';
+        el.classList.toggle('active', P.weapon === id || (slot === 'grenade' && wobj && wobj.throw && P.weapon === id));
+        const sp = el.querySelector('span'); if (sp) sp.textContent = nm + (extra || '');
+        if (wobj) el.style.setProperty('--slot-col', NS.RARITY[wobj.rarity].color);
+      };
+      setSlot('primary', lo.primary);
+      setSlot('secondary', lo.secondary);
+      setSlot('melee', lo.melee);
+      const gEl = wb.querySelector('.wb-slot[data-slot="grenade"]');
+      if (gEl) {
+        gEl.classList.toggle('active', !!(w && w.throw));
+        const sp = gEl.querySelector('span'); if (sp) sp.textContent = '高爆手雷 ×' + P.grenades;
+        gEl.style.setProperty('--slot-col', '#ffb648');
+      }
+    }
     // 生化模式提示
     if (G.cfg.zombie) {
       $('zombie-role').style.display = 'block';
@@ -377,7 +521,7 @@
     fpsAcc += dt; fpsFrames++;
     if (fpsAcc >= 1) { const fl = $('fps-label'); if (fl) fl.textContent = 'FPS ' + Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
     if (state === 'playing') { update(dt); render(dt); }
-    if (window.__loopLimit && ++window.__loopFrames > window.__loopLimit) { document.title = 'DONE'; return; }
+    if (window.__loopLimit && state === 'playing' && ++window.__loopFrames > window.__loopLimit) { document.title = 'DONE'; return; }
     requestAnimationFrame(loop);
   }
 
@@ -400,9 +544,19 @@
     requestAnimationFrame(loop);
     // 调试/截图入口：index.html#play-tdm 可直接进对局（跳过大厅）
     if (location.hash && location.hash.indexOf('#play-') === 0) {
-      const mid = location.hash.slice(6);
+      const parts = location.hash.slice(6).split(',');
+      const mid = parts[0];
       window.__loopLimit = 40; window.__loopFrames = 0;
-      setTimeout(() => NS.startMatch(NS.MODES[mid] ? mid : 'tdm', 'dust'), 120);
+      setTimeout(() => {
+        NS._afterStart = (G) => {
+          if (parts[1] && NS.weapons[parts[1]]) {
+            const wid = parts[1], w = NS.weapons[wid], e2 = NS.Modes.__eff(w);
+            G.player.weapon = wid; G.player.ammo = e2.mag; G.player.reserve = e2.mag * 4;
+            if (parts[2] === 'ads') G.player.aiming = true;
+          }
+        };
+        NS.startMatch(NS.MODES[mid] ? mid : 'tdm', parts[3] && NS.MAPS[parts[3]] ? parts[3] : 'dust');
+      }, 120);
     }
   }
 

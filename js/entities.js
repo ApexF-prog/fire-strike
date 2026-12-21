@@ -30,6 +30,12 @@
   function nearestEnemy(bot, G) {
     let best = null, bd = 1e9;
     const teamMode = !!G.cfg.team;
+    // 刚受击：优先锁定攻击者（反击/警觉）
+    if (bot.hurt > 0 && bot.lastHitBy && !bot.lastHitBy.dead && bot.lastHitBy !== bot) {
+      const a = bot.lastHitBy;
+      const sameTeam = teamMode && a !== G.player && a.team === bot.team;
+      if (!sameTeam) return a;
+    }
     const check = (e) => {
       if (!e || e.dead || e === bot) return;
       if (teamMode && e.team === bot.team) return;
@@ -91,9 +97,11 @@
       const absorb = Math.min(G.player.armor, Math.ceil(dmg * 0.5));
       G.player.armor -= absorb;
       dmg -= absorb;
+      if (absorb > 0 && NS.Audio.armorHit) NS.Audio.armorHit();
     }
     target.hp -= dmg;
-    target.hurt = 0.1;
+    target.hurt = 0.1 * (target === G.player ? 1 : 1.6); // bot 受击硬直略长，便于观察受击反馈
+    if (target !== G.player && src) target.lastHitBy = src;
     if (NS.Render3D) NS.Render3D.hit(target.x, target.y);
     if (target === G.player) { NS.Audio.hurt(); if (G.onPlayerHurt) G.onPlayerHurt(src); }
     if (target.hp <= 0) {
@@ -151,7 +159,11 @@
               NS.Audio.zombie(d);
             }
           } else {
-            moveToward(bot, t.x, t.y, dt);
+            // 追击：距离近时冲刺，并带蛇形走位（更难被点射命中）
+            const near = d < 5.5;
+            bot.speed = (near ? 4.4 : 3.6) + (bot.hp < 40 ? 0.6 : 0);
+            const zig = near ? Math.sin(performance.now() / 240 + (bot.id.charCodeAt(bot.id.length - 1) || 0)) * 0.7 : 0;
+            moveToward(bot, t.x + Math.cos(bot.ang + Math.PI / 2) * zig, t.y + Math.sin(bot.ang + Math.PI / 2) * zig, dt);
             if (Math.random() < dt * 0.3) NS.Audio.zombie(d);
           }
         } else {
@@ -164,8 +176,33 @@
       }
       // 士兵
       const t = nearestEnemy(bot, G);
-      if (!t) { // 游荡
-        if (Math.random() < dt * 0.5) {
+      // 爆破目标（防守方）：未下包时驻守包点，已下包时回防拆弹
+      let obj = null;
+      if (G.cfg.bomb && G.bombSites) {
+        if (G.bombPlanted) obj = { x: G.bombX, y: G.bombY };
+        else if (bot.team === 'b') { if (!bot.site) bot.site = Math.random() < 0.5 ? 'a' : 'b'; obj = G.bombSites[bot.site]; }
+      }
+      if (G.cfg.bomb && G.bombPlanted && bot.team === 'b' && obj) {
+        const db = NS.dist(bot.x, bot.y, obj.x, obj.y);
+        if (db > 0.85) moveToward(bot, obj.x, obj.y, dt);
+        else bot.ang = NS.angNorm(Math.atan2(obj.y - bot.y, obj.x - bot.x));
+        // 回防途中若近距离发现敌人，边打边撤向 C4
+        if (t && bot.cooldown <= 0) {
+          const dd2 = NS.dist(bot.x, bot.y, t.x, t.y);
+          const w2 = NS.weapons[bot.weapon] || NS.weapons.rifle_1;
+          if (dd2 < w2.range * 0.7 && NS.Engine.lineClear(bot.x, bot.y, t.x, t.y)) {
+            bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
+            botFire(bot, t, G);
+          }
+        }
+        continue;
+      }
+      if (!t) { // 游荡 / 前往驻守包点
+        if (obj) {
+          const db = NS.dist(bot.x, bot.y, obj.x, obj.y);
+          if (db > 1.6) moveToward(bot, obj.x, obj.y, dt);
+          else if (Math.random() < dt * 1.2) bot.ang += NS.rnd(-0.8, 0.8);
+        } else if (Math.random() < dt * 0.5) {
           const a = Math.random() * Math.PI * 2;
           const sx = bot.x + Math.cos(a) * bot.speed * dt * 0.5, sy = bot.y + Math.sin(a) * bot.speed * dt * 0.5;
           if (NS.Engine.canMove(sx, sy)) { bot.x = sx; bot.y = sy; }
@@ -177,12 +214,45 @@
       const los = NS.Engine.lineClear(bot.x, bot.y, t.x, t.y);
       if (d < w.range && los) {
         bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
+        // 交战中横向走位（不站桩，贴近真人手感）
+        bot.strafeT = (bot.strafeT || 0) - dt;
+        if (bot.strafeT <= 0) {
+          bot.strafeT = 0.45 + Math.random() * 1.0;
+          bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
+          bot.strafeMove = Math.random() < 0.72;
+        }
+        if (bot.strafeMove && bot.cooldown < (60 / w.rpm) * 0.6) {
+          const pa = Math.atan2(t.y - bot.y, t.x - bot.x) + Math.PI / 2;
+          const stepS = bot.speed * 0.6 * dt;
+          const sx = Math.cos(pa) * bot.strafeDir * stepS, sy = Math.sin(pa) * bot.strafeDir * stepS;
+          if (NS.Engine.canMove(bot.x + sx, bot.y + sy)) { bot.x += sx; bot.y += sy; }
+          else bot.strafeDir *= -1;
+          bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
+        }
         // 保持中距或推进
-        if (d > w.range * 0.4 && Math.random() < dt * 0.6) moveToward(bot, t.x, t.y, dt);
-        else if (d < w.range * 0.2 && Math.random() < dt * 0.6) moveToward(bot, bot.x - (t.x - bot.x), bot.y - (t.y - bot.y), dt);
+        if (d > w.range * 0.45 && Math.random() < dt * 0.5) moveToward(bot, t.x, t.y, dt);
+        else if (d < w.range * 0.2 && Math.random() < dt * 0.5) moveToward(bot, bot.x - (t.x - bot.x), bot.y - (t.y - bot.y), dt);
         if (bot.cooldown <= 0) botFire(bot, t, G);
+      } else if (obj && bot.team === 'b' && !G.bombPlanted) {
+        // 没看到敌人时先回包点驻守
+        moveToward(bot, obj.x, obj.y, dt);
       } else {
         moveToward(bot, t.x, t.y, dt);
+      }
+    }
+
+    // 防扎堆：存活 bot 之间保持最小间距（互相推开，避免叠在一起）
+    for (const bot of G.bots) {
+      if (bot.dead) continue;
+      for (const o of G.bots) {
+        if (o === bot || o.dead) continue;
+        const dx = bot.x - o.x, dy = bot.y - o.y;
+        const dd = Math.hypot(dx, dy);
+        if (dd > 0.0001 && dd < 0.72) {
+          const push = (0.72 - dd) * 0.5;
+          const nx = bot.x + dx / dd * push, ny = bot.y + dy / dd * push;
+          if (NS.Engine.canMove(nx, ny)) { bot.x = nx; bot.y = ny; }
+        }
       }
     }
   };

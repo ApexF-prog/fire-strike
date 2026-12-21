@@ -105,15 +105,28 @@
   A.reload = function () {
     if (!A.ctx || !A.enabled) return;
     const ctx = A.ctx, t0 = ctx.currentTime;
-    for (let i = 0; i < 2; i++) {
-      const o = ctx.createOscillator(); o.type = 'square';
-      o.frequency.value = 700 + i * 200;
-      const g = ctx.createGain(); env(g, t0 + i * 0.12, 0.002, 0.15, 0.05);
-      o.connect(g); g.connect(A.sfxGain); o.start(t0 + i * 0.12); o.stop(t0 + i * 0.12 + 0.08);
+    // 弹匣释放（咔）→ 上弹（沉）→ 拉机柄（咔嗒）
+    const click = (t, f, v, type) => {
+      const o = ctx.createOscillator(); o.type = type || 'square'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(60, f * 0.45), t + 0.045);
+      const g = ctx.createGain(); env(g, t, 0.0015, v, 0.055);
+      o.connect(g); g.connect(A.sfxGain); o.start(t); o.stop(t + 0.08);
+    };
+    click(t0, 1400, 0.18);
+    {
+      const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.08);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.2;
+      const g = ctx.createGain(); env(g, t0 + 0.03, 0.004, 0.16, 0.07);
+      src.connect(bp); bp.connect(g); g.connect(A.sfxGain); src.start(t0 + 0.03); src.stop(t0 + 0.12);
     }
-    const o3 = ctx.createOscillator(); o3.type = 'square'; o3.frequency.value = 1200;
-    const g3 = ctx.createGain(); env(g3, t0 + 0.26, 0.002, 0.2, 0.06);
-    o3.connect(g3); g3.connect(A.sfxGain); o3.start(t0 + 0.26); o3.stop(t0 + 0.34);
+    click(t0 + 0.34, 520, 0.22, 'triangle');
+    click(t0 + 0.72, 900, 0.2);
+    click(t0 + 0.80, 1650, 0.24);
+    {
+      const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.06);
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000;
+      const g = ctx.createGain(); env(g, t0 + 0.82, 0.003, 0.16, 0.05);
+      src.connect(hp); hp.connect(g); g.connect(A.sfxGain); src.start(t0 + 0.82); src.stop(t0 + 0.9);
+    }
   };
 
   A.hit = function () { A._blip(1400, 0.06, 0.25, 'square'); };
@@ -121,7 +134,39 @@
   A.hurt = function () { A._blip(220, 0.2, 0.35, 'sawtooth'); };
   A.pickup = function () { A._blip(660, 0.08, 0.2, 'triangle'); A._blip(990, 0.08, 0.2, 'triangle', 0.07); };
   A.click = function () { A._blip(1100, 0.04, 0.15, 'square'); };
-  A.switchW = function () { A._blip(500, 0.05, 0.18, 'square'); };
+  A.switchW = function () {
+    if (!A.ctx || !A.enabled) return;
+    const ctx = A.ctx, t0 = ctx.currentTime;
+    // 枪背带摩擦 + 上膛声
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.12);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 0.8;
+    const g = ctx.createGain(); env(g, t0, 0.01, 0.1, 0.1);
+    src.connect(bp); bp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.14);
+    A._blip(760, 0.045, 0.2, 'square', 0.05);
+    A._blip(1180, 0.05, 0.18, 'square', 0.13);
+  };
+  A.meleeSwing = function () {
+    if (!A.ctx || !A.enabled) return;
+    const ctx = A.ctx, t0 = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.24);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.6;
+    bp.frequency.setValueAtTime(420, t0); bp.frequency.exponentialRampToValueAtTime(2400, t0 + 0.12); bp.frequency.exponentialRampToValueAtTime(600, t0 + 0.22);
+    const g = ctx.createGain(); env(g, t0, 0.03, 0.24, 0.18);
+    src.connect(bp); bp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.26);
+  };
+  A.meleeHit = function () {
+    if (!A.ctx || !A.enabled) return;
+    const ctx = A.ctx, t0 = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(190, t0); o.frequency.exponentialRampToValueAtTime(70, t0 + 0.09);
+    const g = ctx.createGain(); env(g, t0, 0.003, 0.3, 0.1);
+    o.connect(g); g.connect(A.sfxGain); o.start(t0); o.stop(t0 + 0.12);
+    A._blip(2100, 0.04, 0.12, 'square', 0.01);
+  };
+  A.armorHit = function () {
+    // 护甲挡下的金属叮当声
+    A._blip(2450, 0.06, 0.14, 'triangle');
+    A._blip(3300, 0.09, 0.1, 'sine', 0.012);
+  };
   A.footstep = function () {
     if (!A.ctx || !A.enabled) return;
     const ctx = A.ctx, t0 = ctx.currentTime;
@@ -136,7 +181,8 @@
     if (!A.ctx || !A.enabled) return;
     const ctx = A.ctx, t0 = ctx.currentTime, v = Math.max(0.05, 0.5 / (1 + dist * 0.2));
     const o = ctx.createOscillator(); o.type = 'sawtooth';
-    o.frequency.setValueAtTime(90, t0); o.frequency.linearRampToValueAtTime(60, t0 + 0.5);
+    const base = 70 + Math.random() * 45;
+    o.frequency.setValueAtTime(base, t0); o.frequency.linearRampToValueAtTime(base * 0.62, t0 + 0.5);
     const g = ctx.createGain(); env(g, t0, 0.05, v, 0.5);
     o.connect(g); g.connect(A.sfxGain); o.start(t0); o.stop(t0 + 0.6);
   };
@@ -149,7 +195,28 @@
     const g = ctx.createGain(); env(g, t0, 0.008, v, 0.55);
     src.connect(lp); lp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.6);
   };
-  A.bombBeep = function () { A._blip(1600, 0.05, 0.2, 'square'); };
+  A.bombBeep = function (urgent) {
+    if (urgent) { A._blip(2250, 0.05, 0.28, 'square'); A._blip(2250, 0.05, 0.24, 'square', 0.09); }
+    else A._blip(1600, 0.05, 0.2, 'square');
+  };
+  A.plantStart = function () { A._blip(700, 0.05, 0.2, 'square'); A._blip(900, 0.05, 0.2, 'square', 0.1); A._blip(1100, 0.05, 0.2, 'square', 0.2); };
+  A.plantDone = function () {
+    if (!A.ctx || !A.enabled) return;
+    // 三连上行确认音 + 警报低鸣
+    [880, 1100, 1320].forEach(function (f, i) { A._blip(f, 0.09, 0.26, 'square', i * 0.08); });
+    A._blip(180, 0.7, 0.22, 'sawtooth', 0.24);
+  };
+  A.bombDefused = function () {
+    if (!A.ctx || !A.enabled) return;
+    [1320, 1100, 880, 660].forEach(function (f, i) { A._blip(f, 0.11, 0.26, 'triangle', i * 0.1); });
+  };
+  A.roundStart = function () {
+    if (!A.ctx || !A.enabled) return;
+    // 回合开始号角：低沉长音
+    A._blip(196, 0.55, 0.26, 'sawtooth');
+    A._blip(294, 0.5, 0.18, 'sawtooth', 0.05);
+    A._blip(392, 0.45, 0.16, 'triangle', 0.12);
+  };
   A.gacha = function (rarity) {
     // 抽奖音效：稀有度越高越华丽
     if (!A.ctx || !A.enabled) return;
@@ -205,4 +272,42 @@
     loop();
   };
   A.stopMusic = function () { if (A._music) { clearTimeout(A._music.timer); try { A._music.gain.disconnect(); } catch (e) {} A._music = null; } };
+
+  /* 战场环境音：风声底噪 + 远处零星交火 / 爆炸（始终很轻，只做氛围） */
+  A.ambientStart = function () {
+    if (!A.ctx || !A.enabled || A._amb) return;
+    const ctx = A.ctx;
+    try {
+      const g = ctx.createGain(); g.gain.value = 0.055; g.connect(A.master);
+      // 风声：循环噪声 + 缓慢起伏的带通滤波
+      const len = Math.floor(ctx.sampleRate * 3.0);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = last * 0.96 + w * 0.04; d[i] = last * 3.2; }
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 320; bp.Q.value = 0.6;
+      const wg = ctx.createGain(); wg.gain.value = 0.55;
+      src.connect(bp); bp.connect(wg); wg.connect(g); src.start();
+      const amb = { gain: g, src: src, timers: [], stopped: false };
+      A._amb = amb;
+      // 远处交火：随机 3~8 秒一次，声源很远（低通 + 低音量）
+      const farFire = () => {
+        if (!A._amb || A._amb !== amb) return;
+        const kinds = ['rifle', 'rifle', 'smg', 'sniper', 'mg'];
+        const k = kinds[Math.floor(Math.random() * kinds.length)];
+        A.gunshot({ kind: k, dist: 22 + Math.random() * 20, vol: 0.32, pitch: (Math.random() * 2 - 1) * 3 });
+        if (Math.random() < 0.35) setTimeout(() => { if (A._amb === amb) A.gunshot({ kind: 'rifle', dist: 30, vol: 0.24, pitch: Math.random() * 3 }); }, 140 + Math.random() * 200);
+        amb.timers.push(setTimeout(farFire, 3200 + Math.random() * 5200));
+      };
+      amb.timers.push(setTimeout(farFire, 1800 + Math.random() * 2000));
+    } catch (e) { A._amb = null; }
+  };
+  A.ambientStop = function () {
+    const amb = A._amb; if (!amb) return;
+    A._amb = null;
+    for (const t of amb.timers || []) clearTimeout(t);
+    try { amb.src.stop(); } catch (e) {}
+    try { amb.gain.disconnect(); } catch (e) {}
+  };
 })();

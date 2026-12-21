@@ -21,15 +21,29 @@
     <div id="crosshair"><span class="ct"></span><span class="cb"></span><span class="cl"></span><span class="cr"></span><i class="dot"></i></div>
     <div id="hitmarker"><i class="hm1"></i><i class="hm2"></i></div>
 
+    <!-- 狙击镜开镜遮罩 -->
+    <div id="scope">
+      <div class="sc-view">
+        <div class="sc-line sc-h"></div>
+        <div class="sc-line sc-v"></div>
+        <div class="sc-post sc-pb"></div><div class="sc-post sc-pl"></div><div class="sc-post sc-pr"></div>
+        <div class="sc-dot"></div>
+      </div>
+      <div class="sc-read sc-read-l"><b id="sc-mag">×10</b><span id="sc-zero">ZERO · 100m</span></div>
+      <div class="sc-read sc-read-r"><b id="sc-ammo">5</b><span id="sc-wpn">AWM</span></div>
+    </div>
+    <!-- 机瞄红点覆盖层 -->
+    <div id="reddot"><i class="rd-ring"></i><i class="rd-dot"></i></div>
+
     <!-- 回合横幅 -->
     <div id="banner"><div class="b-main"></div><div class="b-sub"></div></div>
     <div id="zombie-role"></div>
 
     <!-- 顶部：比分 / 计时 -->
     <div id="topbar">
-      <div class="tb-side tb-a"><span class="tb-tag">佣兵</span><b id="score-a">0</b></div>
+      <div class="tb-side tb-a"><span class="tb-tag" id="tb-tag-a">佣兵</span><b id="score-a">0</b></div>
       <div class="tb-mid"><span class="tb-dot"></span><span id="time">02:00</span><span class="tb-dot"></span></div>
-      <div class="tb-side tb-b"><b id="score-b">0</b><span class="tb-tag">潜伏</span></div>
+      <div class="tb-side tb-b"><b id="score-b">0</b><span class="tb-tag" id="tb-tag-b">潜伏</span></div>
     </div>
 
     <!-- 左上：圆形雷达 -->
@@ -49,12 +63,29 @@
       </div>
     </div>
 
+    <!-- 右下：武器快捷栏 -->
+    <div id="weapon-bar">
+      <div class="wb-slot" data-slot="primary"><i>1</i><span id="wb-primary">M4A1</span></div>
+      <div class="wb-slot" data-slot="secondary"><i>2</i><span id="wb-secondary">格洛克18</span></div>
+      <div class="wb-slot" data-slot="melee"><i>3</i><span id="wb-melee">军刀</span></div>
+      <div class="wb-slot" data-slot="grenade"><i>4</i><span id="wb-grenade">高爆手雷</span></div>
+    </div>
+
     <!-- 右下：弹药 -->
     <div id="ammo-wrap">
       <div id="wpn-name">M4A1</div>
       <div class="ammo-row"><b id="ammo">30</b><span class="ammo-slash">/</span><span id="reserve">120</span></div>
       <div id="reload-hint">换弹中…</div>
     </div>
+
+    <!-- 爆破模式：C4 状态 / 安放进度 / 包点提示 -->
+    <div id="bomb-status" style="display:none"><span class="bs-ico">☢</span><span id="bs-text">C4 已安放</span><b id="bs-timer">35</b></div>
+    <div id="plant-bar" style="display:none">
+      <div class="pb-row"><span id="pb-label">安放 C4</span><span id="pb-pct">0%</span></div>
+      <div class="pb-track"><i id="pb-fill"></i></div>
+      <div class="pb-hint">按住 E 安放 · 松开取消</div>
+    </div>
+    <div id="site-hint" style="display:none"></div>
 
     <!-- 击杀数 -->
     <div id="kill-count"><span class="kc-label">击杀</span><b id="kc-num">0</b></div>
@@ -107,6 +138,17 @@
 
   <!-- 结算 -->
   <div id="result" style="display:none"></div>
+
+  <!-- 进入战场加载界面 -->
+  <div id="loading" style="display:none">
+    <div class="ld-inner">
+      <div class="ld-brand"><i class="brand-mark"></i>穿越火线 <span>CROSSFIRE</span></div>
+      <div class="ld-mode" id="ld-mode">团队竞技</div>
+      <div class="ld-map" id="ld-map">沙漠小镇</div>
+      <div class="ld-bar"><i id="ld-fill"></i></div>
+      <div class="ld-row"><span class="ld-tip" id="ld-tip">提示：按住 Shift 静步移动，脚步声更小</span><b class="ld-pct" id="ld-pct">0%</b></div>
+    </div>
+  </div>
 
   <!-- 提示 -->
   <div id="toast"></div>
