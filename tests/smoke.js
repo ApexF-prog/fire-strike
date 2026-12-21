@@ -131,5 +131,35 @@ const res = NS.Modes.finish();
 ok(res && typeof res.gp === 'number' && res.gp > 0, '结算奖励有效，金币 +' + res.gp);
 ok(NS.save.stats.matches === 1, '对局次数已累计');
 
+console.log('\n[8] 深度优化回归');
+// FFA 全员混战：所有 bot 与其他实体互为敌人（nearestEnemy 不再因同队跳过彼此）
+NS.Modes.setup('ffa', 'dust');
+const ffaBots = NS.G.bots;
+ok(ffaBots.length === 7 && ffaBots.every(b => b.team === 'b'), 'FFA 开局 7 个 bot');
+// 直接构造两个同队 bot 互测目标选择（通过跑 AI 若干帧，确认会有互伤发生）
+let ffaBotHit = false;
+for (let f = 0; f < 240 && !ffaBotHit; f++) {
+  NS.Modes.update(1 / 30);
+  if (NS.G.bots.some(b => b.hurt > 0 || b.dead || b.kills > 0)) ffaBotHit = true;
+}
+ok(ffaBotHit, 'FFA 中 bot 之间会互相攻击（全员混战）');
+// bot 死亡后设置重生延迟
+const victim = ffaBots[0];
+NS.Bots.applyDamage(victim, 9999, ffaBots[1], NS.G);
+ok(victim.dead && victim.respawnT > 0, 'bot 死亡后进入重生延迟（非瞬间复活）');
+// bigmag 扩容：开局有效弹匣 > 原始弹匣
+const bigmagW = NS.weaponList.find(w => w.skills && w.skills.includes('bigmag'));
+if (bigmagW) {
+  const effB = NS.Modes.__eff(bigmagW);
+  ok(effB.mag > bigmagW.mag, 'bigmag 技能使有效弹匣增大');
+}
+// 手雷引信：投掷后 fuse 字段存在且为正
+NS.Modes.setup('tdm', 'dust');
+NS.Modes.throwGrenade();
+ok(NS.G.projectiles.length > 0 && NS.G.projectiles[0].fuse > 0, '手雷带正引信倒计时');
+const fuse0 = NS.G.projectiles[0].fuse;
+for (let i = 0; i < 60; i++) NS.Modes.update(1 / 30);
+ok(NS.G.projectiles.length === 0 || NS.G.projectiles[0].fuse < fuse0, '手雷引信随时间递减');
+
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

@@ -12,9 +12,10 @@
 
   UI.init = function () {
     const nav = $('lobby-nav');
+    // 用简洁的符号图标替代 emoji，提升统一感与质感
     const items = [
-      ['home', '🏠', '首页'], ['mode', '⚔️', '开战'], ['arsenal', '🔫', '军械库'], ['gacha', '🎁', '抽奖'],
-      ['checkin', '📅', '签到'], ['mission', '📋', '任务'], ['activity', '🎉', '活动'], ['rank', '👑', '排位'],
+      ['home', '◈', '首页'], ['mode', '⚔', '开战'], ['arsenal', '⌖', '军械库'], ['gacha', '◇', '抽奖'],
+      ['checkin', '◉', '签到'], ['mission', '▤', '任务'], ['activity', '✦', '活动'], ['rank', '♛', '排位'],
     ];
     nav.innerHTML = items.map(([k, ic, t]) => `<button data-nav="${k}"><span class="nav-ic">${ic}</span>${t}</button>`).join('');
     nav.addEventListener('click', (e) => {
@@ -55,9 +56,11 @@
     const s = NS.save.stats;
     return `
       <div class="home">
-        <h1 class="logo">火线突击 <span>FIRE STRIKE</span></h1>
-        <p class="tagline">第一人称射击 · 多模式 · 百种武器 · 英雄级技能</p>
-        <button class="big-btn" data-act="mode">⚡ 开始游戏</button>
+        <div class="home-hero">
+          <h1 class="logo">火线突击 <span>FIRE STRIKE</span></h1>
+          <p class="tagline">第一人称射击 · 多模式 · 百种武器 · 英雄级技能</p>
+          <button class="big-btn" data-act="mode">开始游戏</button>
+        </div>
         <div class="stat-grid">
           <div class="stat"><b>${s.kills}</b><span>总击杀</span></div>
           <div class="stat"><b>${s.wins}</b><span>胜场</span></div>
@@ -65,10 +68,10 @@
           <div class="stat"><b>${s.bestKills}</b><span>最高击杀</span></div>
         </div>
         <div class="home-actions">
-          <button data-act="checkin">📅 每日签到</button>
-          <button data-act="gacha">🎁 抽奖</button>
-          <button data-act="arsenal">🔫 军械库</button>
-          <button data-act="rank">👑 排位</button>
+          <button data-act="checkin">每日签到</button>
+          <button data-act="gacha">抽奖</button>
+          <button data-act="arsenal">军械库</button>
+          <button data-act="rank">排位</button>
         </div>
         <div class="settings">
           <label>音量</label><input type="range" id="vol-slider" min="0" max="100" value="${Math.round(NS.save.settings.vol * 100)}">

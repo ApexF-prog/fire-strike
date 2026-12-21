@@ -25,12 +25,14 @@
     return (NS.pick(pool) || NS.weapons.rifle_1).id;
   }
 
-  /* 目标选择：返回敌方实体（bot 或玩家） */
+  /* 目标选择：返回敌方实体（bot 或玩家）
+   * 团队模式：跳过同队；个人/刀战(ffa)：除自己外人人皆敌，实现真正全员混战 */
   function nearestEnemy(bot, G) {
     let best = null, bd = 1e9;
+    const teamMode = !!G.cfg.team;
     const check = (e) => {
-      if (!e || e.dead) return;
-      if (e.team === bot.team) return;
+      if (!e || e.dead || e === bot) return;
+      if (teamMode && e.team === bot.team) return;
       const d = NS.dist(bot.x, bot.y, e.x, e.y);
       if (d < bd) { bd = d; best = e; }
     };
@@ -99,6 +101,7 @@
   Bots.kill = function (bot, killer, G) {
     bot.dead = true;
     bot.deathAnim = 0.6;
+    bot.respawnT = 2.5; // 死亡后延迟 2.5 秒重生：重生后 respawnT 残留负值会让下次死亡瞬间复活
     bot.hp = 0;
     const kw = killer && (killer === G.player ? G.player.weapon : killer.weapon);
     if (G.onKill) G.onKill(killer, bot, kw);

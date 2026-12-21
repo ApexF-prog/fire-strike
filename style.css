@@ -27,18 +27,27 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg-0
    ============================================================ */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font-variant-numeric: tabular-nums; }
 
-/* 准星 */
-#crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; }
-#crosshair span { position: absolute; background: rgba(255,255,255,0.92); box-shadow: 0 0 3px #000, 0 0 6px rgba(0,0,0,0.6); border-radius: 1px; }
-#crosshair .ct { left: 50%; top: 0; width: 2px; height: 10px; transform: translateX(-50%); }
-#crosshair .cb { left: 50%; bottom: 0; width: 2px; height: 10px; transform: translateX(-50%); }
-#crosshair .cl { top: 50%; left: 0; height: 2px; width: 10px; transform: translateY(-50%); }
-#crosshair .cr { top: 50%; right: 0; height: 2px; width: 10px; transform: translateY(-50%); }
-#crosshair .dot { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; transform: translate(-50%, -50%); background: #fff; border-radius: 50%; box-shadow: 0 0 3px #000; }
+/* 准星：--ch-gap 控制四臂开口，随移动/连射动态扩散（CF 手感），--ch-col 控制颜色 */
+#crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 0; height: 0; --ch-gap: 5px; --ch-col: rgba(255,255,255,0.92); }
+#crosshair span { position: absolute; background: var(--ch-col); box-shadow: 0 0 3px #000, 0 0 6px rgba(0,0,0,0.6); border-radius: 1px; transition: transform 0.06s linear, background 0.08s; }
+#crosshair .ct { left: -1px; width: 2px; height: 9px; transform: translateY(calc(-1 * var(--ch-gap) - 9px)); }
+#crosshair .cb { left: -1px; width: 2px; height: 9px; transform: translateY(var(--ch-gap)); }
+#crosshair .cl { top: -1px; height: 2px; width: 9px; transform: translateX(calc(-1 * var(--ch-gap) - 9px)); }
+#crosshair .cr { top: -1px; height: 2px; width: 9px; transform: translateX(var(--ch-gap)); }
+#crosshair .dot { position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; background: var(--ch-col); border-radius: 50%; box-shadow: 0 0 3px #000; }
+#crosshair.ads { --ch-gap: 0px; }
+#crosshair.enemy { --ch-col: #ff5a4d; }
 
 #hitmarker { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; font-size: 30px; font-weight: bold; opacity: 0; text-shadow: 0 0 6px #000; }
 #hitmarker.hs { color: #ffd36e; }
 #damage-flash { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 50%, rgba(255,0,0,0.6)); opacity: 0; transition: opacity 0.1s; }
+/* 受击方向指示：来袭方向屏幕边缘泛红弧光 */
+#hit-dir { position: absolute; inset: 0; pointer-events: none; }
+#hit-dir span { position: absolute; opacity: 0; transition: opacity 0.25s; background: linear-gradient(transparent, rgba(255,60,40,0.75)); }
+#hit-dir .dir-t { left: 50%; top: 0; width: 220px; height: 90px; transform: translateX(-50%); }
+#hit-dir .dir-b { left: 50%; bottom: 0; width: 220px; height: 90px; transform: translateX(-50%); background: linear-gradient(rgba(255,60,40,0.75), transparent); }
+#hit-dir .dir-l { top: 50%; left: 0; width: 90px; height: 220px; transform: translateY(-50%); background: linear-gradient(90deg, rgba(255,60,40,0.75), transparent); }
+#hit-dir .dir-r { top: 50%; right: 0; width: 90px; height: 220px; transform: translateY(-50%); background: linear-gradient(270deg, rgba(255,60,40,0.75), transparent); }
 #low-hp-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(180,0,0,0.5)); opacity: 0; transition: opacity 0.3s; }
 #zombie-role { position: absolute; top: 17%; left: 50%; transform: translateX(-50%); font-size: 19px; font-weight: bold; color: #7ee04d; text-shadow: 0 0 8px #000, 0 0 16px rgba(0,0,0,0.8); letter-spacing: 1px; }
 

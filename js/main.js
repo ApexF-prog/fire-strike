@@ -11,6 +11,8 @@
   let lastTime = 0, bob = 0;
   let fpsAcc = 0, fpsFrames = 0;
   let state = 'lobby'; // lobby | playing | result
+  // CF 手感：后坐力 + 弹道散布累积
+  let recoilPitch = 0, recoilYaw = 0, bloom = 0;
 
   function $(id) { return document.getElementById(id); }
 
@@ -20,12 +22,18 @@
     window.addEventListener('resize', () => NS.Render3D.resize(canvas));
   }
 
+  /* ---------- CF 移速表（单位/秒，近战=100 基准） ---------- */
+  const MOVE_TABLE = { melee: 100, pistol: 92, smg: 90, rifle: 88, shotgun: 82, sniper: 76, mg: 70, grenade: 92 };
+  function cfMoveSpeed(cat) { return (MOVE_TABLE[cat] || 88) / 100 * 4.2; } // 4.2 为基准世界速度
+
   /* ---------- 输入 ---------- */
   function bindInput() {
     window.addEventListener('keydown', (e) => {
+      if (e.repeat) { e.preventDefault(); return; } // 忽略长按重复触发（换弹/切枪只触发一次）
       keys[e.code] = true;
       if (state !== 'playing') return;
-      if (e.code === 'KeyR') NS.Modes.reload();
+      // CF 键位：按下触发型
+      if (e.code === 'KeyR') { NS.Modes.reload(); e.preventDefault(); }
       if (e.code === 'Digit1') NS.Modes.switchWeapon('primary');
       if (e.code === 'Digit2') NS.Modes.switchWeapon('secondary');
       if (e.code === 'Digit3') NS.Modes.switchWeapon('melee');
@@ -34,36 +42,46 @@
       if (e.code === 'KeyG') NS.Modes.throwGrenade();
       if (e.code === 'KeyE') { if (NS.G && NS.G.cfg.bomb) NS.Modes.plant(); }
       if (e.code === 'KeyF') NS.Modes.inspect();
+      if (e.code === 'KeyK') NS.Modes.inspect(); // 文档 5.6：K 键检视
       if (e.code === 'Tab') { NS.UI.toggleScoreboard(NS.G); e.preventDefault(); }
       if (e.code === 'Escape') { unlock(); showPause(); }
     });
     window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab') NS.UI.hideScoreboard(); });
+    // 鼠标：左键开火、右键开镜（pointer lock 后生效）
     canvas.addEventListener('mousedown', (e) => {
       if (state !== 'playing') return;
-      if (!locked) { lock(); return; }
+      // 未锁定则先锁定；但若锁定失败也要能开火（关键修复）
+      if (!locked) { lock(); }
+      e.preventDefault();
       if (e.button === 2) { NS.Modes.aim(true); return; }
       if (e.button === 0) {
         mouseDown = true;
         const G = NS.G; if (!G) return;
         const w = NS.weapons[G.player.weapon];
-        if (w && w.auto) mouseDown = true; else NS.Modes.fire();
+        // 非自动武器（狙击/霰弹/手枪/近战）点射；自动武器进入连发状态
+        if (w && !w.auto) NS.Modes.fire();
       }
     });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; if (e.button === 2) NS.Modes.aim(false); });
+    // 阻止浏览器默认右键菜单（游戏内右键是开镜）
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
       if (!locked || state !== 'playing') return;
-      const sens = NS.save.settings.sens || 1;
+      const sens = (NS.save.settings.sens || 1);
       const G = NS.G; if (!G) return;
-      const aimMul = G.player.aiming ? 0.45 : 1; // 开镜降灵敏度
+      // 狙击枪开镜灵敏度单独降低（文档 1.3.2）
+      const w = NS.weapons[G.player.weapon];
+      const aimMul = G.player.aiming ? (w && w.cat === 'sniper' ? 0.25 : 0.45) : 1;
       G.player.ang = NS.angNorm(G.player.ang + e.movementX * 0.0022 * sens * aimMul);
-      G.player.pitch = NS.clamp(G.player.pitch - e.movementY * 0.0016 * sens * aimMul, -80, 80);
+      G.player.pitch = NS.clamp(G.player.pitch - e.movementY * 0.0016 * sens * aimMul, -85, 85);
     });
     canvas.addEventListener('click', () => { if (state === 'playing' && !locked) lock(); });
   }
-  function lock() { try { canvas.requestPointerLock(); } catch (e) {} }
+  function lock() { try { canvas.requestPointerLock && canvas.requestPointerLock(); } catch (e) {} }
   function unlock() { try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {} }
   document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
+  // pointer lock 出错时的兜底（极少数环境）
+  document.addEventListener('pointerlockerror', () => { locked = false; });
 
   /* ---------- 对局流程 ---------- */
   function startMatch(modeId, mapId) {
@@ -100,6 +118,25 @@
   }
   NS.startMatch = startMatch;
   NS.endToLobby = endToLobby;
+  // 后坐力/散布接口（modes 开火时累积）
+  NS.addRecoil = function (w) {
+    // 垂直上抬（文档 5.1.2：AK47 0.3 / M4A1 0.2 / AWM 1.0 / HK417 0.18）
+    let vRecoil = 0.2;
+    if (w.cat === 'sniper') vRecoil = 1.0;
+    else if (w.cat === 'shotgun') vRecoil = 0.7;
+    else if (w.cat === 'mg') vRecoil = 0.22;
+    else if (w.cat === 'pistol') vRecoil = 0.28;
+    else if (w.cat === 'smg') vRecoil = 0.15;
+    else if (w.cat === 'rifle') vRecoil = (w.dmg >= 34 ? 0.3 : 0.2); // 高伤步枪(类AK)上抬更大
+    recoilPitch = Math.min(3.5, recoilPitch + vRecoil);
+    // 水平随机偏移
+    const hRecoil = w.cat === 'rifle' ? 0.12 : w.cat === 'mg' ? 0.08 : 0.05;
+    recoilYaw += (Math.random() * 2 - 1) * hRecoil;
+    recoilYaw = NS.clamp(recoilYaw, -0.4, 0.4);
+    // 弹道散布累积（连射递增，文档 5.1.1）
+    bloom = Math.min(1.0, bloom + w.spread * 6);
+  };
+  NS.getBloom = function () { return bloom; };
 
   /* ---------- 更新 ---------- */
   function update(dt) {
@@ -108,23 +145,26 @@
     const P = G.player;
     if (!P.dead) {
       const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
-      const eff = NS.Modes.__eff ? NS.Modes.__eff(w) : { move: w.move };
-      let speed = P.speed * eff.move;
-      const crouching = !!(keys['ControlLeft'] || keys['ControlRight']);
+      // CF 移速表：按武器类别映射（近战100/手枪92/冲锋枪90/步枪88/霰弹82/狙击76/机枪70）
+      let speed = cfMoveSpeed(w.cat);
+      // 技能修正（疾步 +12%）
+      if (w.skills && w.skills.includes('movespeed')) speed *= 1.12;
+      const crouching = !!(keys['ControlLeft'] || keys['ControlRight'] || keys['KeyC']);
       const walking = !!(keys['ShiftLeft'] || keys['ShiftRight']);
       P.crouch = crouching;
       P.walk = walking;
-      if (crouching) speed *= 0.5;
-      else if (walking) speed *= 0.6;
+      if (crouching) speed *= 0.5;        // 蹲伏移速 50%
+      else if (walking) speed *= 0.6;       // 静步移速 60%
       let mx = 0, my = 0;
       if (keys['KeyW'] || keys['ArrowUp']) my += 1;
       if (keys['KeyS'] || keys['ArrowDown']) my -= 1;
       if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
       if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
-      NS._moving = !!(mx || my);
+      const moving = !!(mx || my);
+      NS._moving = moving;
       if (mx || my) {
         const len = Math.hypot(mx, my);
-        mx /= len; my /= len;
+        mx /= len; my /= len; // 斜向无减速（文档 2.2.1）
         const fwdX = Math.cos(P.ang), fwdY = Math.sin(P.ang);
         const rightX = Math.cos(P.ang + Math.PI / 2), rightY = Math.sin(P.ang + Math.PI / 2);
         let vx = (fwdX * my + rightX * mx) * speed * dt;
@@ -132,24 +172,35 @@
         if (NS.Engine.canMove(P.x + vx, P.y + vy, 0.25)) { P.x += vx; P.y += vy; }
         else if (NS.Engine.canMove(P.x + vx, P.y, 0.25)) P.x += vx;
         else if (NS.Engine.canMove(P.x, P.y + vy, 0.25)) P.y += vy;
-        bob += dt * 8;
-        if (!walking && Math.random() < dt * 6) NS.Audio.footstep();
+        bob += dt * (walking ? 4 : 10);
+        // 脚步声：静步微弱/无声，跑步清晰
+        if (!walking && !crouching && Math.random() < dt * 6) NS.Audio.footstep();
       }
-      // 跳跃
-      if (keys['Space'] && P.onGround) { P.onGround = false; P.jumpT = 0.4; NS.Audio.jump(); }
-      if (!P.onGround) { P.jumpT = (P.jumpT || 0) - dt; if (P.jumpT <= -0.4) { P.onGround = true; } }
+      // 跳跃（空格）
+      if (keys['Space'] && P.onGround) {
+        P.onGround = false; P.jumpT = 0.42; NS.Audio.jump();
+        if (crouching) P.crouch = false; // 蹲跳立即站起（文档 2.4.1）
+      }
+      if (!P.onGround) { P.jumpT = (P.jumpT || 0) - dt; if (P.jumpT <= -0.43) { P.onGround = true; } }
     }
-    // 连发
-    if (mouseDown && locked) {
+    // 连发（自动武器按住左键）
+    if (mouseDown) {
       const w = NS.weapons[P.weapon];
       if (w && w.auto) NS.Modes.fire();
     }
+    // 后坐力恢复（文档 5.1.2：射击停止后 80%/秒恢复）
+    recoilPitch = Math.max(0, recoilPitch - recoilPitch * 0.8 * dt * 10);
+    recoilYaw *= 0.9;
+    bloom = Math.max(0, bloom - bloom * 0.8 * dt * 10);
     NS.Modes.update(dt);
     if (G.ended && !G.resultShown) { G.resultShown = true; setTimeout(() => finishMatch(), 800); }
   }
 
   function finishMatch() {
+    // 结算延时期间玩家可能已退出对局（G 置空 / 状态变更），此时不应再弹结算
+    if (state !== 'playing' || !NS.G) return;
     const res = NS.Modes.finish();
+    if (!res) return;
     state = 'result';
     unlock();
     $('hud').style.display = 'none';
@@ -160,22 +211,40 @@
   /* ---------- 渲染 ---------- */
   function render(dt) {
     const G = NS.G; if (!G) return;
+    // 将后坐力叠加到镜头 pitch（视觉上抬），yaw 横向抖动
+    if (recoilPitch > 0 || recoilYaw !== 0) {
+      G.player.recoilPitch = recoilPitch;
+      G.player.recoilYaw = recoilYaw;
+    } else {
+      G.player.recoilPitch = 0;
+      G.player.recoilYaw = 0;
+    }
     NS.Render3D.frame(G, dt);
     drawMinimap(G);
     updateHUD(G);
   }
 
+  let minimapCache = null, minimapCacheKey = '';
   function drawMinimap(G) {
     const mc = $('minimap'); if (!mc) return;
     const ctx = mc.getContext('2d');
     const S = mc.width;
     const m = G.map, h = m.length, w = m[0].length;
     const cell = S / Math.max(w, h);
-    ctx.fillStyle = 'rgba(10,14,20,0.75)';
-    ctx.fillRect(0, 0, S, S);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      if (m[y][x] > 0) { ctx.fillStyle = 'rgba(120,130,150,0.5)'; ctx.fillRect(x * cell, y * cell, cell, cell); }
+    // 静态墙体缓存：地图不变时只画一次，每帧只更新动态实体
+    const key = G.mapId + ':' + h + ':' + w;
+    if (!minimapCache || minimapCacheKey !== key) {
+      minimapCache = document.createElement('canvas');
+      minimapCache.width = S; minimapCache.height = S;
+      const cctx = minimapCache.getContext('2d');
+      cctx.fillStyle = 'rgba(10,14,20,0.75)';
+      cctx.fillRect(0, 0, S, S);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (m[y][x] > 0) { cctx.fillStyle = 'rgba(120,130,150,0.5)'; cctx.fillRect(x * cell, y * cell, cell, cell); }
+      }
+      minimapCacheKey = key;
     }
+    ctx.drawImage(minimapCache, 0, 0);
     // 敌人
     for (const b of G.bots) {
       if (b.dead) continue;
@@ -205,10 +274,35 @@
     $('score-b').textContent = G.score.b;
     $('time').textContent = Math.max(0, Math.ceil(G.timeLeft));
     $('kill-count').textContent = '击杀 ' + P.kills;
-    $('crosshair').style.opacity = P.reloading ? '0.3' : '1';
-    if (P.reloading) $('reload-hint').style.display = 'block'; else $('reload-hint').style.display = 'none';
-    if (G.hitmarker > 0) { $('hitmarker').style.opacity = '1'; } else { $('hitmarker').style.opacity = '0'; }
+    // 动态准星：静止最小，移动/跳跃/连射按散布张开，开镜收拢（CF 式手感）
+    const ch = $('crosshair');
+    ch.style.opacity = P.reloading ? '0.3' : '1';
+    const bloomNow = NS.getBloom ? NS.getBloom() : 0;
+    let gap = 3 + bloomNow * 12;
+    if (NS._moving) gap += 4;
+    if (!P.onGround) gap += 7;
+    if (P.crouch) gap = Math.max(2, gap - 2);
+    if (P.aiming) gap = 1;
+    ch.style.setProperty('--ch-gap', Math.round(gap) + 'px');
+    if (P.aiming) ch.classList.add('ads'); else ch.classList.remove('ads');
+    // 换弹进度条
+    const rh = $('reload-hint');
+    if (P.reloading) {
+      const total = P.reloadTotal || P.reloadT || 1;
+      const pct = Math.max(0, Math.min(100, (1 - P.reloadT / total) * 100));
+      rh.style.display = 'block';
+      rh.style.background = 'linear-gradient(90deg, var(--gold) ' + Math.round(pct) + '%, rgba(0,0,0,0.5) ' + Math.round(pct) + '%)';
+    } else rh.style.display = 'none';
+    const hm = $('hitmarker');
+    if (G.hitmarker > 0) { hm.style.opacity = '1'; if (G.headshot) hm.classList.add('hs'); else hm.classList.remove('hs'); }
+    else { hm.style.opacity = '0'; hm.classList.remove('hs'); }
     $('damage-flash').style.opacity = (G.damageFlash > 0 ? 0.5 : 0);
+    // 受击方向指示
+    const hd = $('hit-dir');
+    if (hd) for (const d of ['t', 'b', 'l', 'r']) {
+      const seg = hd.querySelector('.dir-' + d);
+      if (seg) seg.style.opacity = (G.hurtDirT > 0 && G.hurtDir === d) ? String(Math.min(1, G.hurtDirT * 2)) : '0';
+    }
     // 生化模式提示
     if (G.cfg.zombie) {
       $('zombie-role').style.display = 'block';

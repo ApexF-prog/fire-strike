@@ -18,10 +18,13 @@
   let muzzleGlow = null;   // 枪口发光 sprite
   let muzzleFlame = null;  // 枪口外层火焰 sprite
   let muzzleLight = null;  // 枪口点光源
+  let sunLight = null;     // 主方向光（太阳）
   let particles = [];      // 特效粒子
   let tracers = [];        // 曳光弹道
   let glowTex = null;
+  let blobShadowTex = null;
   let recoil = 0, bobT = 0, reloadAnim = 0;
+  let slowFrames = 0; // 连续慢帧计数，用于 bloom 自适应降级
   const CELL = 2, OFF = 15;
   const EYE = 1.62;
   function wx(x) { return (x - OFF) * CELL; }
@@ -39,6 +42,17 @@
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     return new T.CanvasTexture(c);
   }
+  // 圆形软阴影纹理（黑→透明径向渐变，用于角色接触阴影）
+  function makeBlobShadowTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(0,0,0,0.55)');
+    gr.addColorStop(0.5, 'rgba(0,0,0,0.28)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    return new T.CanvasTexture(c);
+  }
 
   /* ---------- 初始化 ---------- */
   R.init = function (canvas) {
@@ -48,19 +62,50 @@
     renderer.setSize(canvas.clientWidth, canvas.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
+    // 色调映射：ACES 让高光不过曝、暗部不死黑，画面更有质感
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
     scene = new T.Scene();
     camera = new T.PerspectiveCamera(66, canvas.clientWidth / canvas.clientHeight, 0.1, 200);
     scene.add(camera); // 关键：让相机的子节点（枪模）进入场景图
-    // 环境贴图：给 PBR 金属材质提供反射，枪械/写实模型更亮更有质感
+
+    /* ===== 光照系统（CF 级：太阳光 + 环境光 + 天空光，营造立体感与阴影层次） ===== */
+    // 半球光：天空蓝 + 地面暖色，提供柔和的全局光照
+    const hemi = new T.HemisphereLight(0xd8e4f0, 0x4a3d2e, 0.55);
+    scene.add(hemi);
+    // 环境光：补充暗部细节（较低，保留明暗对比）
+    const amb = new T.AmbientLight(0xffffff, 0.08);
+    scene.add(amb);
+    // 主方向光（太阳）：暖色调，投射软阴影，制造明暗对比
+    sunLight = new T.DirectionalLight(0xffe4b8, 1.5);
+    sunLight.position.set(18, 28, 12);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 120;
+    sunLight.shadow.camera.left = -35;
+    sunLight.shadow.camera.right = 35;
+    sunLight.shadow.camera.top = 35;
+    sunLight.shadow.camera.bottom = -35;
+    sunLight.shadow.bias = -0.0008;
+    sunLight.shadow.normalBias = 0.03;
+    scene.add(sunLight);
+    // 补光（反向柔光，避免背光面死黑）
+    const fill = new T.DirectionalLight(0x9fb4cc, 0.28);
+    fill.position.set(-14, 10, -8);
+    scene.add(fill);
+    // 环境贴图：给 PBR 金属材质提供微弱反射（保持暗调，避免过曝）
     try {
       const envC = document.createElement('canvas'); envC.width = 256; envC.height = 128;
       const eg = envC.getContext('2d');
       const grd = eg.createLinearGradient(0, 0, 0, 128);
-      grd.addColorStop(0, '#5a6a7a'); grd.addColorStop(0.5, '#2a3440'); grd.addColorStop(1, '#14181e');
+      grd.addColorStop(0, '#3a4654'); grd.addColorStop(0.5, '#1e2830'); grd.addColorStop(1, '#0e1216');
       eg.fillStyle = grd; eg.fillRect(0, 0, 256, 128);
-      for (let i = 0; i < 10; i++) {
-        eg.fillStyle = 'rgba(255,244,214,' + (0.3 + Math.random() * 0.4) + ')';
-        eg.beginPath(); eg.arc(20 + i * 25, 18 + (i % 3) * 16, 8 + Math.random() * 8, 0, Math.PI * 2); eg.fill();
+      // 少量柔和光点（低亮度，仅提供金属反光细节）
+      for (let i = 0; i < 8; i++) {
+        eg.fillStyle = 'rgba(200,210,225,' + (0.15 + Math.random() * 0.2) + ')';
+        eg.beginPath(); eg.arc(20 + i * 30, 18 + (i % 3) * 16, 6 + Math.random() * 6, 0, Math.PI * 2); eg.fill();
       }
       const envTex = new T.CanvasTexture(envC);
       envTex.mapping = T.EquirectangularReflectionMapping;
@@ -69,6 +114,7 @@
       pmrem.dispose();
     } catch (e) { /* 环境贴图失败不影响游戏 */ }
     glowTex = makeGlow();
+    blobShadowTex = makeBlobShadowTex();
     muzzleGlow = makeSprite(0xffffff, 0.55);
     muzzleGlow.visible = false;
     muzzleFlame = makeSprite(0xff8a20, 0.6);
@@ -98,19 +144,68 @@
     const w = NS.Models3D.buildWorld(G.map, G.mapId);
     worldGroup = w.group;
     scene.add(worldGroup);
-    scene.background = new T.Color(w.sky);
+    // 天空：渐变背景（顶部深蓝 → 地平线暖色），模拟真实天空层次，告别纯色惨白
+    scene.background = makeSkyTexture(w.sky, w.fog);
     scene.fog = new T.Fog(w.fog, 18, 70);
     charMap = {};
     viewmodel = null; viewmodelWpn = null;
   };
 
+  // 渐变天空纹理（Canvas 生成，顶部深 → 地平线亮）
+  function makeSkyTexture(topColor, horizonColor) {
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 512;
+    const g = c.getContext('2d');
+    const tc = new T.Color(topColor), hc = new T.Color(horizonColor);
+    const top = `#${tc.getHexString()}`;
+    const mid = `#${tc.clone().lerp(new T.Color(0xffffff), 0.25).getHexString()}`;
+    const hor = `#${hc.clone().lerp(new T.Color(0xffffff), 0.35).getHexString()}`;
+    const grd = g.createLinearGradient(0, 0, 0, 512);
+    grd.addColorStop(0, top);
+    grd.addColorStop(0.55, mid);
+    grd.addColorStop(1, hor);
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 4, 512);
+    // 加一点云状纹理
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = `rgba(255,255,255,${0.03 + Math.random() * 0.05})`;
+      g.fillRect(0, Math.random() * 512, 4, 4 + Math.random() * 20);
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.mapping = T.EquirectangularReflectionMapping;
+    tex.colorSpace = T.SRGBColorSpace || undefined;
+    return tex;
+  }
+
+  // 释放模型上私有材质（stylize 均 clone 过，几何体多为共享缓存不动）
+  function disposeMaterials(root) {
+    root.traverse(o => {
+      if (!o.isMesh && !o.isSprite) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) if (m && m.dispose) m.dispose();
+    });
+  }
   R.dispose = function () {
-    for (const k in charMap) { const m = charMap[k]; scene.remove(m.model); }
+    for (const k in charMap) {
+      const m = charMap[k];
+      scene.remove(m.model); disposeMaterials(m.model);
+    }
     charMap = {};
-    if (viewmodel) { camera.remove(viewmodel); viewmodel = null; }
-    if (worldGroup) { scene.remove(worldGroup); worldGroup = null; }
-    for (const p of particles) scene.remove(p.sprite);
+    if (viewmodel) { camera.remove(viewmodel); disposeMaterials(viewmodel); viewmodel = null; }
+    if (worldGroup) { scene.remove(worldGroup); disposeMaterials(worldGroup); worldGroup = null; }
+    for (const p of particles) { scene.remove(p.sprite); p.sprite.material.dispose(); }
     particles = [];
+    for (const t of tracers) { scene.remove(t.s); t.s.material.dispose(); }
+    tracers = [];
+    // 清理仍在飞行的投射物网格
+    for (let i = scene.children.length - 1; i >= 0; i--) {
+      const o = scene.children[i];
+      if (o.userData && o.userData.isProjectile) {
+        scene.remove(o);
+        if (o.material) o.material.dispose();
+        if (o.geometry) o.geometry.dispose();
+      }
+    }
     if (scene.fog) scene.fog = null;
     viewmodelWpn = null;
   };
@@ -126,6 +221,18 @@
     const m = new T.Mesh(geo, mat);
     m.position.set(0, h, 0);
     root.add(m);
+    // 脚底接触阴影（blob shadow）：让角色"落地"，消除漂浮感
+    addBlobShadow(root);
+  }
+  // 圆形软阴影（径向渐变），解决人物与地面的接触感
+  function addBlobShadow(root) {
+    if (blobShadowTex) {
+      const s = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({ map: blobShadowTex, transparent: true, opacity: 0.7, depthWrite: false }));
+      s.rotation.x = -Math.PI / 2;
+      s.position.y = 0.02;
+      s.renderOrder = 1;
+      root.add(s);
+    }
   }
   function buildParts(bot) {
     const glb = NS.Models3D.soldierGltf;
@@ -133,6 +240,7 @@
       // 僵尸 = 写实军人 GLB 的"感染化"变体（真人感，非卡通怪物）
       const clone = glb.clone(true);
       if (NS.Models3D.stylizeZombie) NS.Models3D.stylizeZombie(clone, bot.id || 'zombie');
+      clone.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       addTeamMarker(clone, bot.team, bot.kind);
       scene.add(clone);
       return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
@@ -140,7 +248,8 @@
     if (glb) {
       // 士兵：写实军人 GLB + 个体差异化（体型/肤色/护目镜/头盔带/肩甲/背包/臂章）
       const clone = glb.clone(true);
-      if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier');
+      if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier', bot.team);
+      clone.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       addTeamMarker(clone, bot.team, bot.kind);
       scene.add(clone);
       return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
@@ -175,9 +284,14 @@
   }
 
   /* ---------- 特效粒子 ---------- */
+  const MAX_PARTICLES = 220; // 粒子上限，防止高强度交火掉帧
   function spawn(type, x, y, z, n) {
     const colors = { spark: 0xffd060, blood: 0xc02020, fire: 0xff7a20, smoke: 0x555555 };
     for (let i = 0; i < n; i++) {
+      if (particles.length >= MAX_PARTICLES) {
+        const old = particles.shift();
+        scene.remove(old.sprite); old.sprite.material.dispose();
+      }
       const s = makeSprite(colors[type] || 0xffffff, 0.9);
       const a = Math.random() * Math.PI * 2, e = Math.random() * Math.PI - Math.PI / 2;
       const sp = 2 + Math.random() * 4;
@@ -190,7 +304,7 @@
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life += dt;
-      if (p.life >= p.max) { scene.remove(p.sprite); particles.splice(i, 1); continue; }
+      if (p.life >= p.max) { scene.remove(p.sprite); p.sprite.material.dispose(); particles.splice(i, 1); continue; }
       p.vy -= 6 * dt;
       p.sprite.position.x += p.vx * dt;
       p.sprite.position.y += p.vy * dt;
@@ -230,6 +344,13 @@
     viewmodel.position.set(0.32 + bobX, -0.34 + bobY - reloadAnim * 0.18 + recoil * 0.03 - inspectAnim * 0.18, -0.65 + recoil * 0.12);
     viewmodel.rotation.x = recoil * 0.12 - reloadAnim * 0.5 - inspectAnim * 0.4;
     viewmodel.rotation.z = recoil * 0.04 + inspectAnim * 0.7;
+    // 英雄级能量核心：开火瞬间脉动放大
+    if (viewmodel.userData.core) {
+      const c = viewmodel.userData.core;
+      const pulse = 1 + recoil * 0.9;
+      c.scale.setScalar(pulse);
+      c.material.opacity = 0.7 + recoil * 0.3;
+    }
 
     // 枪口火光 + 光源（多层：白色核心 + 橙红外焰）
     if (P.flash > 0) {
@@ -256,6 +377,7 @@
   /* ---------- 主渲染帧 ---------- */
   R.frame = function (G, dt) {
     if (!renderer || !worldGroup) return;
+    dt = Math.min(0.05, Math.max(0, dt || 0.016)); // 限制单帧步长，防止切后台回来特效跳变
     const P = G.player;
 
     // 相机（第一人称）
@@ -264,16 +386,22 @@
     const eyeH = P.crouch ? 1.05 : EYE;
     const px = wx(P.x), pz = wz(P.y), py = eyeH + jump;
     camera.position.set(px, py, pz);
-    const pitchRad = (P.pitch || 0) * Math.PI / 180;
+    // 后坐力视觉上抬（镜头向上抖动）+ 横向抖动
+    const recoilPitch = (P.recoilPitch || 0) * 0.5;   // 换算到度数
+    const recoilYaw = (P.recoilYaw || 0);
+    const pitchRad = ((P.pitch || 0) + recoilPitch) * Math.PI / 180;
     const Rr = 20;
-    camera.lookAt(px + Math.cos(P.ang) * Rr, py + Math.tan(pitchRad) * Rr, pz + Math.sin(P.ang) * Rr);
-    // 开镜 FOV
-    let fov = P.fov || 66;
+    const angWithRecoil = P.ang + recoilYaw * 0.01;
+    camera.lookAt(px + Math.cos(angWithRecoil) * Rr, py + Math.tan(pitchRad) * Rr, pz + Math.sin(angWithRecoil) * Rr);
+    // 开镜 FOV（文档 2.3.3：默认75，步枪开镜50，狙击25，冲锋枪55）
+    let fov = (P.fov && P.fov !== 66) ? P.fov : 75;
     if (P.aiming) {
-      if (w0.cat === 'sniper') fov = 20;
-      else if (w0.cat === 'rifle' || w0.cat === 'mg') fov = 48;
+      if (w0.cat === 'sniper') fov = 25;
+      else if (w0.cat === 'rifle' || w0.cat === 'mg') fov = 50;
       else fov = 55;
     }
+    // 跑步时 FOV 微扩（文档 2.3.3：77度）
+    if (NS._moving && !P.aiming) fov += 2;
     camera.fov = fov;
     camera.updateProjectionMatrix();
 
@@ -343,7 +471,11 @@
 
     // 投射物（手雷）视觉
     for (const pr of G.projectiles || []) {
-      if (!pr._mesh) { pr._mesh = new T.Mesh(new T.SphereGeometry(0.1, 8, 8), new T.MeshBasicMaterial({ color: 0x3a4a3a })); scene.add(pr._mesh); }
+      if (!pr._mesh) {
+        pr._mesh = new T.Mesh(new T.SphereGeometry(0.1, 8, 8), new T.MeshBasicMaterial({ color: 0x3a4a3a }));
+        pr._mesh.userData.isProjectile = true;
+        scene.add(pr._mesh);
+      }
       pr._mesh.position.set(wx(pr.x), 0.9, wz(pr.y));
     }
 
@@ -352,13 +484,22 @@
     updateTracers(dt);
     updateViewmodel(G);
 
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
+    // bloom 自适应降级：连续慢帧(>40ms)则临时关闭后处理保帧率，恢复后重新启用
+    if (composer) {
+      if (dt > 0.04) slowFrames++; else slowFrames = Math.max(0, slowFrames - 1);
+      if (slowFrames > 90) composer = null; // 持续卡顿则降级
+      else composer.render();
+    }
+    if (!composer) renderer.render(scene, camera);
   };
 
   // 供 modes/外部触发爆炸、命中特效
   R.explode = function (x, y) { spawn('fire', wx(x), 0.5, wz(y), 22); spawn('smoke', wx(x), 0.5, wz(y), 8); };
   R.hit = function (x, y) { spawn('spark', wx(x), 1.0, wz(y), 4); spawn('blood', wx(x), 1.2, wz(y), 3); };
+  // 投射物销毁时释放其网格（避免残留 scene）
+  R.removeProjectile = function (pr) {
+    if (pr && pr._mesh) { scene.remove(pr._mesh); if (pr._mesh.material) pr._mesh.material.dispose(); if (pr._mesh.geometry) pr._mesh.geometry.dispose(); pr._mesh = null; }
+  };
   // 曳光弹：从玩家枪口沿朝向发射发光弹道
   R.tracer = function (x, y, ang, pitch) {
     if (!scene || !glowTex) return;
@@ -375,7 +516,7 @@
     for (let i = tracers.length - 1; i >= 0; i--) {
       const t = tracers[i];
       t.life += dt;
-      if (t.life >= t.max) { scene.remove(t.s); tracers.splice(i, 1); continue; }
+      if (t.life >= t.max) { scene.remove(t.s); t.s.material.dispose(); tracers.splice(i, 1); continue; }
       t.s.position.x += t.vx * dt;
       t.s.position.y += t.vy * dt;
       t.s.position.z += t.vz * dt;

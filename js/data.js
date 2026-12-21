@@ -217,12 +217,12 @@
 
   /* ---------- 模式 ---------- */
   const MODES = {
-    tdm: { id: 'tdm', name: '团队竞技', desc: '两方对垒，率先达到目标击杀数的一方获胜。', icon: '⚔️', team: true, goal: 'kill', goalVal: 20 },
-    ffa: { id: 'ffa', name: '个人竞技', desc: '全员混战，无队友，击杀最多者获胜。', icon: '🎯', team: false, goal: 'kill', goalVal: 20 },
-    knife: { id: 'knife', name: '刀战', desc: '仅限近战武器，白刃相接，先到目标击杀获胜。', icon: '🔪', team: false, goal: 'kill', goalVal: 15, meleeOnly: true },
-    zombie: { id: 'zombie', name: '生化模式', desc: '人类 vs 生化幽灵。被感染则化为幽灵，坚持到时间结束或消灭全部幽灵。', icon: '🧟', team: true, goal: 'survive', goalVal: 120, zombie: true },
-    rank: { id: 'rank', name: '排位模式', desc: '积分排位，胜负影响段位，冲击王者之巅。', icon: '👑', team: true, goal: 'kill', goalVal: 15, ranked: true },
-    bomb: { id: 'bomb', name: '爆破模式', desc: '进攻方安放 C4，防守方拆解，回合制对决。', icon: '💣', team: true, goal: 'bomb', bomb: true },
+    tdm: { id: 'tdm', name: '团队竞技', desc: '两方对垒，率先达到目标击杀数的一方获胜。', icon: '⚔', team: true, goal: 'kill', goalVal: 20 },
+    ffa: { id: 'ffa', name: '个人竞技', desc: '全员混战，无队友，击杀最多者获胜。', icon: '⌖', team: false, goal: 'kill', goalVal: 20 },
+    knife: { id: 'knife', name: '刀战', desc: '仅限近战武器，白刃相接，先到目标击杀获胜。', icon: '†', team: false, goal: 'kill', goalVal: 15, meleeOnly: true },
+    zombie: { id: 'zombie', name: '生化模式', desc: '人类 vs 生化幽灵。被感染则化为幽灵，坚持到时间结束或消灭全部幽灵。', icon: '☠', team: true, goal: 'survive', goalVal: 120, zombie: true },
+    rank: { id: 'rank', name: '排位模式', desc: '积分排位，胜负影响段位，冲击王者之巅。', icon: '♛', team: true, goal: 'kill', goalVal: 15, ranked: true },
+    bomb: { id: 'bomb', name: '爆破模式', desc: '进攻方安放 C4，防守方拆解，回合制对决。', icon: '☢', team: true, goal: 'bomb', bomb: true },
   };
 
   /* ---------- 任务 ---------- */

@@ -112,22 +112,23 @@
     const size = map.length;
 
     const palette = {
-      dust: { wall: ['#8a7a5c', '#5a4c38'], metal: '#5c6a78', wood: ['#8a6a40', '#5c4528'], ground: ['#b09a6a', ['#9a845a', '#a08b60', '#8a7550']], sky: 0x9fb8cc, fog: 0x9fb8cc },
-      factory: { wall: ['#6a6f78', '#44484f'], metal: '#4c5660', wood: ['#7a6a48', '#50432c'], ground: ['#6a7078', ['#5c626a', '#767c84', '#60666e']], sky: 0x7a8794, fog: 0x7a8794 },
-      lab: { wall: ['#5c6b78', '#3a4752'], metal: '#4a5866', wood: ['#7a5c40', '#4c3a28'], ground: ['#5c6a6e', ['#4c5a5e', '#667478', '#525f63']], sky: 0x6a8294, fog: 0x6a8294 },
-      ship: { wall: ['#5c6a7a', '#3a4754'], metal: '#6a7a88', wood: ['#8a7448', '#544828'], ground: ['#6a7680', ['#5c6872', '#7a8690', '#606c76']], sky: 0x8aa0b0, fog: 0x8aa0b0 },
-      festival: { wall: ['#a03a30', '#6a2820'], metal: '#b08a40', wood: ['#8a5a30', '#5c3a20'], ground: ['#7a7468', ['#6a6458', '#8a8478', '#7a7468']], sky: 0xd8b890, fog: 0xd8b890 },
+      dust: { wall: ['#8a7a5c', '#5a4c38'], metal: '#5c6a78', wood: ['#8a6a40', '#5c4528'], ground: ['#b09a6a', ['#9a845a', '#a08b60', '#8a7550']], sky: 0x5a89b8, fog: 0x8aa0b8 },
+      factory: { wall: ['#6a6f78', '#44484f'], metal: '#4c5660', wood: ['#7a6a48', '#50432c'], ground: ['#6a7078', ['#5c626a', '#767c84', '#60666e']], sky: 0x4a6478, fog: 0x5a6a78 },
+      lab: { wall: ['#5c6b78', '#3a4752'], metal: '#4a5866', wood: ['#7a5c40', '#4c3a28'], ground: ['#5c6a6e', ['#4c5a5e', '#667478', '#525f63']], sky: 0x3a5a78, fog: 0x4a6478 },
+      ship: { wall: ['#5c6a7a', '#3a4754'], metal: '#6a7a88', wood: ['#8a7448', '#544828'], ground: ['#6a7680', ['#5c6872', '#7a8690', '#606c76']], sky: 0x4a6a88, fog: 0x5a7890 },
+      festival: { wall: ['#a03a30', '#6a2820'], metal: '#b08a40', wood: ['#8a5a30', '#5c3a20'], ground: ['#7a7468', ['#6a6458', '#8a8478', '#7a7468']], sky: 0xc08050, fog: 0xc89060 },
     };
     const P = palette[mapId] || palette.dust;
     const wallTex = M.brickTexture(P.wall[0], P.wall[1]);
     const metalTex = M.metalTexture(P.metal);
     const woodTex = M.woodTexture(P.wood[0], P.wood[1]);
     const groundTex = M.groundTexture(P.ground[0], P.ground[1]);
-    const wallMat = new T.MeshLambertMaterial({ map: wallTex });
-    const metalMat = new T.MeshLambertMaterial({ map: metalTex });
-    const woodMat = new T.MeshLambertMaterial({ map: woodTex });
+    // PBR 材质：响应光照/阴影/环境反射，画面更有立体感（文档 1.1 画质标准）
+    const wallMat = new T.MeshStandardMaterial({ map: wallTex, roughness: 0.9, metalness: 0.05 });
+    const metalMat = new T.MeshStandardMaterial({ map: metalTex, roughness: 0.55, metalness: 0.55 });
+    const woodMat = new T.MeshStandardMaterial({ map: woodTex, roughness: 0.85, metalness: 0.05 });
 
-    const floor = new T.Mesh(new T.PlaneGeometry(size * CELL, size * CELL), new T.MeshLambertMaterial({ map: groundTex }));
+    const floor = new T.Mesh(new T.PlaneGeometry(size * CELL, size * CELL), new T.MeshStandardMaterial({ map: groundTex, roughness: 0.95, metalness: 0.02 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, 0);
     floor.receiveShadow = true;
@@ -233,6 +234,20 @@
       l.position.set(wx(p.x), 0, wz(p.y));
       group.add(l);
     }
+    // 战术弹药箱（军绿箱体 + 黄黑警示条纹 + 提手），通用战术补给元素
+    const ammoBoxMat = lam(0x3a4a30), warnMat = lam(0xd8b020);
+    for (let i = 0; i < 5; i++) {
+      const p = pickSpot(); if (!p) continue;
+      const box = new T.Group();
+      const body = new T.Mesh(boxGeo(0.9, 0.5, 0.6), ammoBoxMat); body.position.y = 0.25; body.castShadow = true;
+      const stripe = new T.Mesh(boxGeo(0.92, 0.1, 0.62), warnMat); stripe.position.y = 0.34;
+      const handle = new T.Mesh(new T.TorusGeometry(0.1, 0.025, 6, 10, Math.PI), lam(0x2a2e34));
+      handle.position.y = 0.52; handle.rotation.x = Math.PI / 2;
+      box.add(body, stripe, handle);
+      box.position.set(wx(p.x), 0, wz(p.y));
+      box.rotation.y = deco() * Math.PI * 2;
+      group.add(box);
+    }
     // 地图特有装饰
     if (mapId === 'ship') {
       // 集装箱堆（蓝/红/灰，货轮甲板）
@@ -266,13 +281,24 @@
         group.add(pl);
       }
     } else if (mapId === 'dust') {
-      // 沙袋掩体
+      // 沙袋掩体（多层堆叠，交错排列，更像真实战壕掩体）
+      const sandMat = lam(0x9a8a5a), sandMat2 = lam(0x8a7a4c);
       for (let i = 0; i < 8; i++) {
         const p = pickSpot(); if (!p) continue;
-        const bag = new T.Mesh(boxGeo(1.1, 0.4, 0.5), lam(0x9a8a5a));
-        bag.position.set(wx(p.x), 0.2, wz(p.y));
-        bag.rotation.y = deco() * Math.PI * 2; bag.castShadow = true;
-        group.add(bag);
+        const stack = new T.Group();
+        const layers = 2 + Math.floor(deco() * 2); // 2~3 层
+        for (let L = 0; L < layers; L++) {
+          const cnt = 3 - (L > 1 ? 1 : 0);
+          for (let k = 0; k < cnt; k++) {
+            const bag = new T.Mesh(boxGeo(0.7, 0.32, 0.46), (k + L) % 2 ? sandMat : sandMat2);
+            bag.position.set((k - (cnt - 1) / 2) * 0.72, 0.16 + L * 0.32, L % 2 ? 0.04 : -0.04);
+            bag.rotation.y = (deco() - 0.5) * 0.12; bag.castShadow = true;
+            stack.add(bag);
+          }
+        }
+        stack.position.set(wx(p.x), 0, wz(p.y));
+        stack.rotation.y = deco() * Math.PI * 2;
+        group.add(stack);
       }
     } else if (mapId === 'factory') {
       // 工业管道：横竖交错的粗管 + 红色阀门
@@ -307,17 +333,8 @@
       }
     }
 
-    const amb = new T.AmbientLight(0x93a4c0, 0.62);
-    const hemi = new T.HemisphereLight(P.sky, 0x3a3020, 0.5);
-    const sun = new T.DirectionalLight(0xfff2d0, 0.75);
-    sun.position.set(18, 28, 10);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -50; sun.shadow.camera.right = 50;
-    sun.shadow.camera.top = 50; sun.shadow.camera.bottom = -50;
-    sun.shadow.camera.far = 100;
-    group.add(amb, hemi, sun);
-
+    // 注：全局光照已在 three-render.js 的 init 中统一配置（太阳光+半球光+环境光+补光），
+    // 这里不再重复添加，避免两套光照叠加导致过曝。
     return { group, sky: P.sky, fog: P.fog };
   };
 
@@ -506,9 +523,11 @@
 
   /* 角色个体差异化：基于 GLB 军人做「体型 + 肤色 + 护目镜 + 头盔带 + 肩甲 + 背包 + 臂章」的程序化差异，
    * 让每个士兵都是不同的人。seed 通常传角色/兵种 id。 */
-  M.stylizeSoldier = function (holderClone, seed) {
+  M.stylizeSoldier = function (holderClone, seed, team) {
     const rnd = NS.lcg(NS.hash32(seed || 'soldier'));
     const inner = holderClone.children[0];
+    // 阵营主色调（对标 CF 敌我辨识：蓝队冷蓝 / 红队暖橙），保持原创配色
+    const teamColor = team === 'a' ? 0x4da3ff : 0xff8a3d;
     // 1) 体型：高矮 + 胖瘦
     const height = 0.90 + rnd() * 0.22;
     const build = 0.90 + rnd() * 0.24;
@@ -529,8 +548,8 @@
     const size = box.getSize(new T.Vector3());
     const headY = box.max.y - size.y * 0.08;
     const fwdZ = box.max.z + 0.02;
-    // 3) 护目镜颜色（发光，个体差异）
-    const gcol = NS.pick([0x55e0ff, 0x4fd17a, 0xffb84d, 0x4da3ff, 0xff6a3a, 0xc87bff]);
+    // 3) 护目镜颜色（阵营主色为主 + 少量个体差异，敌我一眼可辨）
+    const gcol = teamColor;
     const goggle = new T.Mesh(boxGeo(0.22, 0.05, 0.04), new T.MeshBasicMaterial({ color: gcol, blending: T.AdditiveBlending, depthWrite: false }));
     goggle.position.set(0, headY, fwdZ);
     holderClone.add(goggle);
@@ -1054,6 +1073,10 @@
       halo.position.set(0, 0, 0.1); g.add(halo);
       const ring = new T.Mesh(new T.TorusGeometry(0.14, 0.012, 8, 24), energyMat(glowColor, 1.6));
       ring.rotation.x = Math.PI / 2; ring.position.set(0, 0, 0.05); g.add(ring);
+      // 能量核心：开火时随枪口脉动放大（由 three-render 的 updateViewmodel 驱动）
+      const core = new T.Mesh(sphGeo(0.035, 10), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.9, depthWrite: false, blending: T.AdditiveBlending }));
+      core.position.set(0.055, 0.05, 0.05); g.add(core);
+      g.userData.core = core;
     }
 
     g.traverse(o2 => { if (o2.isMesh) { o2.castShadow = true; } });
