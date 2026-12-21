@@ -63,11 +63,13 @@
 
     const mapMid = { x: map[0].length / 2, y: map.length / 2 };
     const pSpawn = pickOpenSpawn(map, spawns.a, mapMid);
+    const _cb = (NS.Eco && NS.Eco.charBonus) ? NS.Eco.charBonus() : { armor: 0, speed: 0 };
+    const _maxArmor = 100 + (_cb.armor || 0);
     const G = {
       mode: modeId, cfg, mapId, map, spawns, props, allowRespawn: true,
       player: {
         x: pSpawn.x, y: pSpawn.y, ang: pSpawn.ang || 0, pitch: 0,
-        hp: 100, maxHp: 100, armor: 100, team: 'a',
+        hp: 100, maxHp: 100, armor: _maxArmor, maxArmor: _maxArmor, team: 'a',
         weapon: meleeOnly ? 'knife' : (NS.save.loadout.primary || 'm4a1'),
         ammo: 30, reserve: 120, reloading: false, reloadT: 0, fireCd: 0, switchCd: 0,
         dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
@@ -380,7 +382,7 @@
       P.respawnT -= dt;
       if (P.respawnT <= 0 && G.allowRespawn) {
         const s = pickOpenSpawn(G.map, G.spawns[P.infected ? 'b' : 'a'], { x: G.map[0].length / 2, y: G.map.length / 2 });
-        P.x = s.x; P.y = s.y; P.ang = s.ang || 0; P.dead = false; P.hp = P.maxHp; P.armor = 100;
+        P.x = s.x; P.y = s.y; P.ang = s.ang || 0; P.dead = false; P.hp = P.maxHp; P.armor = P.maxArmor || 100;
         const w = NS.weapons[P.weapon]; const e = effStats(w);
         P.ammo = e.mag; P.reserve = e.mag * 4; P.reloading = false;
       }
@@ -408,8 +410,8 @@
           if (P.hp >= P.maxHp) continue;
           P.hp = Math.min(P.maxHp, P.hp + 35); got = '医疗包 生命 +35';
         } else {
-          if ((P.armor || 0) >= 100) continue;
-          P.armor = Math.min(100, (P.armor || 0) + 50); got = '防弹衣 护甲 +50';
+          if ((P.armor || 0) >= (P.maxArmor || 100)) continue;
+          P.armor = Math.min(P.maxArmor || 100, (P.armor || 0) + 50); got = '防弹衣 护甲 +50';
         }
         NS.Audio.pickup();
         if (NS.UI && NS.UI.toast) NS.UI.toast(got);

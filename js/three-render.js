@@ -474,6 +474,14 @@
       camera.add(viewmodel);
       viewArms = NS.Models3D.buildArmsView ? NS.Models3D.buildArmsView(w) : null;
       if (viewArms) { viewArms.scale.setScalar(VC0.scale); viewArms.rotation.y = VC0.yaw; viewArms.position.set(VC0.baseX, VC0.baseY, VC0.baseZ); camera.add(viewArms); }
+      // 枪械挂饰（装饰页佩戴的挂饰直接挂在枪身护木侧，随枪模一起摆动）
+      const charmDef = (NS.Eco && NS.Eco.deco) ? NS.Eco.deco('charm') : null;
+      if (charmDef && NS.Models3D.buildGunCharm) {
+        const cg = NS.Models3D.buildGunCharm(charmDef);
+        cg.scale.setScalar(1.7);
+        cg.position.set(0.095, -0.055, 0.26);
+        viewmodel.add(cg);
+      }
       viewmodelWpn = P.weapon;
     }
     viewmodel.visible = true;

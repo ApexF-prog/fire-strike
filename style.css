@@ -955,3 +955,91 @@ button { font-family: inherit; cursor: pointer; border: none; outline: none; }
   color: #1a1206; background: linear-gradient(180deg, #ffe08a, #e8a13a); font-weight: 900; letter-spacing: .04em; }
 .cat-tab.hero-tab { border-color: rgba(255, 190, 80, .65) !important; color: #ffd98a !important; font-weight: 900; }
 .cat-tab.hero-tab.active { background: linear-gradient(180deg, #7a5418, #3a260a) !important; color: #fff1c8 !important; }
+
+
+/* ============================================================
+ * 英雄角色 / 服饰装饰 / 商城扩展 / 击杀图标 / 喷漆
+ * ============================================================ */
+.cf-char-links { position: absolute; right: .7em; top: .55em; display: flex; gap: .35em; z-index: 6; }
+.cf-char-links button { padding: .32em .75em; font-size: .68em; font-weight: 800; letter-spacing: .06em; color: #e6f0ff;
+  background: linear-gradient(180deg, rgba(38, 86, 180, .9), rgba(12, 30, 72, .92)); border: 1px solid rgba(110, 170, 255, .5); border-radius: .24em; }
+.cf-char-links button:hover { border-color: #ffd27a; color: #fff; box-shadow: 0 0 .6em rgba(255, 180, 70, .35); }
+.cf-look-chips { position: absolute; left: .7em; top: 3.4em; display: flex; flex-direction: column; gap: .3em; z-index: 5; align-items: flex-start; }
+.cf-look-chips span { display: inline-flex; align-items: center; gap: .32em; padding: .22em .55em; font-size: .62em; font-weight: 800; letter-spacing: .04em;
+  background: linear-gradient(90deg, rgba(8, 22, 52, .82), rgba(8, 22, 52, .35)); border: 1px solid rgba(120, 180, 255, .35); border-left-width: 2px; border-radius: .2em .7em .7em .2em; text-shadow: 0 1px 2px #000; }
+.cf-look-chips span i { font-style: normal; opacity: .9; }
+.cf-namecard { position: absolute; top: 2.2em; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .5em; z-index: 4;
+  padding: .14em .8em .16em; border: 1px solid rgba(255, 200, 90, .5); border-radius: .2em; font-size: .66em; letter-spacing: .08em; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.cf-namecard span { font-weight: 900; color: #fff; }
+.cf-namecard em { font-style: normal; color: #ffe1a0; opacity: .9; }
+
+/* 角色页 */
+.cf-cur-char { display: flex; align-items: center; gap: 1.1em; padding: .9em 1.1em; margin-bottom: .9em; border-radius: .4em; border: 1px solid rgba(90, 150, 255, .35);
+  background: linear-gradient(110deg, rgba(24, 62, 130, .86), rgba(8, 22, 52, .92)); }
+.cf-cur-ava { flex: none; width: 4.4em; height: 4.4em; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 1.6em; font-weight: 900; color: #fff; border: 2px solid rgba(255, 225, 160, .8); box-shadow: 0 0 1.2em rgba(80, 160, 255, .45), inset 0 0 1em rgba(0, 0, 0, .35); text-shadow: 0 2px 4px rgba(0, 0, 0, .6); }
+.cf-cur-info { flex: 1; min-width: 0; }
+.cf-cur-tag { display: inline-block; margin-bottom: .2em; padding: .08em .55em; font-size: .62em; font-weight: 900; letter-spacing: .12em; color: #2a1400; background: linear-gradient(180deg, #ffe08a, #f0a52c); border-radius: .2em; }
+.cf-cur-info b { display: block; font-size: 1.45em; font-weight: 900; font-style: italic; letter-spacing: .1em; }
+.cf-cur-info b i { font-style: normal; font-size: .5em; letter-spacing: .2em; color: #8fb0e2; margin-left: .4em; }
+.cf-cur-info p { margin: .3em 0 .4em; font-size: .76em; line-height: 1.5; color: #b9cdea; }
+.cf-cur-bonus { flex: none; display: grid; grid-template-columns: repeat(2, auto); gap: .35em .9em; padding-left: 1em; border-left: 1px solid rgba(90, 150, 255, .25); }
+.cf-cur-bonus div { display: flex; flex-direction: column; align-items: center; }
+.cf-cur-bonus span { font-size: .62em; color: #8fb0e2; letter-spacing: .06em; }
+.cf-cur-bonus b { font-size: .98em; color: #ffe1a0; font-weight: 900; }
+.cf-cc-traits { display: flex; flex-wrap: wrap; gap: .3em; }
+.cf-cc-traits span { padding: .14em .5em; font-size: .64em; font-weight: 800; color: #bfe0ff; background: rgba(30, 70, 140, .55); border: 1px solid rgba(100, 170, 255, .35); border-radius: .2em; letter-spacing: .04em; }
+.cf-char-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5em, 1fr)); gap: .7em; }
+.cf-charcard { display: flex; flex-direction: column; padding: .7em .75em .75em; border-radius: .38em; border: 1px solid rgba(90, 150, 255, .3);
+  background: linear-gradient(180deg, rgba(20, 48, 100, .88), rgba(8, 22, 52, .94)); transition: all .15s; }
+.cf-charcard:hover { transform: translateY(-2px); box-shadow: 0 .5em 1.4em rgba(0, 0, 0, .5); }
+.cf-charcard.on { box-shadow: 0 0 0 1px rgba(255, 207, 90, .8), 0 0 1.1em rgba(255, 180, 60, .3); }
+.cf-cc-top { display: flex; align-items: center; gap: .6em; }
+.cf-char-ava { flex: none; width: 3.2em; height: 3.2em; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 1.05em; font-weight: 900; color: #fff; border: 2px solid rgba(255, 228, 170, .75); box-shadow: inset 0 0 1em rgba(0, 0, 0, .4), 0 0 .6em rgba(90, 160, 255, .35); text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.cf-cc-id { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.cf-cc-id b { font-size: 1.05em; font-weight: 900; letter-spacing: .08em; }
+.cf-cc-en { font-size: .58em; letter-spacing: .14em; color: #8fb0e2; margin-top: .1em; }
+.cf-cc-rar { margin-top: .25em; padding: .05em .45em; font-size: .58em; font-style: normal; font-weight: 900; letter-spacing: .06em; color: #2a1400; background: linear-gradient(180deg, #ffe08a, #f0a52c); border-radius: .18em; }
+.cf-cc-rar.destiny { color: #fff; background: linear-gradient(180deg, #b86bff, #6a2bd0); }
+.cf-cc-desc { margin: .5em 0 .45em; font-size: .7em; line-height: 1.55; color: #a9c0e6; min-height: 3.1em; }
+.cf-cc-bonus { display: flex; gap: .5em; margin: .5em 0 .6em; }
+.cf-cc-bonus span { flex: 1; padding: .26em .3em; text-align: center; font-size: .62em; color: #9fbbe6; background: rgba(6, 18, 44, .6); border: 1px solid rgba(90, 150, 255, .22); border-radius: .2em; }
+.cf-cc-bonus b { display: block; font-size: 1.25em; color: #8cf2a0; }
+.cf-cc-btn { margin-top: auto; padding: .4em 0; font-size: .76em; font-weight: 900; letter-spacing: .1em; color: #2a1400; background: linear-gradient(180deg, #ffe08a, #f0a52c); border: 1px solid #ffeab4; border-radius: .24em; }
+.cf-cc-btn:hover { filter: brightness(1.08); }
+.cf-cc-btn:disabled { color: #a8c8b6; background: rgba(20, 56, 42, .75); border-color: rgba(110, 200, 150, .35); cursor: default; }
+.cf-cur-char .cf-char-ava { width: 3.4em; height: 3.4em; font-size: 1.2em; }
+
+/* 装饰页 */
+.cf-deco-head { margin-bottom: .7em; }
+.cf-deco-title b { font-size: 1.1em; color: #ffe1a0; letter-spacing: .08em; }
+.cf-deco-title span { display: block; margin-top: .2em; font-size: .72em; line-height: 1.5; color: #9ab6e0; }
+.cf-deco-title i { font-style: normal; color: #ffd15a; font-weight: 900; }
+.cf-deco-tabs .cat-tab i { font-style: normal; margin-right: .25em; }
+.cf-deco-tabs .cat-tab em { font-style: normal; margin-left: .3em; font-size: .82em; color: #8cf2a0; }
+.cf-deco-tabs .cat-tab.active em { color: #1d5a2a; }
+.cf-deco-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5em, 1fr)); gap: .65em; }
+.cf-deco-card { display: flex; flex-direction: column; padding: .7em .65em .7em; border-radius: .36em; border: 1px solid rgba(90, 150, 255, .3); text-align: center;
+  background: linear-gradient(180deg, rgba(20, 48, 100, .88), rgba(8, 22, 52, .94)); transition: all .15s; }
+.cf-deco-card:hover { transform: translateY(-2px); box-shadow: 0 .5em 1.3em rgba(0, 0, 0, .5); }
+.cf-deco-card.on { box-shadow: 0 0 0 1px rgba(255, 207, 90, .8), 0 0 1.1em rgba(255, 180, 60, .3); }
+.cf-dc-art { height: 3.4em; display: flex; align-items: center; justify-content: center; font-size: 1.6em; text-shadow: 0 0 .6em currentColor; }
+.cf-dc-art i { font-style: normal; }
+.cf-dc-top { display: flex; align-items: center; justify-content: center; gap: .4em; flex-wrap: wrap; }
+.cf-dc-top b { font-size: .95em; font-weight: 900; letter-spacing: .04em; }
+.cf-dc-rar { padding: .04em .4em; font-size: .56em; font-weight: 900; color: #2a1400; border-radius: .16em; }
+.cf-dc-desc { flex: 1; margin: .4em 0 .55em; font-size: .66em; line-height: 1.5; color: #a9c0e6; min-height: 2.9em; }
+.cf-dc-btn { padding: .34em 0; font-size: .74em; font-weight: 900; letter-spacing: .1em; color: #2a1400; background: linear-gradient(180deg, #ffe08a, #f0a52c); border: 1px solid #ffeab4; border-radius: .22em; }
+.cf-dc-btn:hover { filter: brightness(1.08); }
+.cf-dc-btn:disabled { color: #7f97be; background: rgba(20, 44, 92, .8); border-color: rgba(90, 150, 255, .25); cursor: default; }
+
+/* 商城扩展：角色 / 装饰 */
+.cf-shop-ava { width: 3.2em; height: 3.2em; margin: .1em auto .35em; border-radius: 50%; font-size: 1.05em; font-weight: 900; color: #fff; border: 2px solid rgba(255, 228, 170, .75); text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.cf-shop-deco { display: flex; align-items: center; justify-content: center; font-size: 1.8em; }
+.cf-shop-deco i { font-style: normal; text-shadow: 0 0 .6em currentColor; }
+
+/* 击杀图标 / 喷漆 */
+.kf .k-ico { margin-right: .3em; font-size: 12px; text-shadow: 0 0 6px currentColor; }
+.r-spray { display: inline-flex; align-items: center; gap: .4em; margin-top: .5em; padding: .25em .8em; font-size: 12px; font-weight: 800; border: 1px solid; border-radius: 4px; background: rgba(0, 0, 0, .3); }
+.r-spray i { font-style: normal; }

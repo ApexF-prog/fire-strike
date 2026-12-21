@@ -199,6 +199,8 @@
       let speed = cfMoveSpeed(w.cat);
       // 技能修正（疾步 +12%）
       if (w.skills && w.skills.includes('movespeed')) speed *= 1.12;
+      // 英雄级角色移速加成
+      if (NS.Eco && NS.Eco.charBonus) { const cb = NS.Eco.charBonus(); if (cb && cb.speed) speed *= 1 + cb.speed; }
       const crouching = !!(keys['ControlLeft'] || keys['ControlRight'] || keys['KeyC']);
       const walking = !!(keys['ShiftLeft'] || keys['ShiftRight']);
       P.crouch = crouching;

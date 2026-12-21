@@ -44,8 +44,13 @@
       composer.addPass(new T.RenderPass(scene, cam));
       composer.addPass(new T.UnrealBloomPass(new T.Vector2(CW, CH), 0.62, 0.5, 0.85));
     }
-    var list = NS.weaponList.filter(function (w) { return w.flagship; });
-    st('flagship count=' + list.length);
+    var all = NS.weaponList.filter(function (w) { return w.flagship; });
+    var q = new URLSearchParams(location.search || '');
+    var off = +(q.get('o') || 0), cnt = +(q.get('n') || 12);
+    var list = all.slice(off, off + cnt);
+    var rows = Math.ceil(list.length / 4);
+    grid.height = rows * CH; grid.style.height = (rows * CH) + 'px';
+    st('flagship count=' + all.length + ' page off=' + off + ' n=' + list.length);
     for (var i = 0; i < list.length; i++) {
       var w = list[i];
       var m = NS.Models3D.buildGun(w);
@@ -62,6 +67,8 @@
       gx.fillStyle = '#ffd98a'; gx.font = 'bold 19px sans-serif'; gx.fillText(w.name, col * CW + 16, row * CH + 29);
       gx.fillStyle = 'rgba(160,200,255,.85)'; gx.font = '12px sans-serif';
       gx.fillText(w.cat + '  dmg ' + w.dmg + '  rpm ' + w.rpm + '  mag ' + (w.mag || '-'), col * CW + 16, row * CH + 54);
+      gx.fillStyle = 'rgba(140,180,240,.7)'; gx.font = '11px monospace';
+      gx.fillText('#' + (off + i + 1) + ' / ' + all.length + '  ' + w.id, col * CW + 16, row * CH + 70);
       scene.remove(m);
       st('ok ' + w.id);
     }

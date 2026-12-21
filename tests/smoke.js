@@ -227,5 +227,55 @@ ok(NS.weapons.hero_m200holo.cat === 'sniper' && NS.weapons.hero_m200holo.name ==
 ok(NS.weapons.hero_dragonsaber.range >= 2.4 && NS.weapons.hero_kylinspike.rpm >= 220, '屠龙大范围 / 麒麟刺高攻速');
 ok(NS.weapons.hero_dragonsaber.id === NS.save.loadout.melee || NS.weapons[NS.save.loadout.primary], '自动装备逻辑生效（当前主武器 ' + NS.weapons[NS.save.loadout.primary].name + '）');
 
+console.log('\n[12] CF 端游英雄级武器全量补齐');
+const NEW_FLAG = ['hero_m4blackdragon', 'hero_m4blackknight', 'hero_m4death', 'hero_m4rose', 'hero_m4wusheng', 'hero_m4prism', 'hero_m4azure', 'hero_m4dragonblood', 'hero_akshadow', 'hero_akdarksoldier', 'hero_akkylin', 'hero_akmech', 'hero_akblackshark', 'hero_an94supernova', 'hero_ak12apoc', 'hero_qbzgoldrose', 'hero_m14xuanwu', 'hero_scarwhite', 'hero_hk417zhuque', 'hero_9a91fire', 'hero_awmtianlong', 'hero_awmjudge', 'hero_barrettaurora', 'hero_barrettzhuque', 'hero_rpkcoil', 'hero_thomsoninferno', 'hero_aa12thunder', 'hero_deagleshura', 'hero_deagletianshen', 'hero_qingtian', 'hero_longxiao', 'hero_butterfly'];
+const ALLFLAG = NS.weaponList.filter(w => w.flagship);
+ok(ALLFLAG.length >= 42, '旗舰英雄级武器 >= 42 把，实际 ' + ALLFLAG.length);
+ok(NEW_FLAG.every(id => NS.weapons[id]), '黑龙/黑骑士/死神/玫瑰精灵/武圣/千变/青龙/龙血/无影/黑武士/麒麟/机械迷城/黑鲨/超新星/天启/金色蔷薇/玄武/白虎/朱雀/烈火/天龙/裁决/极光/盘龙/烈龙/雷霆/修罗/天神/擎天/龙啸/蝶刃 全部入库');
+ok(NEW_FLAG.every(id => NS.weapons[id].flagship && NS.weapons[id].isHero && NS.weapons[id].sig && NS.Eco.hasWeapon(id)), '新增英雄级均带旗舰标记 / 专属外观 / 默认拥有');
+ok(NEW_FLAG.every(id => (NS.weapons[id].skills || []).length >= 2 && NS.weapons[id].desc), '新增英雄级均带 >=2 个技能与说明');
+ok(NS.weapons.hero_m4blackdragon.cat === 'rifle' && NS.weapons.hero_akshadow.cat === 'rifle' && NS.weapons.hero_awmtianlong.cat === 'sniper' && NS.weapons.hero_rpkcoil.cat === 'mg' && NS.weapons.hero_thomsoninferno.cat === 'smg' && NS.weapons.hero_aa12thunder.cat === 'shotgun' && NS.weapons.hero_deagleshura.cat === 'pistol' && NS.weapons.hero_qingtian.cat === 'melee', '新英雄级覆盖步枪/狙击/机枪/冲锋枪/霰弹/手枪/近战全类别');
+ok(NS.weapons.hero_m4blackdragon.name === 'M4A1-黑龙' && NS.weapons.hero_akshadow.name === 'AK47-无影' && NS.weapons.hero_awmtianlong.name === 'AWM-天龙' && NS.weapons.hero_deagleshura.name === '沙鹰-修罗', '黑龙 / 无影 / 天龙 / 修罗名称正确');
+ok(NS.weapons.hero_m4blackdragon.dmg > NS.weapons.m4a1.dmg && NS.weapons.hero_awmjudge.dmg >= NS.weapons.awm.dmg, '英雄级属性强于基础武器');
+
+console.log('\n[13] 英雄级角色');
+ok(NS.CHARACTERS.length >= 20, '英雄级/命运级角色 >= 20 个，实际 ' + NS.CHARACTERS.length);
+ok(NS.CHARACTERS.every(c => c.id && c.name && c.en && c.rarity && c.color && c.accent && c.desc && (c.traits || []).length === 3 && c.bonus && typeof c.bonus.armor === 'number' && typeof c.bonus.speed === 'number'), '角色字段完整（名称/品质/ Traits×3 / 护甲&移速加成）');
+ok(NS.CHARACTERS.filter(c => c.rarity === '命运级').length >= 5 && NS.CHARACTERS.filter(c => c.rarity === '英雄级').length >= 10, '命运级 >= 5 且英雄级 >= 10');
+ok(NS.CHARACTERS.every(c => NS.charMap[c.id] === c), 'charMap 索引完整');
+ok(NS.CHARACTERS.every(c => NS.Eco.hasChar(c.id)), '全部角色默认已拥有');
+ok(NS.CHARACTERS.some(c => c.name === '审判者') && NS.CHARACTERS.some(c => c.name === '零') && NS.CHARACTERS.some(c => c.name === '葵') && NS.CHARACTERS.some(c => c.name === '蝴蝶'), '经典命运级角色 审判者/零/葵/蝴蝶 在列');
+ok(NS.Eco.char().id === 'judgement' || NS.Eco.hasChar(NS.Eco.char().id), '当前角色有效（' + NS.Eco.char().name + '）');
+ok(NS.Eco.setChar('kui') && NS.Eco.char().id === 'kui' && NS.save.look.char === 'kui', '可切换装备角色为 葵');
+ok(!NS.Eco.setChar('not_exist'), '不存在的角色切换被拒绝');
+NS.saveSave(NS.save);
+ok(NS.loadSave().look.char === 'kui', '角色选择写入存档并可读回');
+NS.Eco.setChar('ironrider');
+NS.Modes.setup('tdm', 'dust');
+ok(NS.G.player.armor === 120 && NS.G.player.maxArmor === 120, '重甲角色 铁骑 护甲上限 +20（当前 ' + NS.G.player.armor + '）');
+NS.Eco.setChar('whiteshark');
+ok(Math.abs(NS.Eco.charBonus().speed - 0.05) < 1e-6, '白鲨移速加成 +5%');
+NS.Eco.setChar('judgement');
+NS.Modes.setup('tdm', 'dust');
+ok(NS.G.player.armor === 100 && NS.G.player.maxArmor === 100, '默认角色 审判者 护甲 100（不影响基础拾取断言）');
+
+console.log('\n[14] 服饰装饰');
+ok(NS.DECO_CATS.length === 11, '装饰分为 11 大类（头饰/面饰/背饰/戒指/手环/挂饰/喷漆/名片/击杀图标/聊天气泡/头像框）');
+ok(NS.DECOS.length >= 41, '服饰装饰数量 >= 41 件，实际 ' + NS.DECOS.length);
+ok(NS.DECO_CATS.every(c => NS.DECOS.filter(d => d.cat === c.id).length >= 2), '每一类装饰至少 2 件');
+ok(NS.DECOS.every(d => NS.decoMap[d.id] === d && d.rarity >= 1 && d.rarity <= 5 && d.color && d.desc), '装饰字段完整（稀有度/配色/说明）');
+ok(NS.DECOS.every(d => NS.Eco.hasDeco(d.id)), '全部装饰默认已拥有');
+ok(NS.DECO_CATS.every(c => NS.save.look[c.id] !== undefined), '存档 look 包含全部 11 个装饰槽位');
+ok(NS.Eco.setDeco('head', 'head_crown') && NS.Eco.deco('head').id === 'head_crown', '佩戴头饰 黄金王冠');
+ok(NS.Eco.setDeco('back', 'back_devil') && NS.Eco.deco('back').id === 'back_devil', '佩戴背饰 恶魔之翼');
+ok(NS.Eco.toggleDeco('back_devil') && NS.Eco.deco('back') === null, '再次点击可卸下背饰');
+ok(!NS.Eco.setDeco('head', 'back_angel'), '装饰类别不匹配时拒绝佩戴');
+NS.Eco.toggleDeco('charm_dragon');
+ok(NS.Eco.deco('charm').id === 'charm_dragon', '佩戴挂饰 龙头挂饰');
+NS.saveSave(NS.save);
+const reSave = NS.loadSave();
+ok(reSave.look.head === 'head_crown' && reSave.look.charm === 'charm_dragon' && reSave.look.back === '', '装饰装备状态持久化到存档');
+NS.Eco.setDeco('back', 'back_angel'); NS.Eco.setDeco('charm', 'charm_cat'); NS.Eco.setDeco('ring', 'ring_dragon');
+
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

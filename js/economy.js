@@ -162,6 +162,18 @@
     if (granted && lo.primary === 'm4a1' && lo.secondary === 'glock' && lo.melee === 'knife') {
       lo.primary = 'hero_m4thunder'; lo.secondary = 'hero_cop357'; lo.melee = 'hero_dragonsaber';
     }
+    // 英雄级角色 / 全部服饰装饰默认开通（开局即可在大厅、仓库与装饰页装备）
+    if (!NS.save.characters) NS.save.characters = {};
+    if (!NS.save.decos) NS.save.decos = {};
+    if (!NS.save.look) NS.save.look = {};
+    let chGranted = false;
+    if (NS.CHARACTERS) NS.CHARACTERS.forEach(c => { if (!NS.save.characters[c.id]) { NS.save.characters[c.id] = { owned: 1 }; chGranted = true; } });
+    if (NS.DECOS) NS.DECOS.forEach(d => { if (!NS.save.decos[d.id]) NS.save.decos[d.id] = { owned: 1 }; });
+    if (!NS.save.look.char || !NS.charMap || !NS.charMap[NS.save.look.char]) NS.save.look.char = 'judgement';
+    // 首次开通时为大厅角色预装一套展示装饰（天使之翼 / 魔龙戒指 / 幸运猫挂饰）
+    if (chGranted && NS.DECO_CATS && !NS.DECO_CATS.some(c => NS.save.look[c.id])) {
+      NS.save.look.back = 'back_angel'; NS.save.look.ring = 'ring_dragon'; NS.save.look.charm = 'charm_cat';
+    }
     ['m4a1', 'glock', 'knife'].forEach(id => { if (!NS.weapons[id]) { /* 兜底 id */ } });
   };
   Eco.setLoadout = function (slot, id) {
@@ -169,6 +181,46 @@
     NS.saveSave(NS.save);
   };
   Eco.weapon = function (id) { return NS.weapons[id] || NS.weapons.m4a1; };
+
+  /* ---------- 英雄级角色 / 服饰装饰 ---------- */
+  Eco.hasChar = function (id) { return !!NS.save.characters[id]; };
+  Eco.char = function () {
+    const id = NS.save.look && NS.save.look.char;
+    return (id && NS.charMap && NS.charMap[id]) || NS.CHARACTERS[0];
+  };
+  Eco.charBonus = function () {
+    const c = Eco.char();
+    return (c && c.bonus) || { armor: 0, speed: 0 };
+  };
+  Eco.setChar = function (id) {
+    if (!NS.charMap || !NS.charMap[id]) return false;
+    if (!NS.save.characters[id]) NS.save.characters[id] = { owned: 1 };
+    if (!NS.save.look) NS.save.look = {};
+    NS.save.look.char = id;
+    NS.saveSave(NS.save);
+    return true;
+  };
+  Eco.hasDeco = function (id) { return !!NS.save.decos[id]; };
+  Eco.deco = function (cat) {
+    const id = NS.save.look && NS.save.look[cat];
+    return (id && NS.decoMap && NS.decoMap[id]) || null;
+  };
+  Eco.setDeco = function (cat, id) {
+    if (!NS.save.look) NS.save.look = {};
+    if (!id) { NS.save.look[cat] = ''; NS.saveSave(NS.save); return true; }
+    if (!NS.decoMap || !NS.decoMap[id]) return false;
+    if (NS.decoMap[id].cat !== cat) return false;
+    if (!NS.save.decos[id]) NS.save.decos[id] = { owned: 1 };
+    NS.save.look[cat] = id;
+    NS.saveSave(NS.save);
+    return true;
+  };
+  Eco.toggleDeco = function (id) {
+    const d = NS.decoMap && NS.decoMap[id];
+    if (!d) return false;
+    if (NS.save.look && NS.save.look[d.cat] === id) return Eco.setDeco(d.cat, '');
+    return Eco.setDeco(d.cat, id);
+  };
 
   /* ---------- 排位段位 ---------- */
   Eco.rankInfo = function () {

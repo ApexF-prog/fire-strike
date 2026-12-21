@@ -933,8 +933,43 @@
       kylin:       { body: 0x4d3b26, glow: 0xffb63a },
       cop:         { body: 0x4d525c, glow: 0xffd25a },
       colt:        { body: 0x565b66, glow: 0xffd25a },
-      gatling:     { body: 0x3f3b34, glow: 0xff5a26 }
+      gatling:     { body: 0x3f3b34, glow: 0xff5a26 },
+      /* ---- CF 端游英雄级扩展配色 ---- */
+      blackdragon: { body: 0x1b1e26, glow: 0xff3a2a },
+      blackknight: { body: 0x24272f, glow: 0xffd25a },
+      death:       { body: 0x2e2038, glow: 0xb44dff },
+      rose:        { body: 0xc98aa0, glow: 0xff7ab8 },
+      wusheng:     { body: 0x2c4a32, glow: 0xffc24d },
+      prism:       { body: 0x8894c4, glow: 0x7df0ff },
+      azure:       { body: 0x1d4658, glow: 0x36d6ff },
+      dragonblood: { body: 0x52161a, glow: 0xff4636 },
+      shadow:      { body: 0xc2cedc, glow: 0x5fc8ff },
+      darksoldier: { body: 0x1c1c24, glow: 0xc03aff },
+      qilin:       { body: 0x4e3c24, glow: 0xffd24d },
+      mech:        { body: 0x6a5a3c, glow: 0xffa53a },
+      blackshark:  { body: 0x1c2a3c, glow: 0x3fa8ff },
+      supernova:   { body: 0x2a3f6c, glow: 0x6fd8ff },
+      apocalypse:  { body: 0xc6cad4, glow: 0xffd76a },
+      goldrose:    { body: 0x8a6a2c, glow: 0xffd86a },
+      xuanwu:      { body: 0x22382e, glow: 0x6fe0a0 },
+      white:       { body: 0xc4cad2, glow: 0xffe0a0 },
+      zhuque:      { body: 0x7a1c14, glow: 0xff7a2a },
+      fire91:      { body: 0x5c1c14, glow: 0xff6a1c },
+      tianlong:    { body: 0x2c1e1e, glow: 0xffd24d },
+      judge:       { body: 0xd4d8e2, glow: 0x7fb8ff },
+      aurora:      { body: 0x781818, glow: 0xff3a2a },
+      bzhuque:     { body: 0x6c1612, glow: 0xff5a2a },
+      coil:        { body: 0x5c6672, glow: 0xbfd8ff },
+      inferno:     { body: 0x6c4c1e, glow: 0xff8a2a },
+      thunder12:   { body: 0x2a303a, glow: 0x5fc8ff },
+      shura:       { body: 0x2c1a1a, glow: 0xff4a2a },
+      tianshen:    { body: 0xd0d4dc, glow: 0x6fd0ff },
+      qingtian:    { body: 0x36486a, glow: 0x6fd8ff },
+      longxiao:    { body: 0x581c16, glow: 0xff6a2a },
+      butterfly:   { body: 0x8a4a8c, glow: 0xff8ae0 }
     };
+    // 让新英雄级武器套用最贴合的基础枪型
+    const SIG_V = { shadow: 1, darksoldier: 1, qilin: 1, mech: 1, blackshark: 1, fire91: 3, white: 3, apocalypse: 0, tianlong: 0, judge: 0, aurora: 1, bzhuque: 1, coil: 2, thunder12: 1, shura: 1, tianshen: 1 };
     const sig = w.sig || null;
     const sigStyle = sig ? SIGS[sig] : null;
     // 皮肤色库：让每把枪主色各不相同（金属军械色系）
@@ -976,7 +1011,8 @@
 
     // 外形变体：独立哈希派生 0/1/2/3，让同类武器外观明显分化（告别千枪一面）
     const vRnd = NS.lcg(NS.hash32((w.id || w.name || 'x') + '::v'));
-    const v = Math.floor(vRnd() * 4); // 0..3
+    let v = Math.floor(vRnd() * 4); // 0..3
+    if (sig && SIG_V[sig] !== undefined) v = SIG_V[sig];
 
     function box(w2, h2, d2, mat, x, y, z, rx, ry, rz) {
       const m = new T.Mesh(boxGeo(w2, h2, d2), mat); m.position.set(x || 0, y || 0, z || 0);
@@ -1034,6 +1070,218 @@
     }
 
 
+    // 新增英雄级的标志性装饰件集合（在基础枪型之上叠加）
+    function wingPair(color, y, z, span, h, tilt, ox) {
+      const base = ox === undefined ? 0.07 : ox;
+      const k = 0.52;
+      const c0 = new T.Color(color);
+      const deep = c0.clone().multiplyScalar(0.62);
+      const wmat = new T.MeshStandardMaterial({ color: deep, emissive: c0, emissiveIntensity: 0.3, roughness: 0.4, metalness: 0.55, side: T.DoubleSide });
+      const wmat2 = new T.MeshStandardMaterial({ color: new T.Color(color).multiplyScalar(0.45), emissive: c0, emissiveIntensity: 0.22, roughness: 0.45, metalness: 0.55, side: T.DoubleSide });
+      const emat = new T.MeshBasicMaterial({ color: c0, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+      for (const sx of [-1, 1]) {
+        for (let i = 0; i < 2; i++) {
+          const ln = span * k * (1 - i * 0.34), hh = h * k * (1 - i * 0.3);
+          const w = new T.Mesh(boxGeo(ln, hh, 0.012), i ? wmat2 : wmat);
+          w.position.set(sx * (base + ln * 0.42 + i * 0.03), y + i * hh * 0.5, z - i * 0.012);
+          w.rotation.set(0.18, sx * 0.45, sx * (tilt + i * 0.42)); g.add(w);
+          const edge = new T.Mesh(boxGeo(ln * 0.7, 0.01, 0.014), emat);
+          edge.position.copy(w.position); edge.rotation.copy(w.rotation); edge.position.y -= hh * 0.32; g.add(edge);
+        }
+      }
+    }
+    const SIG_EXTRA = {
+      blackdragon() {
+        for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2.4; const s = new T.Mesh(sphGeo(0.031 - i * 0.0015, 8), matDark); s.position.set(Math.cos(a) * 0.062, 0.018 + Math.sin(a) * 0.062, 0.08 + i * 0.065); g.add(s); }
+        box(0.095, 0.08, 0.15, matDark, 0, 0.085, 0.68);
+        sigCone(0.02, 0.12, matGoldS, -0.035, 0.15, 0.63, -0.5, 0, 0.35); sigCone(0.02, 0.12, matGoldS, 0.035, 0.15, 0.63, -0.5, 0, -0.35);
+        energySphere(0.015, -0.032, 0.09, 0.757); energySphere(0.015, 0.032, 0.09, 0.757);
+        strip(0.018, 0.012, 0.5, 0, 0.072, 0.05); sigRing(0.86, 0.048, 0.012);
+      },
+      blackknight() {
+        box(0.1, 0.03, 0.3, matGoldS, 0, 0.064, 0.05);
+        for (const sx of [-1, 1]) {
+          sigCone(0.024, 0.28, matBladeS, sx * 0.105, 0.1, -0.06, 0, 0, sx * 1.15);
+          box(0.02, 0.016, 0.3, matGlowC, sx * 0.055, 0.04, 0.05);
+          box(0.016, 0.05, 0.05, matGoldS, sx * 0.06, 0.03, -0.02);
+        }
+        box(0.05, 0.05, 0.05, matGoldS2, 0, 0.1, 0.04);
+        sigRing(0.74, 0.038, 0.008);
+      },
+      death() {
+        const sc = new T.Mesh(new T.TorusGeometry(0.16, 0.02, 8, 14, Math.PI * 0.82), matBladeS); sc.position.set(0.06, 0.01, 0.58); sc.rotation.set(0.3, 0.5, 0.4); g.add(sc);
+        box(0.04, 0.04, 0.32, matDark, -0.02, 0.05, 0.5);
+        g.userData.core = energySphere(0.055, 0, 0.078, 0.1);
+        strip(0.016, 0.012, 0.44, 0.05, 0.03, 0.02); strip(0.016, 0.012, 0.44, -0.05, 0.03, 0.02); sigRing(0.8, 0.044, 0.01);
+      },
+      rose() {
+        for (let i = 0; i < 4; i++) {
+          const r = new T.Mesh(sphGeo(0.033, 10), energyMat(0xff7ab8, 1.25)); r.position.set((i % 2 ? 1 : -1) * 0.06, 0.095, -0.1 + i * 0.14); g.add(r);
+          const l = new T.Mesh(sphGeo(0.02, 8), energyMat(0x6be07a, 0.8)); l.position.set((i % 2 ? -1 : 1) * 0.056, 0.082, -0.08 + i * 0.14); g.add(l);
+        }
+        wingPair(0xff9ecb, 0.11, -0.12, 0.32, 0.2, 0.6);
+        strip(0.016, 0.012, 0.46, 0, 0.07, 0.03); sigRing(0.79, 0.04, 0.01);
+      },
+      wusheng() {
+        profile([[0.24, -0.05], [0.62, -0.03], [0.9, -0.045], [0.62, -0.072], [0.24, -0.078]], 0.018, matBladeS, 0, 0, 0, 0.003);
+        box(0.1, 0.03, 0.2, matGoldS, 0, 0.072, 0.02);
+        g.userData.core = energySphere(0.04, 0, 0.082, -0.06);
+        strip(0.018, 0.012, 0.46, 0.05, 0.035, 0.03); strip(0.018, 0.012, 0.46, -0.05, 0.035, 0.03); sigRing(0.8, 0.04, 0.01);
+      },
+      prism() {
+        const cols = [0x7df0ff, 0xff7ad8, 0xffe08a];
+        for (let i = 0; i < 3; i++) {
+          const c = new T.Mesh(new T.ConeGeometry(0.03, 0.12, 4), new T.MeshBasicMaterial({ color: cols[i], transparent: true, opacity: 0.78, blending: T.AdditiveBlending, depthWrite: false }));
+          c.position.set((i - 1) * 0.05, 0.118, 0.02 + i * 0.12); c.rotation.y = Math.PI / 4; g.add(c);
+          box(0.01, 0.012, 0.4, new T.MeshBasicMaterial({ color: cols[i] }), (i - 1) * 0.05, 0.067, 0.04);
+        }
+        sigRing(0.76, 0.04, 0.01);
+      },
+      azure() {
+        for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2.2; const s = new T.Mesh(sphGeo(0.028, 8), energyMat(0x36d6ff, 1.4)); s.position.set(Math.cos(a) * 0.06, 0.015 + Math.sin(a) * 0.06, 0.08 + i * 0.07); g.add(s); }
+        box(0.09, 0.075, 0.13, matBody, 0, 0.082, 0.69); sigCone(0.018, 0.14, matGoldS, 0, 0.17, 0.64, -0.4, 0, 0);
+        energySphere(0.015, -0.03, 0.092, 0.76); energySphere(0.015, 0.03, 0.092, 0.76);
+        strip(0.016, 0.01, 0.46, 0, 0.07, 0.03); sigRing(0.85, 0.046, 0.01);
+      },
+      dragonblood() {
+        for (const sx of [-1, 1]) { sigCone(0.024, 0.2, matGoldS, sx * 0.045, 0.17, 0.18, -0.3, 0, sx * -0.4); box(0.012, 0.012, 0.36, matGlowC, sx * 0.055, 0.03, 0.04); }
+        g.userData.core = energySphere(0.05, 0, 0.085, 0.0); g.userData.core.material.color.setHex(0xff3a3a);
+        strip(0.018, 0.012, 0.46, 0, 0.062, 0.03); sigRing(0.8, 0.04, 0.01);
+      },
+      shadow() {
+        profile([[-0.42, -0.04], [-0.4, -0.068], [0.0, -0.074], [0.3, -0.064], [0.5, -0.032], [0.28, -0.047], [0.0, -0.05], [-0.4, -0.032]], 0.016, matBladeS, 0, 0, 0, 0.003);
+        wingPair(0x5fc8ff, 0.125, -0.14, 0.34, 0.18, 0.55);
+        g.userData.core = energySphere(0.045, 0, 0.08, 0.02);
+        strip(0.016, 0.01, 0.46, 0, 0.066, 0.03); sigRing(0.82, 0.04, 0.01);
+      },
+      darksoldier() {
+        for (const sx of [-1, 1]) { sigCone(0.026, 0.26, matGoldS, sx * 0.052, 0.17, -0.02, 0.1, 0, sx * -0.55); box(0.03, 0.05, 0.04, matGoldS2, sx * 0.06, 0.09, -0.02); }
+        box(0.11, 0.022, 0.18, matGoldS, 0, 0.066, -0.02);
+        box(0.014, 0.02, 0.44, matGlowC, 0.054, 0.034, 0.05); box(0.014, 0.02, 0.44, matGlowC, -0.054, 0.034, 0.05);
+        g.userData.core = energySphere(0.04, 0, 0.082, 0.06); sigRing(0.8, 0.042, 0.01);
+      },
+      qilin() {
+        box(0.095, 0.085, 0.2, matGoldS, 0, 0.105, 0.3); box(0.075, 0.06, 0.15, matGoldS, 0, 0.1, 0.45); box(0.055, 0.03, 0.12, matGoldS2, 0, 0.072, 0.49);
+        for (const sx of [-1, 1]) { sigCone(0.026, 0.24, matGoldS, sx * 0.05, 0.2, 0.25, -0.55, 0, sx * -0.3); energySphere(0.017, sx * 0.036, 0.127, 0.47); }
+        g.userData.core = energySphere(0.036, 0, 0.11, 0.3);
+        strip(0.014, 0.012, 0.5, 0.05, 0.025, 0.02); strip(0.014, 0.012, 0.5, -0.05, 0.025, 0.02); sigRing(0.84, 0.042, 0.008);
+      },
+      mech() {
+        const gm = new T.MeshStandardMaterial({ color: 0xc89a4a, roughness: 0.35, metalness: 0.9 });
+        for (const zz of [0.08, 0.26]) { const gear = new T.Mesh(new T.TorusGeometry(0.055, 0.014, 6, 12), gm); gear.position.set(0.062, 0.02, zz); gear.rotation.y = Math.PI / 2; g.add(gear); }
+        for (let i = 0; i < 6; i++) box(0.018, 0.02, 0.02, gm, 0.066, 0.02 + Math.cos(i / 6 * 6.28) * 0.066, 0.26 + Math.sin(i / 6 * 6.28) * 0.066);
+        cyl(0.014, 0.014, 0.34, gm, -0.052, -0.02, 0.32, true);
+        g.userData.core = energySphere(0.04, 0.02, 0.08, -0.04);
+        strip(0.016, 0.012, 0.44, 0, 0.068, 0.02); sigRing(0.78, 0.04, 0.01);
+      },
+      blackshark() {
+        profile([[-0.2, 0.06], [-0.02, 0.19], [0.1, 0.2], [0.18, 0.075], [0.0, 0.06]], 0.022, matSteel, 0, 0, 0.02, 0.003);
+        for (let i = 0; i < 5; i++) sigCone(0.012, 0.05, matBladeS, -0.03 + (i % 2) * 0.06, 0.048, 0.62 + i * 0.02, Math.PI, 0, 0);
+        g.userData.core = energySphere(0.045, 0, 0.085, 0.06);
+        strip(0.018, 0.012, 0.46, 0.05, 0.03, 0.03); strip(0.018, 0.012, 0.46, -0.05, 0.03, 0.03); sigRing(0.82, 0.042, 0.01);
+      },
+      supernova() {
+        sigRing(0.76, 0.064, 0.01); sigRing(0.66, 0.045, 0.01);
+        for (let i = 0; i < 4; i++) box(0.012, 0.012, 0.26, matGlowC, 0, 0.07, 0.02, 0, i * Math.PI / 4, 0);
+        g.userData.core = energySphere(0.055, 0, 0.075, -0.02);
+        strip(0.016, 0.01, 0.46, 0, 0.066, 0.04);
+      },
+      apocalypse() {
+        wingPair(0xfff1c8, 0.14, -0.1, 0.42, 0.22, 0.5);
+        const halo = new T.Mesh(new T.TorusGeometry(0.075, 0.011, 8, 24), matGlowC); halo.rotation.x = Math.PI / 2; halo.position.set(0, 0.158, 0.12); g.add(halo);
+        g.userData.core = energySphere(0.045, 0, 0.085, -0.04);
+        strip(0.018, 0.012, 0.46, 0.05, 0.03, 0.03); strip(0.018, 0.012, 0.46, -0.05, 0.03, 0.03); sigRing(0.8, 0.04, 0.008);
+      },
+      goldrose() {
+        for (let i = 0; i < 4; i++) {
+          const r = new T.Mesh(sphGeo(0.034, 10), matGoldS); r.position.set((i % 2 ? 1 : -1) * 0.06, 0.095 - (i % 2) * 0.03, -0.06 + i * 0.15); g.add(r);
+          const l = new T.Mesh(boxGeo(0.05, 0.012, 0.03), energyMat(0x6be07a, 0.8)); l.position.set((i % 2 ? -1 : 1) * 0.062, 0.085 - (i % 2) * 0.03, -0.04 + i * 0.15); l.rotation.z = i % 2 ? 0.5 : -0.5; g.add(l);
+        }
+        g.userData.core = energySphere(0.04, 0, 0.085, 0.08);
+        strip(0.016, 0.012, 0.44, 0, 0.07, 0.03); sigRing(0.78, 0.04, 0.01);
+      },
+      xuanwu() {
+        for (let i = 0; i < 4; i++) { box(0.105, 0.02, 0.085, matGoldS2, 0, 0.072, -0.12 + i * 0.095); box(0.07, 0.03, 0.06, matDark, 0, 0.088, -0.12 + i * 0.095); }
+        for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; const s = new T.Mesh(sphGeo(0.022, 8), energyMat(0x6fe0a0, 1.2)); s.position.set(Math.cos(a) * 0.056, 0.02 + Math.sin(a) * 0.056, 0.56); g.add(s); }
+        g.userData.core = energySphere(0.042, 0, 0.08, 0.02);
+        strip(0.016, 0.012, 0.44, 0.05, 0.025, 0.03); strip(0.016, 0.012, 0.44, -0.05, 0.025, 0.03); sigRing(0.8, 0.04, 0.01);
+      },
+      white() {
+        wingPair(0xf0f4f8, 0.12, -0.12, 0.36, 0.18, 0.55);
+        g.userData.core = energySphere(0.042, 0, 0.082, 0.02);
+        strip(0.018, 0.012, 0.44, 0, 0.068, 0.03); sigRing(0.78, 0.042, 0.01);
+      },
+      zhuque() {
+        wingPair(0xff7a2a, 0.13, -0.13, 0.4, 0.24, 0.6);
+        box(0.08, 0.06, 0.16, matGoldS, 0, 0.1, 0.4); sigCone(0.02, 0.14, matGoldS, 0, 0.16, 0.34, -0.4, 0, 0);
+        g.userData.core = energySphere(0.045, 0, 0.1, -0.02);
+        strip(0.016, 0.012, 0.44, 0, 0.07, 0.03); sigRing(0.8, 0.042, 0.01);
+      },
+      fire91() {
+        for (let i = 0; i < 3; i++) sigCone(0.03, 0.22 + i * 0.05, energyMat(0xff7a2a, 1.7), (i - 1) * 0.05, 0.035, 0.66 + i * 0.02, Math.PI / 2 - 0.15, 0, 0);
+        g.userData.core = energySphere(0.045, 0, 0.06, 0.05);
+        strip(0.016, 0.012, 0.4, 0, 0.068, 0.03); sigRing(0.7, 0.035, 0.01);
+      },
+      tianlong() {
+        for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2.4; const s = new T.Mesh(sphGeo(0.024, 8), matGoldS); s.position.set(Math.cos(a) * 0.045, 0.012 + Math.sin(a) * 0.045, 0.34 + i * 0.075); g.add(s); }
+        box(0.085, 0.065, 0.14, matGoldS, 0, 0.035, 0.95);
+        sigCone(0.018, 0.11, matGoldS, -0.032, 0.085, 0.91, -0.5, 0, 0.4); sigCone(0.018, 0.11, matGoldS, 0.032, 0.085, 0.91, -0.5, 0, -0.4);
+        g.userData.core = energySphere(0.036, 0, 0.14, -0.22);
+        strip(0.014, 0.012, 0.46, 0, 0.05, 0.2); sigRing(1.12, 0.036, 0.01);
+      },
+      judge() {
+        wingPair(0xdfe8ff, 0.17, -0.16, 0.42, 0.24, 0.55);
+        const halo = new T.Mesh(new T.TorusGeometry(0.08, 0.011, 8, 24), matGlowC); halo.rotation.x = Math.PI / 2; halo.position.set(0, 0.205, 0.02); g.add(halo);
+        g.userData.core = energySphere(0.038, 0, 0.145, 0.14);
+        strip(0.014, 0.012, 0.5, 0, 0.058, 0.1); sigRing(1.12, 0.036, 0.01);
+      },
+      aurora() {
+        box(0.045, 0.045, 0.14, matDark, 0, -0.06, 0.72);
+        const beam = new T.Mesh(boxGeo(0.01, 0.01, 0.8), new T.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.65, blending: T.AdditiveBlending, depthWrite: false })); beam.position.set(0, -0.06, 1.14); g.add(beam);
+        for (const zz of [0.9, 0.98, 1.06]) box(0.06, 0.02, 0.03, matGlowC, 0, -0.05, zz);
+        g.userData.core = energySphere(0.04, 0, 0.15, -0.2);
+        strip(0.02, 0.014, 0.46, 0.066, 0.036, 0.0); strip(0.02, 0.014, 0.46, -0.066, 0.036, 0.0); sigRing(1.2, 0.05, 0.0);
+      },
+      bzhuque() {
+        wingPair(0xff5a2a, 0.16, -0.2, 0.46, 0.26, 0.6);
+        box(0.09, 0.07, 0.16, matGoldS, 0, 0.06, 0.2);
+        for (let i = 0; i < 4; i++) sigCone(0.03, 0.2 + i * 0.04, energyMat(0xff7a2a, 1.6), (i % 2 ? 1 : -1) * 0.08, 0.1 - i * 0.025, -0.08 - i * 0.05, -0.9, 0, (i % 2 ? 1 : -1) * 0.7);
+        g.userData.core = energySphere(0.05, 0, 0.15, -0.02);
+        strip(0.02, 0.014, 0.46, 0.066, 0.036, 0.0); strip(0.02, 0.014, 0.46, -0.066, 0.036, 0.0); sigRing(1.2, 0.05, 0.0);
+      },
+      coil() {
+        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2.6; const s = new T.Mesh(sphGeo(0.024, 8), matChrome); s.position.set(Math.cos(a) * 0.052, 0.012 + Math.sin(a) * 0.052, 0.28 + i * 0.06); g.add(s); }
+        box(0.085, 0.06, 0.14, matChrome, 0, 0.05, 0.94);
+        g.userData.core = energySphere(0.045, 0, 0.07, -0.06);
+        strip(0.016, 0.01, 0.4, 0, 0.072, 0.05); sigRing(1.04, 0.04, 0.01);
+      },
+      inferno() {
+        const drum = new T.Mesh(cylGeo(0.075, 0.075, 0.075, 18), matDark); drum.rotation.x = Math.PI / 2; drum.position.set(0, -0.11, 0.06); g.add(drum);
+        const drumR = new T.Mesh(new T.TorusGeometry(0.075, 0.012, 8, 22), matGoldS); drumR.position.set(0, -0.11, 0.1); g.add(drumR);
+        box(0.075, 0.06, 0.12, matGoldS, 0, 0.085, 0.42);
+        sigCone(0.018, 0.1, matGoldS, -0.028, 0.13, 0.38, -0.5, 0, 0.4); sigCone(0.018, 0.1, matGoldS, 0.028, 0.13, 0.38, -0.5, 0, -0.4);
+        g.userData.core = energySphere(0.042, 0, 0.09, -0.02);
+        strip(0.016, 0.012, 0.34, 0, 0.07, 0.02); sigRing(0.58, 0.034, 0.0);
+      },
+      thunder12() {
+        const drum = new T.Mesh(cylGeo(0.085, 0.085, 0.08, 18), matDark); drum.rotation.x = Math.PI / 2; drum.position.set(0, -0.1, 0.02); g.add(drum);
+        for (const zz of [0.0, 0.06]) { const dr = new T.Mesh(new T.TorusGeometry(0.085, 0.012, 8, 22), matGlowC); dr.position.set(0, -0.1, zz); g.add(dr); }
+        for (let i = 0; i < 4; i++) box(0.02, 0.022, 0.1, matGlowC, (i % 2 ? 1 : -1) * 0.07, 0.06, 0.3 + i * 0.06, 0, 0, (i % 2 ? 1 : -1) * 0.5);
+        g.userData.core = energySphere(0.045, 0, 0.075, -0.06); sigRing(0.78, 0.04, 0.0);
+      },
+      shura() {
+        profile([[0.1, -0.05], [0.36, -0.035], [0.44, -0.02], [0.34, -0.06], [0.1, -0.085]], 0.016, matBladeS, 0, 0, 0, 0.002);
+        g.userData.core = energySphere(0.036, 0, 0.056, -0.03); g.userData.core.material.color.setHex(0xff3a2a);
+        strip(0.014, 0.012, 16 * 0.01, 0, 0.045, 0.0);
+      },
+      tianshen() {
+        wingPair(0xffe0a0, 0.062, -0.06, 0.24, 0.12, 0.5, 0.11);
+        for (const sx of [-1, 1]) box(0.014, 0.02, 0.18, matGlowC, sx * 0.052, 0.03, 0.0);
+        box(0.05, 0.05, 0.05, matGoldS, 0, 0.062, -0.04);
+        g.userData.core = energySphere(0.036, 0, 0.06, 0.02);
+      }
+    };
+
     /* ============================================================
      * 经典旗舰武器专属建模（雷神 / 火麒麟 / M200-幻神 / 星神 / 毁灭 /
      * 屠龙 / 麒麟刺 / COP357 / 双持柯尔特 / 炼狱加特林）
@@ -1060,7 +1308,8 @@
       const m = new T.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); g.add(m); return m;
     }
     function sigRing(z, r, y) {
-      const ring = new T.Mesh(new T.TorusGeometry(r, 0.012, 8, 24), matGlowC);
+      const mat = new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false });
+      const ring = new T.Mesh(new T.TorusGeometry(r, 0.007, 8, 24), mat);
       ring.position.set(0, y || 0, z); g.add(ring); return ring;
     }
     function energySphere(r, x, y, z) {
@@ -1561,7 +1810,42 @@
       }
       case 'melee': {
         const n = w.name || '';
-        if (n.indexOf('太刀') >= 0 || n.indexOf('弯刀') >= 0 || n.indexOf('青龙') >= 0 || n.indexOf('砍刀') >= 0 || n.indexOf('军刀') >= 0) {
+        if (sig === 'qingtian') {
+          // 擎天：长柄 + 宽大铁锹铲头 + 蓝光刃缘
+          box(0.045, 0.5, 0.045, matWood2, 0, -0.16, 0);
+          box(0.06, 0.05, 0.07, matSteel, 0, 0.09, 0);
+          box(0.026, 0.3, 0.03, matSteel, 0, 0.24, 0);
+          box(0.25, 0.28, 0.028, matSteel, 0, 0.3, 0);
+          box(0.05, 0.3, 0.036, matGoldS2, 0, 0.3, 0);
+          box(0.22, 0.04, 0.036, matGoldS, 0, 0.44, 0);
+          box(0.2, 0.02, 0.034, matGlowC, 0, 0.175, 0);
+          strip(0.035, 0.22, 0.034, 0.112, 0.3, 0); strip(0.035, 0.22, 0.034, -0.112, 0.3, 0);
+          g.userData.core = energySphere(0.045, 0, -0.02, 0);
+        } else if (sig === 'longxiao') {
+          // 龙啸：长柄战斧 + 双月斧刃 + 龙首
+          box(0.05, 0.54, 0.05, matWood2, 0, -0.16, 0);
+          for (let i = 0; i < 4; i++) box(0.056, 0.014, 0.056, matGoldS, 0, -0.32 + i * 0.055, 0);
+          for (const sx of [-1, 1]) {
+            vprofile([[sx * 0.02, 0.2], [sx * 0.22, 0.16], [sx * 0.26, 0.08], [sx * 0.2, 0.0], [sx * 0.02, 0.05]], 0.034, matBladeS, 0, 0, 0, 0.004);
+            box(0.012, 0.16, 0.04, matGlowC, sx * 0.19, 0.08, 0, 0, 0, sx * 0.25);
+          }
+          box(0.1, 0.1, 0.085, matGoldS, 0, 0.23, 0);
+          sigCone(0.024, 0.2, matGoldS, -0.04, 0.34, 0, 0, 0, 0.45); sigCone(0.024, 0.2, matGoldS, 0.04, 0.34, 0, 0, 0, -0.45);
+          energySphere(0.02, -0.03, 0.25, 0.05); energySphere(0.02, 0.03, 0.25, 0.05);
+          g.userData.core = energySphere(0.05, 0, 0.08, 0);
+        } else if (sig === 'butterfly') {
+          // 炽芒蝶刃：双流光蝶翼刃 + 能量核心
+          for (const sx of [-1, 1]) {
+            vprofile([[sx * 0.02, 0.04], [sx * 0.13, 0.2], [sx * 0.2, 0.38], [sx * 0.15, 0.5], [sx * 0.07, 0.4], [sx * 0.02, 0.2]], 0.018, matBladeS, 0, 0, 0, 0.003);
+            strip(0.012, 0.26, 0.02, sx * 0.135, 0.3, 0.004);
+            const glowB = new T.Mesh(boxGeo(0.022, 0.3, 0.022), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.4, blending: T.AdditiveBlending, depthWrite: false }));
+            glowB.position.set(sx * 0.14, 0.3, 0.0); glowB.rotation.z = sx * -0.34; g.add(glowB);
+            box(0.05, 0.1, 0.05, matGoldS, sx * 0.055, 0.02, 0);
+          }
+          box(0.1, 0.04, 0.06, matGoldS2, 0, 0.0, 0);
+          box(0.05, 0.16, 0.05, matDark, 0, -0.1, 0);
+          g.userData.core = energySphere(0.05, 0, 0.03, 0.02);
+        } else if (n.indexOf('太刀') >= 0 || n.indexOf('弯刀') >= 0 || n.indexOf('青龙') >= 0 || n.indexOf('砍刀') >= 0 || n.indexOf('军刀') >= 0) {
           // 长刀：弧形刀刃 + 刀柄 + 护手
           const blade = new T.Mesh(boxGeo(0.055, 0.55, 0.02), steel(0xd4dee8, 0.22, 0.98));
           blade.position.set(0, 0.32, 0); blade.rotation.z = 0.25; g.add(blade);
@@ -1673,6 +1957,13 @@
       }
     }
 
+    /* ============================================================
+     * CF 端游英雄级武器扩展装饰
+     * 新增英雄级沿用所属类别的基础枪型（经 SIG_V 指定），
+     * 这里叠加各自的标志性部件：龙纹 / 羽翼 / 光刃 / 齿轮 / 弹鼓等
+     * ============================================================ */
+    if (!sigBuilt && sig && SIG_EXTRA[sig]) SIG_EXTRA[sig]();
+
     // 通用写实细节：机械瞄具（照门/准星护翼）、导轨齿、抛壳窗与枪机、拉机柄、机匣铆钉
     if (cat === 'rifle' || cat === 'smg' || cat === 'mg' || cat === 'shotgun') {
       const topY = 0.052;
@@ -1778,6 +2069,204 @@
     loader.load(url, (gltf) => {
       finalizeSoldier(gltf.scene || gltf, cb);
     }, undefined, () => { if (cb) cb(null); });
+  };
+
+  /* ============================================================
+   * 英雄角色服饰装饰 3D（大厅角色台佩戴 / 第一人称枪械挂饰）
+   * 角色高度按 2.08 归一：脚底 y=0，头顶约 y=2.0，正面朝 +Z
+   * ============================================================ */
+  M.buildLookDecos = function (look) {
+    const g = new T.Group();
+    look = look || {};
+    const mat = (col, rough, metal, emi, emiI) => {
+      const m = new T.MeshStandardMaterial({ color: col, roughness: rough === undefined ? 0.45 : rough, metalness: metal === undefined ? 0.3 : metal });
+      if (emi !== undefined) { m.emissive = new T.Color(emi); m.emissiveIntensity = emiI === undefined ? 0.8 : emiI; }
+      return m;
+    };
+    const glow = (col, op) => new T.MeshBasicMaterial({ color: col, transparent: true, opacity: op || 0.7, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+    const put = (geo, mt, x, y, z, rx, ry, rz, sx, sy, sz) => {
+      const m = new T.Mesh(geo, mt);
+      m.position.set(x || 0, y || 0, z || 0);
+      if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+      if (sx !== undefined || sy !== undefined || sz !== undefined) m.scale.set(sx || 1, sy || 1, sz || 1);
+      g.add(m); return m;
+    };
+    const bx = (w, h, d, mt, x, y, z, rx, ry, rz) => put(boxGeo(w, h, d), mt, x, y, z, rx, ry, rz);
+    const cy = (rt, rb, h, mt, x, y, z, rx, ry, rz, seg) => put(cylGeo(rt, rb, h, seg || 14), mt, x, y, z, rx, ry, rz);
+    const sp = (r, mt, x, y, z, sx, sy, sz) => put(sphGeo(r, 12), mt, x, y, z, 0, 0, 0, sx, sy, sz);
+    const tor = (r, t, mt, x, y, z, rx, ry, rz) => put(new T.TorusGeometry(r, t, 8, 24), mt, x, y, z, rx, ry, rz);
+
+    const HY = 1.9; // 头部中心高度
+
+    /* ----- 头饰 ----- */
+    const head = look.head;
+    if (head === 'head_bunny') {
+      const pink = mat(0xff9ecb, 0.5, 0.1, 0xff9ecb, 0.25), white = mat(0xfff2f8, 0.55, 0.05);
+      tor(0.155, 0.022, pink, 0, HY + 0.09, 0, Math.PI / 2, 0, 0);
+      for (const sx of [-1, 1]) {
+        const ear = sp(0.075, pink, sx * 0.085, HY + 0.3, -0.01, 0.62, 2.0, 0.5); ear.rotation.z = sx * -0.2;
+        const inn = sp(0.05, white, sx * 0.085, HY + 0.3, 0.02, 0.55, 1.9, 0.35); inn.rotation.z = sx * -0.2;
+      }
+    } else if (head === 'head_cap') {
+      const green = mat(0x5c7a4a, 0.6, 0.15), gold = mat(0xffd15a, 0.3, 0.85, 0xffd15a, 0.3);
+      cy(0.15, 0.165, 0.11, green, 0, HY + 0.12, 0, 0, 0, 0, 18);
+      bx(0.24, 0.028, 0.17, green, 0, HY + 0.07, 0.14);
+      sp(0.028, gold, 0, HY + 0.14, 0.155, 1, 1, 0.5);
+    } else if (head === 'head_santa') {
+      const red = mat(0xd8342a, 0.55, 0.1, 0xa01810, 0.4), white = mat(0xffffff, 0.7, 0.02, 0xffffff, 0.2);
+      cy(0.02, 0.16, 0.27, red, 0.03, HY + 0.22, -0.01, 0, 0, -0.28, 16);
+      tor(0.155, 0.04, white, 0, HY + 0.1, 0, Math.PI / 2, 0, 0);
+      sp(0.055, white, 0.11, HY + 0.35, 0.0);
+    } else if (head === 'head_cowboy') {
+      const brown = mat(0xa87a42, 0.65, 0.1), dark = mat(0x6a4322, 0.7, 0.1);
+      cy(0.13, 0.15, 0.17, brown, 0, HY + 0.16, 0, 0, 0, 0, 18);
+      cy(0.31, 0.33, 0.026, brown, 0, HY + 0.075, 0.01, 0, 0, 0, 24);
+      cy(0.152, 0.152, 0.03, dark, 0, HY + 0.1, 0, 0, 0, 0, 18);
+    } else if (head === 'head_crown') {
+      const gold = mat(0xffd15a, 0.25, 0.9, 0xffb030, 0.45), gem = mat(0xff4a5a, 0.2, 0.6, 0xff4a5a, 0.9);
+      cy(0.15, 0.16, 0.1, gold, 0, HY + 0.13, 0, 0, 0, 0, 18);
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI * 0.72 + i * (Math.PI * 1.44 / 4);
+        cy(0.001, 0.032, 0.09, gold, Math.sin(a) * 0.135, HY + 0.21, Math.cos(a) * 0.135, 0, 0, 0, 6);
+        sp(0.022, gem, Math.sin(a) * 0.14, HY + 0.13, Math.cos(a) * 0.14);
+      }
+    }
+
+    /* ----- 面饰 ----- */
+    const face = look.face;
+    if (face === 'face_shades') {
+      const dark = mat(0x141a28, 0.18, 0.75, 0x2a5a9a, 0.5), frame = mat(0x2a2a32, 0.35, 0.8);
+      for (const sx of [-1, 1]) {
+        bx(0.082, 0.046, 0.022, dark, sx * 0.066, HY + 0.02, 0.152, 0, sx * 0.12, 0);
+        bx(0.02, 0.02, 0.03, frame, sx * 0.155, HY + 0.03, 0.1, 0, 0, 0);
+      }
+      bx(0.036, 0.014, 0.02, frame, 0, HY + 0.032, 0.158);
+    } else if (face === 'face_mask') {
+      const grey = mat(0x8a9ab0, 0.6, 0.15);
+      put(rboxGeo(0.17, 0.115, 0.08, 0.03, 4), grey, 0, HY - 0.055, 0.13);
+      bx(0.02, 0.06, 0.03, grey, -0.09, HY - 0.03, 0.09);
+      bx(0.02, 0.06, 0.03, grey, 0.09, HY - 0.03, 0.09);
+    } else if (face === 'face_skull') {
+      const white = mat(0xe8e8e8, 0.55, 0.1), black = mat(0x101010, 0.5, 0.1);
+      put(rboxGeo(0.17, 0.125, 0.075, 0.03, 4), white, 0, HY - 0.05, 0.135);
+      for (const sx of [-1, 1]) { sp(0.026, black, sx * 0.045, HY - 0.035, 0.172, 1, 1.15, 0.4); }
+      bx(0.05, 0.014, 0.02, black, 0, HY - 0.085, 0.172);
+    } else if (face === 'face_gasmask') {
+      const olive = mat(0x6a7a42, 0.55, 0.25, 0x304018, 0.3), dark = mat(0x242a1c, 0.5, 0.5), lens = mat(0x4de0ff, 0.15, 0.5, 0x4de0ff, 1.2);
+      put(rboxGeo(0.2, 0.17, 0.11, 0.04, 4), olive, 0, HY - 0.03, 0.14);
+      for (const sx of [-1, 1]) {
+        cy(0.042, 0.042, 0.03, lens, sx * 0.06, HY + 0.035, 0.195, Math.PI / 2, 0, 0, 14);
+        cy(0.034, 0.038, 0.05, dark, sx * 0.062, HY - 0.085, 0.185, 0, 0, sx * 0.35, 12);
+      }
+      tor(0.155, 0.02, dark, 0, HY + 0.04, 0, Math.PI / 2, 0, 0);
+    } else if (face === 'face_eyepatch') {
+      const black = mat(0x1a1a1e, 0.5, 0.15), strap = mat(0x2a2a30, 0.6, 0.1);
+      bx(0.09, 0.075, 0.022, black, 0.066, HY + 0.022, 0.152, 0, 0, 0.1);
+      tor(0.157, 0.012, strap, 0, HY + 0.03, 0, Math.PI / 2, 0, 0.24);
+    }
+
+    /* ----- 背饰（双翼 / 推进翼）----- */
+    const back = look.back;
+    if (back) {
+      const BCOL = { back_angel: 0xfff1c8, back_devil: 0x8a2be2, back_flame: 0xff6a2a, back_thunder: 0x5fc8ff, back_mech: 0x7fb4ff }[back] || 0xbfe8ff;
+      const metal = back === 'back_mech' ? 0.85 : (back === 'back_devil' ? 0.55 : 0.25);
+      const wm = mat(BCOL, 0.32, metal, BCOL, back === 'back_angel' ? 0.35 : 0.85);
+      const wg = glow(BCOL, back === 'back_flame' ? 0.5 : 0.36);
+      if (back === 'back_mech') {
+        for (const sx of [-1, 1]) {
+          bx(0.08, 0.34, 0.04, mat(0x6a7a92, 0.3, 0.9), sx * 0.17, 1.42, -0.19, 0, 0, sx * -0.18);
+          bx(0.3, 0.075, 0.03, wm, sx * 0.34, 1.52, -0.21, 0, 0, sx * 0.42);
+          bx(0.26, 0.06, 0.03, wm, sx * 0.33, 1.38, -0.22, 0, 0, sx * -0.3);
+          cy(0.055, 0.07, 0.2, mat(0x3a465c, 0.35, 0.85), sx * 0.19, 1.26, -0.2, 0, 0, 0, 12);
+          cy(0.055, 0.055, 0.02, wg, sx * 0.19, 1.15, -0.2, 0, 0, 0, 12);
+        }
+        cy(0.07, 0.07, 0.08, mat(0x51607a, 0.35, 0.85), 0, 1.44, -0.18, Math.PI / 2, 0, 0, 12);
+      } else {
+        for (const sx of [-1, 1]) {
+          for (let i = 0; i < 4; i++) {
+            const a = 0.95 - i * 0.3;
+            const len = 0.6 - i * 0.075;
+            const cx = sx * (0.16 + Math.cos(a) * len * 0.5);
+            const cyy = 1.46 + Math.sin(a) * len * 0.5;
+            bx(len, 0.115 - i * 0.012, 0.032, wm, cx, cyy, -0.2 - i * 0.012, 0, 0, sx * a);
+            bx(len * 0.7, 0.035, 0.036, wg, cx + sx * 0.02, cyy - 0.03, -0.19 - i * 0.012, 0, 0, sx * a);
+          }
+          if (back === 'back_angel') sp(0.07, wm, sx * 0.2, 1.42, -0.2, 1, 1.4, 0.5);
+          if (back === 'back_devil') {
+            sp(0.085, mat(0x2a0a4a, 0.5, 0.5, 0x5a1aa0, 0.5), sx * 0.2, 1.4, -0.19, 1, 1.3, 0.5);
+          }
+        }
+      }
+    }
+
+    /* ----- 戒指 / 手环（右手腕，A-Pose 近似位置）----- */
+    const ring = look.ring;
+    if (ring) {
+      const RC = { ring_dragon: 0xff4a4a, ring_holy: 0xffd15a, ring_snake: 0xc8d6e6, ring_blood: 0xff7a3a, ring_angel: 0x9fe8ff }[ring] || 0xffd15a;
+      const rm = mat(RC, 0.25, 0.85, RC, 0.9);
+      tor(0.04, 0.012, rm, 0.16, 1.66, 0.21, Math.PI / 2, 0, 0.25);
+      sp(0.022, glow(RC, 0.85), 0.16, 1.68, 0.235);
+      if (ring === 'ring_angel') {
+        for (const sx of [-1, 1]) sp(0.028, rm, 0.16 + sx * 0.05, 1.685, 0.2, 1, 1.5, 0.4);
+      }
+    }
+    const br = look.bracelet;
+    if (br) {
+      const BC = { br_thunder: 0x5fc8ff, br_gold: 0xffd15a, br_gale: 0x6be07a }[br] || 0x5fc8ff;
+      const bm = mat(BC, 0.28, 0.85, BC, 0.8);
+      tor(0.058, 0.018, bm, 0.3, 1.56, 0.12, Math.PI / 2, 0, 0.4);
+      tor(0.059, 0.007, glow(BC, 0.7), 0.3, 1.56, 0.12, Math.PI / 2, 0, 0.4);
+    }
+
+    /* ----- 挂饰（腰间挂件）----- */
+    const charm = look.charm;
+    if (charm) {
+      const CC = { charm_cat: 0xffd15a, charm_dino: 0x6be07a, charm_dragon: 0xffb84d, charm_heart: 0xff6a9a }[charm] || 0xffd15a;
+      const cm = mat(CC, 0.4, 0.5, CC, 0.5);
+      const cx2 = -0.19, cy2 = 1.1, cz2 = 0.13;
+      bx(0.012, 0.1, 0.012, mat(0xc8c8d0, 0.3, 0.9), cx2, cy2 - 0.05, cz2);
+      sp(0.052, cm, cx2, cy2 - 0.13, cz2 + 0.01);
+      if (charm === 'charm_cat') {
+        for (const sx of [-1, 1]) cy(0.001, 0.022, 0.05, cm, cx2 + sx * 0.035, cy2 - 0.09, cz2 + 0.01, 0, 0, sx * -0.3, 6);
+      } else if (charm === 'charm_dino') {
+        for (let i = 0; i < 3; i++) cy(0.001, 0.016, 0.035, cm, cx2, cy2 - 0.11 - i * 0.022, cz2 - 0.04, 0.6, 0, 0, 6);
+      } else if (charm === 'charm_heart') {
+        sp(0.04, cm, cx2 - 0.03, cy2 - 0.12, cz2 + 0.01);
+        sp(0.04, cm, cx2 + 0.03, cy2 - 0.12, cz2 + 0.01);
+        cy(0.001, 0.045, 0.07, cm, cx2, cy2 - 0.16, cz2 + 0.01, 0, 0, 0, 8);
+      }
+    }
+    // 士兵 GLB 的正面为本地 -Z：整体翻转 180°，使正面装饰朝前、双翼位于背后
+    g.rotation.y = Math.PI;
+    return g;
+  };
+
+  // 第一人称枪械挂饰（挂在枪身护木一侧，随枪模一起摆动）
+  M.buildGunCharm = function (def) {
+    const g = new T.Group();
+    const col = new T.Color(def && def.color ? def.color : '#ffd15a');
+    const mMat = new T.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.55, emissive: col, emissiveIntensity: 0.5 });
+    const chain = new T.MeshStandardMaterial({ color: 0xc8c8d0, roughness: 0.3, metalness: 0.9 });
+    const gold = new T.MeshStandardMaterial({ color: 0xffe08a, roughness: 0.25, metalness: 0.9 });
+    const id = (def && def.id) || 'charm_cat';
+    const c1 = new T.Mesh(cylGeo(0.004, 0.004, 0.05, 6), chain); c1.position.set(0, -0.025, 0); g.add(c1);
+    if (id === 'charm_cat') {
+      const head = new T.Mesh(sphGeo(0.027, 12), mMat); head.position.set(0, -0.07, 0); head.scale.set(1.05, 0.95, 0.9); g.add(head);
+      for (const sx of [-1, 1]) { const ear = new T.Mesh(cylGeo(0.001, 0.014, 0.03, 6), mMat); ear.position.set(sx * 0.018, -0.042, 0); ear.rotation.z = sx * -0.25; g.add(ear); }
+      const bell = new T.Mesh(sphGeo(0.01, 8), gold); bell.position.set(0, -0.1, 0.012); g.add(bell);
+    } else if (id === 'charm_dino') {
+      const head = new T.Mesh(sphGeo(0.026, 12), mMat); head.position.set(0, -0.065, 0); head.scale.set(1.15, 0.9, 0.9); g.add(head);
+      for (let i = 0; i < 3; i++) { const sp2 = new T.Mesh(cylGeo(0.001, 0.009, 0.022, 6), mMat); sp2.position.set(0, -0.045 - i * 0.013, -0.018); sp2.rotation.x = 0.5; g.add(sp2); }
+    } else if (id === 'charm_dragon') {
+      const head = new T.Mesh(cylGeo(0.024, 0.014, 0.06, 8), mMat); head.position.set(0, -0.075, 0); g.add(head);
+      for (const sx of [-1, 1]) { const horn = new T.Mesh(cylGeo(0.001, 0.008, 0.035, 6), mMat); horn.position.set(sx * 0.014, -0.04, 0); horn.rotation.z = sx * 0.5; g.add(horn); }
+      const eye = new T.Mesh(sphGeo(0.007, 8), new T.MeshBasicMaterial({ color: 0xffe08a })); eye.position.set(0, -0.072, 0.02); g.add(eye);
+    } else {
+      const h1 = new T.Mesh(sphGeo(0.02, 10), mMat); h1.position.set(-0.013, -0.068, 0); g.add(h1);
+      const h2 = new T.Mesh(sphGeo(0.02, 10), mMat); h2.position.set(0.013, -0.068, 0); g.add(h2);
+      const h3 = new T.Mesh(cylGeo(0.001, 0.024, 0.04, 8), mMat); h3.position.set(0, -0.088, 0); g.add(h3);
+    }
+    return g;
   };
 
   // 供 three-world.js 复用的底层构建工具（几何缓存/材质/画布纹理）

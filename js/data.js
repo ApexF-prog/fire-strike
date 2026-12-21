@@ -86,6 +86,40 @@
     { id: 'hero_cop357', name: 'COP 357-猎魔', cat: 'pistol', dmg: 44, rpm: 560, mag: 4, reload: 0.85, spread: 0.014, range: 24, move: 1.04, skills: ['fastdraw', 'crit'], sig: 'cop', flagship: true, desc: '四管袖珍重炮。四发齐装，近中距离爆发极高。' },
     { id: 'hero_coltpair', name: '柯尔特-双持', cat: 'pistol', dmg: 32, rpm: 620, mag: 24, reload: 1.3, spread: 0.014, range: 24, move: 1.02, skills: ['fastdraw', 'steady'], sig: 'colt', flagship: true, desc: '双持柯尔特。24 发大容量，快拔双枪压制。' },
     { id: 'hero_gatlinghell', name: '加特林-炼狱', cat: 'mg', dmg: 36, rpm: 880, mag: 200, reload: 2.6, spread: 0.020, range: 36, move: 0.74, skills: ['bigmag', 'crit'], sig: 'gatling', flagship: true, desc: '炼狱火神炮。200 发弹链持续倾泻，弹幕即炼狱。' },
+
+    /* ---- CF 端游英雄级武器（V标）全收录：原创建模与特效 ---- */
+    { id: 'hero_m4blackdragon', name: 'M4A1-黑龙', cat: 'rifle', dmg: 40, rpm: 720, mag: 38, reload: 1.05, spread: 0.008, range: 47, move: 0.95, skills: ['penetrate', 'crit'], sig: 'blackdragon', flagship: true, desc: '黑龙盘踞枪身。暗黑龙鳞附体，穿甲连射附带暴击。' },
+    { id: 'hero_m4blackknight', name: 'M4A1-黑骑士', cat: 'rifle', dmg: 40, rpm: 700, mag: 38, reload: 1.05, spread: 0.008, range: 46, move: 0.95, skills: ['fastreload', 'crit'], sig: 'blackknight', flagship: true, desc: '暗夜骑士。银翼护手与骑士纹章，换弹如风、枪枪致命。' },
+    { id: 'hero_m4death', name: 'M4A1-死神', cat: 'rifle', dmg: 41, rpm: 720, mag: 38, reload: 1.0, spread: 0.008, range: 45, move: 0.95, skills: ['vamp', 'fastreload'], sig: 'death', flagship: true, desc: '死神镰刃。收割灵魂的紫色冥火，击杀吸取生命。' },
+    { id: 'hero_m4rose', name: 'M4A1-玫瑰精灵', cat: 'rifle', dmg: 38, rpm: 720, mag: 36, reload: 1.05, spread: 0.008, range: 46, move: 0.96, skills: ['fastreload', 'steady'], sig: 'rose', flagship: true, desc: '玫瑰精灵。粉金花藤缠绕枪管，换弹轻盈、弹道稳健。' },
+    { id: 'hero_m4wusheng', name: 'M4A1-武圣', cat: 'rifle', dmg: 42, rpm: 680, mag: 35, reload: 1.1, spread: 0.008, range: 46, move: 0.95, skills: ['crit', 'lifesteal'], sig: 'wusheng', flagship: true, desc: '武圣关羽。青龙偃月刃加身，暴击嗜血、威震华夏。' },
+    { id: 'hero_m4prism', name: 'M4A1-千变', cat: 'rifle', dmg: 40, rpm: 700, mag: 36, reload: 1.05, spread: 0.008, range: 46, move: 0.95, skills: ['fastreload', 'movespeed'], sig: 'prism', flagship: true, desc: '幻彩棱镜。流转七色棱光，换弹迅捷、身法轻盈。' },
+    { id: 'hero_m4azure', name: 'M4A1-青龙', cat: 'rifle', dmg: 41, rpm: 700, mag: 38, reload: 1.05, spread: 0.008, range: 47, move: 0.95, skills: ['penetrate', 'fastreload'], sig: 'azure', flagship: true, desc: '青龙出海。青蓝龙鳞电光缠绕，穿甲弹贯穿敌阵。' },
+    { id: 'hero_m4dragonblood', name: 'M4A1-龙血', cat: 'rifle', dmg: 42, rpm: 680, mag: 38, reload: 1.08, spread: 0.008, range: 46, move: 0.94, skills: ['lifesteal', 'crit'], sig: 'dragonblood', flagship: true, desc: '龙血沸腾。赤金龙角耸立机匣，嗜血暴击越战越勇。' },
+    { id: 'hero_akshadow', name: 'AK47-无影', cat: 'rifle', dmg: 48, rpm: 600, mag: 38, reload: 1.15, spread: 0.010, range: 45, move: 0.93, skills: ['penetrate', 'headshot'], sig: 'shadow', flagship: true, desc: '无影无声。幻影光刃藏于枪口，穿甲爆头一击制敌。' },
+    { id: 'hero_akdarksoldier', name: 'AK47-黑武士', cat: 'rifle', dmg: 47, rpm: 620, mag: 38, reload: 1.15, spread: 0.010, range: 45, move: 0.93, skills: ['crit', 'lifesteal'], sig: 'darksoldier', flagship: true, desc: '黑武士铠甲。紫电武士兜鍪加身，暴击嗜血横扫千军。' },
+    { id: 'hero_akkylin', name: 'AK47-麒麟', cat: 'rifle', dmg: 46, rpm: 600, mag: 38, reload: 1.2, spread: 0.010, range: 45, move: 0.93, skills: ['steady', 'crit'], sig: 'qilin', flagship: true, desc: '金麟现世。火麒麟同源之金麟座驾，沉稳暴击。' },
+    { id: 'hero_akmech', name: 'AK47-机械迷城', cat: 'rifle', dmg: 45, rpm: 640, mag: 40, reload: 1.15, spread: 0.010, range: 45, move: 0.93, skills: ['bigmag', 'steady'], sig: 'mech', flagship: true, desc: '蒸汽机械。黄铜齿轮咬合机匣，弹匣扩容火力不断。' },
+    { id: 'hero_akblackshark', name: 'AK47-黑鲨', cat: 'rifle', dmg: 46, rpm: 620, mag: 38, reload: 1.15, spread: 0.010, range: 45, move: 0.93, skills: ['vamp', 'fastreload'], sig: 'blackshark', flagship: true, desc: '深海黑鲨。锯齿背鳍破浪而出，嗜血换弹迅猛。' },
+    { id: 'hero_an94supernova', name: 'AN94-超新星', cat: 'rifle', dmg: 42, rpm: 660, mag: 38, reload: 1.05, spread: 0.008, range: 47, move: 0.95, skills: ['steady', 'fastreload'], sig: 'supernova', flagship: true, desc: '超新星爆发。枪口星环吞吐湛蓝星焰，点射稳准。' },
+    { id: 'hero_ak12apoc', name: 'AK12-天启', cat: 'rifle', dmg: 41, rpm: 680, mag: 36, reload: 1.05, spread: 0.008, range: 46, move: 0.95, skills: ['crit', 'fastreload'], sig: 'apocalypse', flagship: true, desc: '天启降临。圣白羽翼与金色天环展开，暴击制敌。' },
+    { id: 'hero_qbzgoldrose', name: 'QBZ03-金色蔷薇', cat: 'rifle', dmg: 40, rpm: 700, mag: 36, reload: 1.05, spread: 0.008, range: 46, move: 0.95, skills: ['crit', 'steady'], sig: 'goldrose', flagship: true, desc: '金色蔷薇绽放。鎏金花瓣镶满枪身，华贵而致命。' },
+    { id: 'hero_m14xuanwu', name: 'M14EBR-玄武', cat: 'rifle', dmg: 43, rpm: 620, mag: 38, reload: 1.15, spread: 0.009, range: 46, move: 0.94, skills: ['steady', 'lifesteal'], sig: 'xuanwu', flagship: true, desc: '玄武神兽。玄甲龟盾护体，沉稳嗜血不动如山。' },
+    { id: 'hero_scarwhite', name: 'ScarLight-白虎', cat: 'rifle', dmg: 40, rpm: 680, mag: 36, reload: 1.05, spread: 0.008, range: 46, move: 0.95, skills: ['crit', 'fastreload'], sig: 'white', flagship: true, desc: '白虎啸风。白虎纹章银白流光，迅捷暴击。' },
+    { id: 'hero_hk417zhuque', name: 'HK417-朱雀', cat: 'rifle', dmg: 44, rpm: 600, mag: 36, reload: 1.2, spread: 0.009, range: 47, move: 0.93, skills: ['headshot', 'crit'], sig: 'zhuque', flagship: true, desc: '朱雀焚天。赤焰羽翼掠过枪膛，爆头暴击焚尽敌阵。' },
+    { id: 'hero_9a91fire', name: '9A-91-烈火', cat: 'rifle', dmg: 34, rpm: 760, mag: 30, reload: 1.1, spread: 0.012, range: 36, move: 0.96, skills: ['movespeed', 'steady'], sig: 'fire91', flagship: true, desc: '烈火疾行。轻巧枪身裹挟烈焰，疾步稳射。' },
+    { id: 'hero_awmtianlong', name: 'AWM-天龙', cat: 'sniper', dmg: 130, rpm: 50, mag: 8, reload: 1.6, spread: 0.001, range: 70, move: 0.86, skills: ['headshot', 'penetrate'], sig: 'tianlong', flagship: true, desc: '天龙狙神。金龙缠绕瞄准镜，爆头穿甲一枪入魂。' },
+    { id: 'hero_awmjudge', name: 'AWM-裁决', cat: 'sniper', dmg: 132, rpm: 50, mag: 8, reload: 1.65, spread: 0.001, range: 70, move: 0.85, skills: ['crit', 'penetrate'], sig: 'judge', flagship: true, desc: '裁决之翼。圣白羽翼与光环映照镜片，裁决众生。' },
+    { id: 'hero_barrettaurora', name: 'Barrett-极光', cat: 'sniper', dmg: 165, rpm: 42, mag: 10, reload: 2.0, spread: 0.001, range: 74, move: 0.76, skills: ['penetrate', 'fastreload'], sig: 'aurora', flagship: true, desc: '极光重炮。红色激光瞄准与超长弹匣，重狙连发不绝。' },
+    { id: 'hero_barrettzhuque', name: 'Barrett-朱雀', cat: 'sniper', dmg: 162, rpm: 44, mag: 6, reload: 2.1, spread: 0.001, range: 74, move: 0.76, skills: ['penetrate', 'crit'], sig: 'bzhuque', flagship: true, desc: '朱雀重狙。火羽裹挟弹头，一击贯穿暴击。' },
+    { id: 'hero_rpkcoil', name: 'RPK-盘龙', cat: 'mg', dmg: 38, rpm: 760, mag: 170, reload: 2.4, spread: 0.018, range: 38, move: 0.78, skills: ['bigmag', 'steady'], sig: 'coil', flagship: true, desc: '银龙盘绕。银龙缠绕枪管，超长弹链持续压制。' },
+    { id: 'hero_thomsoninferno', name: '汤姆逊-烈龙', cat: 'smg', dmg: 30, rpm: 900, mag: 60, reload: 1.3, spread: 0.016, range: 26, move: 0.97, skills: ['movespeed', 'vamp'], sig: 'inferno', flagship: true, desc: '烈龙呼啸。弹鼓喷吐烈焰，疾步嗜血近战之王。' },
+    { id: 'hero_aa12thunder', name: 'AA12-雷霆', cat: 'shotgun', dmg: 18, rpm: 95, mag: 12, reload: 1.8, spread: 0.095, range: 16, pellets: 12, move: 0.9, skills: ['ricochet', 'crit'], sig: 'thunder12', flagship: true, desc: '雷霆霰弹。蓝电缠绕弹鼓，全自动弹幕倾泻。' },
+    { id: 'hero_deagleshura', name: '沙鹰-修罗', cat: 'pistol', dmg: 46, rpm: 440, mag: 9, reload: 1.0, spread: 0.014, range: 26, move: 1.03, skills: ['fastdraw', 'crit'], sig: 'shura', flagship: true, desc: '修罗之刃。黑红冥火与刺刀加身，副武器中的死神。' },
+    { id: 'hero_deagletianshen', name: '沙鹰-天神', cat: 'pistol', dmg: 42, rpm: 480, mag: 12, reload: 1.0, spread: 0.014, range: 26, move: 1.03, skills: ['fastdraw', 'steady'], sig: 'tianshen', flagship: true, desc: '天神下凡。白金羽翼与圣光纹路，快拔稳射。' },
+    { id: 'hero_qingtian', name: '擎天', cat: 'melee', dmg: 118, rpm: 140, mag: 0, reload: 0, spread: 0, range: 2.7, move: 1.06, skills: ['movespeed', 'crit'], sig: 'qingtian', flagship: true, desc: '擎天铁锹。开天巨铲横扫千军，范围极大。' },
+    { id: 'hero_longxiao', name: '龙啸', cat: 'melee', dmg: 112, rpm: 160, mag: 0, reload: 0, spread: 0, range: 2.5, move: 1.06, skills: ['movespeed', 'lifesteal'], sig: 'longxiao', flagship: true, desc: '龙啸战斧。赤金龙首战斧劈山断岳，嗜血回生。' },
+    { id: 'hero_butterfly', name: '炽芒蝶刃', cat: 'melee', dmg: 90, rpm: 220, mag: 0, reload: 0, spread: 0, range: 2.0, move: 1.09, skills: ['movespeed', 'fastdraw'], sig: 'butterfly', flagship: true, desc: '蝶刃双舞。流光双刃疾如蝶翼，攻速冠绝近战。' },
   ];
 
   /* 生成器：按类别 + 稀有度生成武器，LCG 确定性差异化 */
@@ -479,10 +513,98 @@
     return out;
   }
 
+
+  /* ---------- 英雄级角色（CF 端游命运级 / 英雄级角色） ---------- */
+  const CHARACTERS = [
+    { id: 'judgement', name: '审判者', en: 'JUDGEMENT', rarity: '命运级', color: '#7fd0ff', accent: '#ffe08a', desc: '首款英雄级角色，审判人间罪恶。应急踢腿、暗影利刃与灵魂武者三绝加身。', traits: ['应急攻击', '暗影利刃', '灵魂武者'], bonus: { armor: 0, speed: 0.02 } },
+    { id: 'zero', name: '零', en: 'ZERO', rarity: '命运级', color: '#ffe08a', accent: '#ff9a4a', desc: '沉睡于意识深处的战斗本能，爆破模式女王。防摔、免疫己方手雷。', traits: ['防摔', '免疫己方手雷', '暗影利刃'], bonus: { armor: 10, speed: 0.01 } },
+    { id: 'kui', name: '葵', en: 'KUI', rarity: '命运级', color: '#c87bff', accent: '#7fd0ff', desc: '神秘口罩下的生化克星，变身鬼才与表情大师，灵魂武者形态亮白夺目。', traits: ['变身鬼才', '表情大师', '灵魂武者'], bonus: { armor: 0, speed: 0.03 } },
+    { id: 'sakura', name: '樱', en: 'SAKURA', rarity: '命运级', color: '#ff8fb0', accent: '#fff1c8', desc: '医疗兵樱，挑战模式的守护天使，精神强化缩短闪光并锁住子弹。', traits: ['应急攻击', '精神强化', '挑战强化'], bonus: { armor: 0, speed: 0.02 } },
+    { id: 'hitomi', name: '瞳', en: 'HITOMI', rarity: '命运级', color: '#5fd8ff', accent: '#ffd15a', desc: '双形态角色，保卫者为女、潜伏者为男。专为挑战模式而生。', traits: ['双形态', '挑战强化', '暗影利刃'], bonus: { armor: 5, speed: 0.02 } },
+    { id: 'butterfly', name: '蝴蝶', en: 'BUTTERFLY', rarity: '英雄级', color: '#ffd15a', accent: '#7fd0ff', desc: '东方文化雕琢的全能英雄，闪现突进、防闪防摔、免疫手雷。', traits: ['闪现', '防闪防摔', '免疫己方手雷'], bonus: { armor: 10, speed: 0.04 } },
+    { id: 'angel', name: '天使', en: 'ANGEL', rarity: '英雄级', color: '#bfe8ff', accent: '#ffe08a', desc: '大天使之力加身的守护者，圣光庇佑队友。', traits: ['灵魂武者', '防摔', '圣光庇佑'], bonus: { armor: 10, speed: 0.02 } },
+    { id: 'avenger', name: '复仇者', en: 'AVENGER', rarity: '英雄级', color: '#ff6a5a', accent: '#ffb84d', desc: '生化战场上的复仇烈焰，强大的猎杀本能。', traits: ['生化强化', '攻击强化', '暗影利刃'], bonus: { armor: 5, speed: 0.03 } },
+    { id: 'fallen', name: '堕天使', en: 'FALLEN', rarity: '英雄级', color: '#b06bff', accent: '#ff6a9a', desc: '堕入暗影的天使，迅捷的暗夜猎手。', traits: ['暗影利刃', '移速强化', '防摔'], bonus: { armor: 0, speed: 0.04 } },
+    { id: 'phantom', name: '幻影', en: 'PHANTOM', rarity: '英雄级', color: '#9ab6ff', accent: '#5fd8ff', desc: '来无影去无踪的幽灵战士，潜行与突袭的化身。', traits: ['幽灵潜行', '暗影利刃', '移速强化'], bonus: { armor: 0, speed: 0.04 } },
+    { id: 'thunder', name: '雷霆', en: 'THUNDER', rarity: '英雄级', color: '#5fc8ff', accent: '#ffe08a', desc: '雷霆部队特别小组，专精生化怪物，暴走时间延长。', traits: ['暴走延长', '防摔', '攻击强化'], bonus: { armor: 10, speed: 0.02 } },
+    { id: 'whiteshark', name: '白鲨', en: 'WHITE SHARK', rarity: '英雄级', color: '#8fe0ff', accent: '#ffffff', desc: '海域最强特勤，水下作战与高速突进。', traits: ['水下作战', '移速强化', '防摔'], bonus: { armor: 0, speed: 0.05 } },
+    { id: 'mandala', name: '曼陀罗', en: 'MANDALA', rarity: '英雄级', color: '#ff9a6a', accent: '#ffd15a', desc: '队伍的核心领袖，领袖光环增益全队。', traits: ['领袖光环', '护甲强化', '幸运加成'], bonus: { armor: 15, speed: 0.01 } },
+    { id: 'pandora', name: '潘多拉', en: 'PANDORA', rarity: '英雄级', color: '#ff7ad8', accent: '#7fd0ff', desc: '魔盒中苏醒的战士，潜能爆发越战越强。', traits: ['潜能爆发', '挑战强化', '暗影利刃'], bonus: { armor: 5, speed: 0.03 } },
+    { id: 'lan', name: '兰', en: 'LAN', rarity: '英雄级', color: '#ffb0d0', accent: '#ffe08a', desc: '东方武者，身法飘逸，刀法如风。', traits: ['东方武者', '闪避强化', '移速强化'], bonus: { armor: 0, speed: 0.04 } },
+    { id: 'longer', name: '龙儿', en: 'LONGER', rarity: '英雄级', color: '#ff9a4a', accent: '#ffe08a', desc: '龙族血脉的继承者，爆发力惊人。', traits: ['龙血觉醒', '暴击强化', '防摔'], bonus: { armor: 5, speed: 0.03 } },
+    { id: 'kong', name: '空', en: 'KONG', rarity: '英雄级', color: '#8cf0ff', accent: '#ffd15a', desc: '甜美声线的天才少女，挑战模式的全能助手。', traits: ['挑战强化', '精神强化', '暗影利刃'], bonus: { armor: 0, speed: 0.02 } },
+    { id: 'ironrider', name: '铁骑', en: 'IRON RIDER', rarity: '英雄级', color: '#a9b8cc', accent: '#ffd15a', desc: '高军衔专属重装铁骑，钢铁洪流不可阻挡。', traits: ['重甲强化', '防摔', '领袖光环'], bonus: { armor: 20, speed: 0.0 } },
+    { id: 'jinge', name: '金戈', en: 'JIN GE', rarity: '英雄级', color: '#ffd15a', accent: '#ff7a3a', desc: '金戈铁马，气吞万里如虎，冲锋陷阵的猛将。', traits: ['重甲强化', '突进强化', '暴击强化'], bonus: { armor: 10, speed: 0.02 } },
+    { id: 'queen', name: '女皇', en: 'QUEEN', rarity: '英雄级', color: '#ff6ab0', accent: '#ffd15a', desc: '加冕战场的女皇，华丽而危险的统治者。', traits: ['皇家威仪', '攻击强化', '移速强化'], bonus: { armor: 5, speed: 0.03 } },
+  ];
+  const charMap = {};
+  CHARACTERS.forEach(c => { charMap[c.id] = c; });
+
+  /* ---------- 服饰装饰（头饰 / 面饰 / 背饰 / 戒指 / 手环 / 挂饰 / 喷漆 / 名片 / 击杀图标 / 聊天气泡 / 头像框） ---------- */
+  const DECO_CATS = [
+    { id: 'head', name: '头饰', icon: '♛' },
+    { id: 'face', name: '面饰', icon: '☼' },
+    { id: 'back', name: '背饰', icon: '✦' },
+    { id: 'ring', name: '戒指', icon: '◎' },
+    { id: 'bracelet', name: '手环', icon: '◉' },
+    { id: 'charm', name: '挂饰', icon: '❖' },
+    { id: 'spray', name: '喷漆', icon: '✎' },
+    { id: 'card', name: '名片', icon: '▤' },
+    { id: 'killicon', name: '击杀图标', icon: '✹' },
+    { id: 'bubble', name: '聊天气泡', icon: '◗' },
+    { id: 'frame', name: '头像框', icon: '⬡' },
+  ];
+  const DECOS = [
+    { id: 'head_bunny', name: '兔耳发箍', cat: 'head', rarity: 2, color: '#ff9ecb', desc: '粉白兔耳，软萌与战力并存。' },
+    { id: 'head_cap', name: '特战军帽', cat: 'head', rarity: 1, color: '#6a8a5a', desc: '佣兵制式军帽，低调干练。' },
+    { id: 'head_santa', name: '圣诞红帽', cat: 'head', rarity: 2, color: '#ff5a5a', desc: '节日限定，白色绒边暖意十足。' },
+    { id: 'head_cowboy', name: '西部牛仔帽', cat: 'head', rarity: 2, color: '#c89a5a', desc: '荒野镖客的经典标志。' },
+    { id: 'head_crown', name: '黄金王冠', cat: 'head', rarity: 4, color: '#ffd15a', desc: '尊贵王冠，璀璨夺目。' },
+    { id: 'face_shades', name: '黑超墨镜', cat: 'face', rarity: 2, color: '#4a5a7a', desc: '冷峻墨镜，气场全开。' },
+    { id: 'face_mask', name: '战术口罩', cat: 'face', rarity: 1, color: '#8a9ab0', desc: '防尘战术口罩，神秘感十足。' },
+    { id: 'face_skull', name: '骷髅面巾', cat: 'face', rarity: 3, color: '#e8e8e8', desc: '骷髅图案面巾，凶狠凌厉。' },
+    { id: 'face_gasmask', name: '防毒面具', cat: 'face', rarity: 3, color: '#7a8a4a', desc: '生化战场必备，双眼泛着幽光。' },
+    { id: 'face_eyepatch', name: '独眼眼罩', cat: 'face', rarity: 2, color: '#2a2a2a', desc: '独眼佣兵的沧桑勋章。' },
+    { id: 'back_angel', name: '天使之翼', cat: 'back', rarity: 4, color: '#fff1c8', desc: '圣白羽翼展开，圣洁光辉。' },
+    { id: 'back_devil', name: '恶魔之翼', cat: 'back', rarity: 4, color: '#b03aff', desc: '暗紫蝠翼，邪魅狂狷。' },
+    { id: 'back_flame', name: '烈焰之翼', cat: 'back', rarity: 3, color: '#ff6a2a', desc: '火焰凝成的双翼，热浪逼人。' },
+    { id: 'back_thunder', name: '雷霆之翼', cat: 'back', rarity: 3, color: '#5fc8ff', desc: '电光炸裂，雷翼轰鸣。' },
+    { id: 'back_mech', name: '机械飞翼', cat: 'back', rarity: 3, color: '#8fb4ff', desc: '钢铁推进翼，科技感十足。' },
+    { id: 'ring_dragon', name: '魔龙戒指', cat: 'ring', rarity: 3, color: '#ff4a4a', desc: '魔龙之眼镶嵌，灼热红光。' },
+    { id: 'ring_holy', name: '圣龙戒指', cat: 'ring', rarity: 3, color: '#ffd15a', desc: '圣龙鳞片铸就，金辉流转。' },
+    { id: 'ring_snake', name: '银蛇戒指', cat: 'ring', rarity: 2, color: '#c8d6e6', desc: '银蛇盘绕指节，冷冽寒光。' },
+    { id: 'ring_blood', name: '血阳戒指', cat: 'ring', rarity: 2, color: '#ff7a3a', desc: '血阳宝石，赤焰内蕴。' },
+    { id: 'ring_angel', name: '天使之翼戒', cat: 'ring', rarity: 4, color: '#9fe8ff', desc: '羽翼环抱的圣戒，治愈光辉。' },
+    { id: 'br_thunder', name: '雷霆手环', cat: 'bracelet', rarity: 3, color: '#5fc8ff', desc: '电弧跳跃的战术手环。' },
+    { id: 'br_gold', name: '黄金手环', cat: 'bracelet', rarity: 2, color: '#ffd15a', desc: '纯金打造，低调奢华。' },
+    { id: 'br_gale', name: '疾风手环', cat: 'bracelet', rarity: 2, color: '#6be07a', desc: '轻如疾风，灵动飘逸。' },
+    { id: 'charm_cat', name: '幸运猫挂饰', cat: 'charm', rarity: 2, color: '#ffd15a', desc: '招财幸运猫，枪边的吉祥物。' },
+    { id: 'charm_dino', name: '小恐龙玩偶', cat: 'charm', rarity: 2, color: '#6be07a', desc: '晃来晃去的小恐龙，火力全开。' },
+    { id: 'charm_dragon', name: '龙头挂饰', cat: 'charm', rarity: 4, color: '#ffb84d', desc: '金龙首级挂饰，霸气外露。' },
+    { id: 'charm_heart', name: '爱心挂饰', cat: 'charm', rarity: 1, color: '#ff6a9a', desc: '粉红爱心，甜酷反差。' },
+    { id: 'spray_victory', name: '胜利喷漆', cat: 'spray', rarity: 2, color: '#ffd15a', desc: '大大的 V 字胜利手势。' },
+    { id: 'spray_cf', name: 'CF 喷漆', cat: 'spray', rarity: 1, color: '#ff7a3a', desc: '经典穿越火线徽标喷漆。' },
+    { id: 'spray_flame', name: '烈焰喷漆', cat: 'spray', rarity: 3, color: '#ff6a2a', desc: '熊熊烈焰图案，燃爆战场。' },
+    { id: 'spray_shark', name: '鲨鱼喷漆', cat: 'spray', rarity: 3, color: '#5fc8ff', desc: '血盆大口的鲨鱼，嘲讽拉满。' },
+    { id: 'card_gold', name: '黑金名片', cat: 'card', rarity: 3, color: '#ffd15a', desc: '黑金配色，沉稳尊贵。' },
+    { id: 'card_flame', name: '烈焰名片', cat: 'card', rarity: 2, color: '#ff6a2a', desc: '跃动火焰背景，热血沸腾。' },
+    { id: 'card_thunder', name: '雷霆名片', cat: 'card', rarity: 2, color: '#5fc8ff', desc: '雷云密布，电光四射。' },
+    { id: 'kill_gold', name: '黄金爆头', cat: 'killicon', rarity: 3, color: '#ffd15a', desc: '金色爆头图标，一击封喉。' },
+    { id: 'kill_flame', name: '烈焰击杀', cat: 'killicon', rarity: 2, color: '#ff6a2a', desc: '火焰包裹的击杀标识。' },
+    { id: 'kill_thunder', name: '雷霆击杀', cat: 'killicon', rarity: 2, color: '#5fc8ff', desc: '闪电撕裂的击杀标识。' },
+    { id: 'bubble_gold', name: '鎏金气泡', cat: 'bubble', rarity: 3, color: '#ffd15a', desc: '鎏金边框聊天气泡。' },
+    { id: 'bubble_flame', name: '烈焰气泡', cat: 'bubble', rarity: 2, color: '#ff6a2a', desc: '火焰尾迹气泡。' },
+    { id: 'frame_gold', name: '黄金头像框', cat: 'frame', rarity: 3, color: '#ffd15a', desc: '鎏金浮雕头像框。' },
+    { id: 'frame_thunder', name: '雷霆头像框', cat: 'frame', rarity: 2, color: '#5fc8ff', desc: '电光环绕头像框。' },
+  ];
+  const decoMap = {};
+  DECOS.forEach(d => { decoMap[d.id] = d; });
+
   const wb = buildWeapons();
   Object.assign(NS, {
     RARITY, SKILLS, CAT_BASE, CAT_ORDER,
     weaponList: wb.list, weapons: wb.map,
     MAPS, buildMap, genProps, bombSites, RANKS, MODES, MISSION_POOL, ACTIVITIES, GACHA, MILITARY_RANKS, xpForLevel,
+    CHARACTERS, charMap, DECOS, DECO_CATS, decoMap,
   });
 })();

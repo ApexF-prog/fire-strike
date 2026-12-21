@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"><title>角色与装饰</title><link rel="stylesheet" href="../style.css"></head>
+<body>
+<div id="lobby" style="display:flex">
+  <header id="cf-top">
+    <div class="cf-brand"><span class="cf-logo">CF</span><span class="cf-name">穿越火线<em>CROSSFIRE</em></span></div>
+    <nav id="cf-nav">
+      <button data-nav="home" class="on">大厅</button>
+      <button data-nav="arsenal">个人仓库</button>
+      <button data-nav="chars">角色</button>
+      <button data-nav="decos">装饰</button>
+      <button data-nav="gacha">幸运抽奖</button>
+      <button data-nav="shop">商城</button>
+      <button data-nav="pass">火线通行证</button>
+      <button data-nav="event">赛事中心</button>
+    </nav>
+    <div class="cf-topside">
+      <span class="cf-coin cfp"><i>CF</i><b id="cfp">0</b></span>
+      <span class="cf-coin gp"><i>G</i><b id="gp">0</b></span>
+      <span class="cf-coin dm"><i>◆</i><b id="diamond">0</b></span>
+    </div>
+  </header>
+  <div id="cf-sub">
+    <div class="cf-sub-l"><span class="cf-lv-badge" id="cf-lv-num">31</span><b class="cf-lv-name" id="cf-lv-name">列兵</b><span class="cf-active">赛季活跃记录 <b id="cf-active-time">0分钟0秒</b></span></div>
+    <div class="cf-sub-c"><button class="on" data-nav="home">匹配大厅</button><button data-nav="mode">房间大厅</button></div>
+    <div class="cf-sub-r"><span id="cf-channel">频道 1 · 新兵训练营</span></div>
+  </div>
+  <main id="screen"></main>
+  <footer id="cf-bottom">
+    <div class="cf-ch-tabs"><span>全部</span><span>世界</span><span>战队</span><span>系统</span></div>
+    <div class="cf-ticker"><div id="cf-ticker-track"></div></div>
+    <div class="cf-foot-r"><span id="fps-label">FPS 60</span></div>
+  </footer>
+</div>
+<div id="cf-modepick" class="cf-modal" style="display:none"></div>
+<div id="toast"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  NS.save = NS.loadSave();
+  NS.Eco.ensureStarter();
+  NS.Eco.ensureMissions();
+  var h = location.hash && location.hash.length > 1 ? location.hash.slice(1) : 'home';
+  // 可选：通过 hash 形如 #home?char=kui&head=head_crown 指定测试外观
+  var parts = h.split('?');
+  h = parts[0];
+  if (parts[1]) {
+    parts[1].split('&').forEach(function (kv) {
+      var p = kv.split('=');
+      var k = decodeURIComponent(p[0]), v = decodeURIComponent(p[1] || '');
+      if (k === 'char') NS.Eco.setChar(v);
+      else if (k.length) NS.Eco.setDeco(k, v);
+    });
+  }
+  if (h === 'decos') {
+    var dm = (parts[1] || '').match(/cat=(\w+)/);
+  }
+  NS.UI.init();
+  NS.UI.show(h);
+  if (h === 'decos' && parts[1]) {
+    var m = parts[1].match(/cat=(\w+)/);
+    if (m) { var tab = document.querySelector('[data-dcat="' + m[1] + '"]'); if (tab) tab.click(); }
+  }
+  setTimeout(function () { document.title = 'DONE'; }, 500);
+</script>
+</body></html>

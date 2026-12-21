@@ -48,11 +48,11 @@
   let curScreen = 'home';
   let cfBag = 1, cfEquipTab = 'equip', cfRankTab = 'rank', cfMatchMode = 'bomb', cfMatchMap = '', cfTeam = 'b';
   const cfPassClaimed = {};
-  const PAGE_TITLES = { mode: '模式选择', arsenal: '个人仓库', gacha: '幸运抽奖', checkin: '每日签到', mission: '每日任务', activity: '限时活动', rank: '排位信息', shop: '商城', pass: '火线通行证', event: '赛事中心' };
+  const PAGE_TITLES = { mode: '模式选择', arsenal: '个人仓库', chars: '英雄角色', decos: '服饰装饰', gacha: '幸运抽奖', checkin: '每日签到', mission: '每日任务', activity: '限时活动', rank: '排位信息', shop: '商城', pass: '火线通行证', event: '赛事中心' };
   const NAV_FNS = {
     home: () => renderHome(), mode: renderMode, arsenal: renderArsenal, gacha: renderGacha,
     checkin: renderCheckin, mission: renderMission, activity: renderActivity, rank: renderRank,
-    shop: renderShop, pass: renderPass, event: renderEvent,
+    shop: renderShop, pass: renderPass, event: renderEvent, chars: renderChars, decos: renderDecos,
   };
 
   function topbar() {
@@ -66,6 +66,8 @@
     set('lobby-rank', info.tier);
     set('cf-lv-num', String(30 + s.level));
     set('cf-lv-name', NS.Eco.rankName() + ' · ' + s.name);
+    const badge = $('cf-lv-num'), fr = NS.Eco.deco ? NS.Eco.deco('frame') : null;
+    if (badge && fr) badge.style.boxShadow = '0 0 0 2px ' + fr.color + ', 0 0 .7em ' + fr.color + '99';
     const at = $('cf-active-time');
     if (at) {
       const sec = Math.floor(s.stats.playTime || 0) + (s.stats.matches || 0) * 135;
@@ -87,6 +89,8 @@
     else el.innerHTML = `<div class="cf-page-bar"><button class="cf-back" data-nav="home">◂ 返回大厅</button><span class="cf-page-title">${PAGE_TITLES[screen] || ''}</span><span class="cf-page-sub">CROSSFIRE · ${NS.save.name}</span></div>` + body;
     if (screen === 'home') bindHome(el);
     if (screen === 'arsenal') bindArsenal(el);
+    if (screen === 'chars') bindChars(el);
+    if (screen === 'decos') bindDecos(el);
     if (screen === 'gacha') bindGacha(el);
     if (screen === 'mode') bindMode(el);
     if (screen === 'checkin') bindCheckin(el);
@@ -130,7 +134,9 @@
   }
   function teamSlotsHtml() {
     const nm = NS.save.name || '战士';
-    let html = `<div class="cf-tslot me" title="${nm}">${nm.slice(0, 1)}</div>`;
+    const fr = NS.Eco.deco ? NS.Eco.deco('frame') : null;
+    const style = fr ? ` style="border-color:${fr.color};box-shadow:0 0 .5em ${fr.color}88"` : '';
+    let html = `<div class="cf-tslot me" title="${nm}"${style}>${nm.slice(0, 1)}</div>`;
     for (let i = 0; i < 4; i++) html += `<div class="cf-tslot">＋</div>`;
     return html;
   }
@@ -207,6 +213,16 @@
 
   function renderHome() {
     const s = NS.save.stats || {};
+    const ch = NS.Eco.char();
+    const chB = ch.bonus || { armor: 0, speed: 0 };
+    const cardD = NS.Eco.deco ? NS.Eco.deco('card') : null;
+    const lookChips = ['head', 'face', 'back', 'ring', 'bracelet', 'charm'].map(k => {
+      const d = NS.Eco.deco ? NS.Eco.deco(k) : null;
+      if (!d) return '';
+      const c = NS.DECO_CATS.find(x => x.id === k) || { icon: '✦' };
+      return `<span style="border-color:${d.color}77;color:${d.color}"><i>${c.icon}</i>${d.name}</span>`;
+    }).join('');
+    const namecard = cardD ? `<div class="cf-namecard" style="border-color:${cardD.color};background:linear-gradient(90deg, ${cardD.color}66, rgba(8, 20, 48, .25))"><span>${NS.save.name || '战士'}</span><em>${cardD.name}</em></div>` : '';
     const bags = [1, 2, 3, 4, 5, 6, 7].map(k => `<button data-bag="${k}" class="${k === cfBag ? 'on' : ''}">${k}</button>`).join('');
     const itemTab = cfEquipTab === 'item';
     const equipBody = itemTab
@@ -233,7 +249,10 @@
       </aside>
 
       <section class="cf-center">
-        <div class="cf-char-head"><i>✦</i><b>铁血先锋</b><em>· 佣兵纪元</em></div>
+        <div class="cf-char-head"><i>✦</i><b style="color:${ch.color}">${ch.name}</b><em>· ${ch.rarity} · ${ch.en}</em></div>
+        ${namecard}
+        <div class="cf-char-links"><button data-nav="chars">更换角色</button><button data-nav="decos">服饰装饰</button></div>
+        ${lookChips ? `<div class="cf-look-chips">${lookChips}</div>` : ''}
         <div class="cf-holo"></div>
         <div class="cf-stage-shadow"></div>
         <canvas id="cf-stage"></canvas>
@@ -241,7 +260,7 @@
           <button class="cf-tag ${cfTeam === 'b' ? 'on' : ''}" data-cfteam="b"><i>◆</i>潜伏者</button>
           <button class="cf-tag ${cfTeam === 'a' ? 'on' : ''}" data-cfteam="a"><i>◆</i>保卫者</button>
         </div>
-        <div class="cf-char-meta"><span>角色 · 铁血先锋</span><span>品质 · 永久</span><span>战绩 ${s.kills || 0} 杀 / ${s.wins || 0} 胜</span></div>
+        <div class="cf-char-meta"><span>角色 · ${ch.name}</span><span>${ch.rarity}</span><span>护甲 +${chB.armor || 0} / 移速 +${Math.round((chB.speed || 0) * 100)}%</span><span>战绩 ${s.kills || 0} 杀 / ${s.wins || 0} 胜</span></div>
       </section>
 
       <aside class="cf-right">
@@ -328,11 +347,13 @@
   function buildTicker() {
     const tr = $('cf-ticker-track'); if (!tr) return;
     const heroes = NS.weaponList.filter(w => w.isHero).map(w => w.name);
+    const chars = (NS.CHARACTERS || []).map(c => c.name);
     const names = ['夜刃', '孤狼', '刀锋', '疾风', '冷月', '战狼', '烈火', '幽灵', '铁血', '雷霆'];
     const maps = Object.keys(NS.MAPS).map(k => NS.MAPS[k].name);
     const msgs = [];
     for (let i = 0; i < 6; i++) {
       if (i % 2 === 0) msgs.push(`<span>恭喜 <b>${NS.pick(names)}${NS.rndInt(10, 99)}</b> 在 幸运抽奖 中获得 <em>${NS.pick(heroes)}</em></span>`);
+      else if (i % 4 === 1 && chars.length) msgs.push(`<span>恭喜 <b>${NS.pick(names)}${NS.rndInt(10, 99)}</b> 解锁英雄角色 <em>${NS.pick(chars)}</em>，闪耀战场！</span>`);
       else msgs.push(`<span>系统：<b>${NS.pick(names)}${NS.rndInt(10, 99)}</b> 在 ${NS.pick(maps)} 完成 ${NS.rndInt(3, 9)} 连杀，主宰战场！</span>`);
     }
     const row = msgs.join('');
@@ -354,9 +375,52 @@
         <button class="cf-shop-buy" data-buy="${w.id}" data-price="${price(w.rarity)}" ${owned ? 'disabled' : ''}>${owned ? '已拥有' : '购买'}</button>
       </div>`;
     }).join('');
-    return `<div class="cf-shop-bar"><span>今日热卖 · 稀有以上武器限时上架</span><b>金币 <i>${NS.fmt(NS.save.gp)}</i></b></div><div class="cf-shop-grid">${items}</div>`;
+    const chars = NS.CHARACTERS.slice(0, 8).map(c => {
+      const owned = NS.Eco.hasChar(c.id);
+      const p = c.rarity === '命运级' ? 3880 : 2880;
+      return `<div class="cf-shop-item" style="border-color:${c.color}55">
+        <div class="cf-shop-art cf-shop-ava" style="background:radial-gradient(circle at 35% 28%, ${c.accent}, ${c.color} 62%, #08142c)">${c.name.slice(0, 1)}</div>
+        <div class="cf-shop-name" style="color:${c.color}">${c.name}</div>
+        <div class="cf-shop-type">${c.rarity} · ${c.en}</div>
+        <div class="cf-shop-price">${NS.fmt(p)} 钻石</div>
+        <button class="cf-shop-buy" data-buychar="${c.id}" data-price="${p}" ${owned ? 'disabled' : ''}>${owned ? '已拥有' : '购买'}</button>
+      </div>`;
+    }).join('');
+    const decos = NS.DECOS.filter(d => d.rarity >= 3).slice(0, 12).map(d => {
+      const owned = NS.Eco.hasDeco(d.id);
+      const p = d.rarity >= 4 ? 1880 : 980;
+      const cat = NS.DECO_CATS.find(c => c.id === d.cat);
+      return `<div class="cf-shop-item" style="border-color:${d.color}55">
+        <div class="cf-shop-art cf-shop-deco" style="color:${d.color}"><i>${cat ? cat.icon : '✦'}</i></div>
+        <div class="cf-shop-name" style="color:${d.color}">${d.name}</div>
+        <div class="cf-shop-type">${cat ? cat.name : ''} · ${NS.RARITY[d.rarity].name}</div>
+        <div class="cf-shop-price">${NS.fmt(p)} 金币</div>
+        <button class="cf-shop-buy" data-buydeco="${d.id}" data-price="${p}" ${owned ? 'disabled' : ''}>${owned ? '已拥有' : '购买'}</button>
+      </div>`;
+    }).join('');
+    return `<div class="cf-shop-bar"><span>今日热卖 · 稀有以上武器限时上架</span><b>金币 <i>${NS.fmt(NS.save.gp)}</i></b></div><div class="cf-shop-grid">${items}</div>
+      <div class="cf-shop-bar"><span>英雄角色 · 命运级 / 英雄级角色永久上架</span><b>钻石 <i>${NS.fmt(NS.save.diamond)}</i></b></div><div class="cf-shop-grid">${chars}</div>
+      <div class="cf-shop-bar"><span>极品装饰 · 头饰 / 面饰 / 背饰 / 挂饰与专属外观</span><b>金币 <i>${NS.fmt(NS.save.gp)}</i></b></div><div class="cf-shop-grid">${decos}</div>`;
   }
   function bindShop(el) {
+    el.querySelectorAll('[data-buychar]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.buychar, p = +b.dataset.price, c = NS.charMap[id];
+      if (!c || NS.Eco.hasChar(id)) return;
+      if (!NS.Eco.spendDiamond(p)) { UI.toast('钻石不足，先去打几局吧'); return; }
+      NS.save.characters[id] = { owned: 1 }; NS.saveSave(NS.save);
+      UI.toast('购买成功：' + c.name);
+      if (NS.Audio.gacha) NS.Audio.gacha(3);
+      UI.show('shop');
+    }));
+    el.querySelectorAll('[data-buydeco]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.buydeco, p = +b.dataset.price, d = NS.decoMap[id];
+      if (!d || NS.Eco.hasDeco(id)) return;
+      if (!NS.Eco.spendGp(p)) { UI.toast('金币不足，先去打几局吧'); return; }
+      NS.save.decos[id] = { owned: 1 }; NS.saveSave(NS.save);
+      UI.toast('购买成功：' + d.name);
+      if (NS.Audio.gacha) NS.Audio.gacha(3);
+      UI.show('shop');
+    }));
     el.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.buy, price = +b.dataset.price, w = NS.weapons[id];
       if (!w || NS.Eco.hasWeapon(id)) return;
@@ -463,8 +527,15 @@
     const ring2 = new T.Mesh(new T.RingGeometry(0.9, 0.93, 72), new T.MeshBasicMaterial({ color: 0x7fc4ff, transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false }));
     ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.012; scene.add(ring2);
     const grp = new T.Group(); scene.add(grp);
+    const decoGrp = new T.Group(); grp.add(decoGrp);
     const token = {};
-    stage3D = { renderer, scene, cam, grp, canvas, raf: 0, model: null, t: 0, rim, rim2, ring, ring2, token, fallback: 0, onResize: null, baseRot: Math.PI / 2 + 0.32 };
+    stage3D = { renderer, scene, cam, grp, decoGrp, canvas, raf: 0, model: null, t: 0, rim, rim2, ring, ring2, token, fallback: 0, onResize: null, baseRot: Math.PI / 2 + 0.32 };
+    // 角色外观：服饰装饰（头饰 / 面饰 / 背饰 / 戒指 / 手环 / 挂饰）+ 角色主题光环色
+    try {
+      const dg = NS.Models3D && NS.Models3D.buildLookDecos ? NS.Models3D.buildLookDecos(NS.save.look || {}) : null;
+      if (dg) decoGrp.add(dg);
+    } catch (e) {}
+    if (NS.Eco && NS.Eco.char) { const ch0 = NS.Eco.char(); if (ch0 && ch0.color) ring2.material.color.set(ch0.color); }
     const place = (m) => {
       if (!stage3D || stage3D.token !== token) return;
       if (stage3D.model) grp.remove(stage3D.model);
@@ -507,6 +578,8 @@
       if (stage3D.model) {
         stage3D.model.rotation.y = stage3D.baseRot + Math.sin(t * 0.5) * 0.48;
         stage3D.model.position.y = Math.sin(t * 1.4) * 0.01;
+        decoGrp.rotation.y = stage3D.model.rotation.y;
+        decoGrp.position.y = stage3D.model.position.y;
       }
       ring.rotation.z = t * 0.35;
       ring.material.opacity = 0.42 + Math.sin(t * 2.2) * 0.16;
@@ -515,6 +588,104 @@
       stage3D.raf = requestAnimationFrame(loop);
     };
     stage3D.raf = requestAnimationFrame(loop);
+  }
+
+  /* ---------- 英雄角色 ---------- */
+  function renderChars() {
+    const cur = NS.Eco.char();
+    const curB = cur.bonus || { armor: 0, speed: 0 };
+    const cards = NS.CHARACTERS.map(c => {
+      const owned = NS.Eco.hasChar(c.id);
+      const eq = cur.id === c.id;
+      const b = c.bonus || { armor: 0, speed: 0 };
+      return `<div class="cf-charcard ${eq ? 'on' : ''}" data-char="${c.id}" style="--ca:${c.color};--cb:${c.accent};border-color:${eq ? c.color : c.color + '44'}">
+        <div class="cf-cc-top">
+          <div class="cf-char-ava" style="background:radial-gradient(circle at 35% 28%, ${c.accent}, ${c.color} 62%, #08142c)">${c.name.slice(0, 1)}</div>
+          <div class="cf-cc-id">
+            <b style="color:${c.color}">${c.name}</b>
+            <span class="cf-cc-en">${c.en}</span>
+            <em class="cf-cc-rar ${c.rarity === '命运级' ? 'destiny' : ''}">${c.rarity}</em>
+          </div>
+        </div>
+        <p class="cf-cc-desc">${c.desc}</p>
+        <div class="cf-cc-traits">${(c.traits || []).map(t => `<span>${t}</span>`).join('')}</div>
+        <div class="cf-cc-bonus"><span>护甲加成 <b>+${b.armor || 0}</b></span><span>移速加成 <b>+${Math.round((b.speed || 0) * 100)}%</b></span></div>
+        <button class="cf-cc-btn" data-setchar="${c.id}" ${eq ? 'disabled' : ''}>${eq ? '当前使用' : (owned ? '装备角色' : '未拥有')}</button>
+      </div>`;
+    }).join('');
+    return `<div class="cf-cur-char" style="border-color:${cur.color}66">
+        <div class="cf-cur-ava" style="background:radial-gradient(circle at 35% 28%, ${cur.accent}, ${cur.color} 62%, #08142c)">${cur.name.slice(0, 1)}</div>
+        <div class="cf-cur-info">
+          <span class="cf-cur-tag">当前角色</span>
+          <b style="color:${cur.color}">${cur.name} <i>${cur.en}</i></b>
+          <p>${cur.desc}</p>
+          <div class="cf-cc-traits">${(cur.traits || []).map(t => `<span>${t}</span>`).join('')}</div>
+        </div>
+        <div class="cf-cur-bonus">
+          <div><span>护甲上限</span><b>${100 + (curB.armor || 0)}</b></div>
+          <div><span>移速加成</span><b>+${Math.round((curB.speed || 0) * 100)}%</b></div>
+          <div><span>角色品质</span><b>${cur.rarity}</b></div>
+          <div><span>角色数量</span><b>${NS.CHARACTERS.length}</b></div>
+        </div>
+      </div>
+      <div class="cf-char-grid">${cards}</div>`;
+  }
+  function bindChars(el) {
+    el.querySelectorAll('[data-setchar]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.setchar;
+      if (!NS.Eco.hasChar(id)) { UI.toast('该角色尚未拥有'); return; }
+      if (NS.Eco.setChar(id)) {
+        if (NS.Audio.gacha) NS.Audio.gacha(2);
+        UI.toast('已切换角色：' + NS.charMap[id].name);
+        UI.show('chars');
+      }
+    }));
+  }
+
+  /* ---------- 服饰装饰 ---------- */
+  let decoCat = 'head';
+  function renderDecos() {
+    const cat = NS.DECO_CATS.find(c => c.id === decoCat) || NS.DECO_CATS[0];
+    const list = NS.DECOS.filter(d => d.cat === cat.id);
+    const eqCount = NS.DECO_CATS.filter(c => NS.Eco.deco(c.id)).length;
+    const tabs = NS.DECO_CATS.map(c => {
+      const eq = NS.Eco.deco(c.id);
+      return `<button class="cat-tab ${c.id === cat.id ? 'active' : ''} ${eq ? 'has-on' : ''}" data-dcat="${c.id}"><i>${c.icon}</i>${c.name}${eq ? '<em>已佩戴</em>' : ''}</button>`;
+    }).join('');
+    const cards = list.map(d => {
+      const r = NS.RARITY[d.rarity] || NS.RARITY[1];
+      const cur = NS.Eco.deco(d.cat);
+      const eq = !!cur && cur.id === d.id;
+      const owned = NS.Eco.hasDeco(d.id);
+      return `<div class="cf-deco-card ${eq ? 'on' : ''}" style="--dc:${d.color};border-color:${eq ? d.color : d.color + '44'}">
+        <div class="cf-dc-art" style="color:${d.color}"><i>${cat.icon}</i></div>
+        <div class="cf-dc-top"><b style="color:${d.color}">${d.name}</b><span class="cf-dc-rar" style="background:${r.color}">${r.name}</span></div>
+        <p class="cf-dc-desc">${d.desc}</p>
+        <button class="cf-dc-btn" data-deco="${d.id}" ${!owned ? 'disabled' : ''}>${eq ? '卸下' : (owned ? '佩戴' : '未拥有')}</button>
+      </div>`;
+    }).join('');
+    return `<div class="cf-deco-head">
+        <div class="cf-deco-title"><b>我的装扮</b><span>已佩戴 <i>${eqCount}</i> / ${NS.DECO_CATS.length} 项 · 头饰 / 面饰 / 背饰 / 戒指 / 手环 / 挂饰会实时出现在角色大厅，挂饰还会挂在枪身；喷漆 / 名片 / 击杀图标 / 聊天气泡 / 头像框用于大厅与战场展示。</span></div>
+      </div>
+      <div class="cat-tabs cf-deco-tabs">${tabs}</div>
+      <div class="cf-deco-grid">${cards}</div>`;
+  }
+  function bindDecos(el) {
+    el.querySelectorAll('[data-dcat]').forEach(b => b.addEventListener('click', () => {
+      decoCat = b.dataset.dcat;
+      UI.show('decos');
+    }));
+    el.querySelectorAll('[data-deco]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.deco;
+      if (b.disabled) { UI.toast('该装饰尚未拥有'); return; }
+      if (NS.Eco.toggleDeco(id)) {
+        const d = NS.decoMap[id];
+        const on = NS.save.look[d.cat] === id;
+        if (NS.Audio.click) NS.Audio.click();
+        UI.toast((on ? '已佩戴：' : '已卸下：') + d.name);
+        UI.show('decos');
+      }
+    }));
   }
 
   /* ---------- 模式选择 ---------- */
@@ -845,6 +1016,7 @@
           <div class="stat"><b>${res.diamond}</b><span>钻石</span></div>
         </div>
         <div class="r-reward">+${res.xp} 经验${res.leveled ? ' · ⬆️ 升级！' : ''}${res.rankChange ? ' · 排位 ' + (res.rankChange > 0 ? '+' : '') + res.rankChange : ''}${res.weekend ? ' · 周末双倍生效' : ''}</div>
+        ${(function () { const sp = NS.Eco && NS.Eco.deco ? NS.Eco.deco('spray') : null; return sp && res.won ? `<div class="r-spray" style="color:${sp.color};border-color:${sp.color}66"><i>✎</i>${sp.name} · 胜利喷涂已留在战场</div>` : ''; })()}
         <div class="r-btns"><button class="big-btn" onclick="NS.startMatch('${NS.G ? NS.G.mode : 'tdm'}')">再来一局</button><button class="big-btn ghost" onclick="NS.endToLobby()">返回大厅</button></div>
       </div>`;
   };
@@ -857,7 +1029,10 @@
     d.className = 'kf' + (opt.ally ? ' ally' : '');
     const isMe = killer === '你';
     if (opt.hs) d.classList.add('head');
-    d.innerHTML = `<span class="k">${killer}</span>${opt.hs ? '<span class="hs">爆头</span>' : ''}<span class="wpn">${weapon || '—'}</span><span class="v">${victim}</span>`;
+    const ki = (!opt.ally && NS.Eco && NS.Eco.deco) ? NS.Eco.deco('killicon') : null;
+    const kiHtml = ki ? `<span class="k-ico" style="color:${ki.color}">✹</span>` : '';
+    d.innerHTML = `${kiHtml}<span class="k">${killer}</span>${opt.hs ? '<span class="hs">爆头</span>' : ''}<span class="wpn">${weapon || '—'}</span><span class="v">${victim}</span>`;
+    if (ki) d.style.borderRightColor = ki.color;
     if (isMe) d.style.borderRightColor = '#ffd166';
     el.appendChild(d);
     while (el.children.length > 6) el.removeChild(el.firstChild);
@@ -923,6 +1098,8 @@
   let toastT = null;
   UI.toast = function (msg) {
     const t = $('toast');
+    const bub = NS.Eco && NS.Eco.deco ? NS.Eco.deco('bubble') : null;
+    if (bub) { t.style.borderColor = bub.color; t.style.boxShadow = '0 0 .9em ' + bub.color + '88'; }
     t.textContent = msg; t.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
   };

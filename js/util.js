@@ -67,6 +67,9 @@
     rankPoints: 0, rankTier: '青铜', rankStars: 0,
     weapons: {}, // id -> {owned:1, upgrade:0}
     loadout: { primary: 'm4a1', secondary: 'glock', melee: 'knife' },
+    characters: {}, // 角色 id -> {owned:1}
+    decos: {},      // 服饰装饰 id -> {owned:1}
+    look: { char: 'judgement', head: '', face: '', back: '', ring: '', bracelet: '', charm: '', spray: '', card: '', killicon: '', bubble: '', frame: '' },
     checkin: { day: 0, last: '' },
     pity: { normal: 0, advance: 0, king: 0 },
     missions: { last: '', list: [], done: {} },
