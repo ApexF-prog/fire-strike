@@ -116,30 +116,59 @@
   };
 
   /* ---------- 角色实例 ---------- */
+  // 头顶阵营标记：蓝队/红队发光菱形（CF 式敌我辨识）
+  function addTeamMarker(root, team, kind) {
+    const col = kind === 'zombie' ? 0xff2211 : (team === 'a' ? 0x4da3ff : 0xff4d4d);
+    const box = new T.Box3().setFromObject(root);
+    const h = box.max.y + 0.22;
+    const geo = new T.OctahedronGeometry(0.085);
+    const mat = new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
+    const m = new T.Mesh(geo, mat);
+    m.position.set(0, h, 0);
+    root.add(m);
+  }
   function buildParts(bot) {
     const glb = NS.Models3D.soldierGltf;
-    if (glb) {
-      // 所有 NPC 统一使用写实军人 GLB 模型；僵尸做感染化处理
+    if (bot.kind === 'zombie' && glb) {
+      // 僵尸 = 写实军人 GLB 的"感染化"变体（真人感，非卡通怪物）
       const clone = glb.clone(true);
-      if (bot.kind === 'zombie' && NS.Models3D.stylizeZombie) NS.Models3D.stylizeZombie(clone);
+      if (NS.Models3D.stylizeZombie) NS.Models3D.stylizeZombie(clone, bot.id || 'zombie');
+      addTeamMarker(clone, bot.team, bot.kind);
       scene.add(clone);
       return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
     }
-    // GLB 尚未加载完成时的临时几何体兜底（加载后会由 charFor 自动重建为写实模型）
-    const p = bot.kind === 'zombie' ? NS.Models3D.buildZombie() : NS.Models3D.buildSoldier(bot.team);
+    if (glb) {
+      // 士兵：写实军人 GLB + 个体差异化（体型/肤色/护目镜/头盔带/肩甲/背包/臂章）
+      const clone = glb.clone(true);
+      if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier');
+      addTeamMarker(clone, bot.team, bot.kind);
+      scene.add(clone);
+      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
+    }
+    // GLB 尚未加载完成时的临时几何体兜底
+    if (bot.kind === 'zombie') {
+      const p = NS.Models3D.buildZombie();
+      addTeamMarker(p.root, bot.team, 'zombie');
+      scene.add(p.root);
+      return p;
+    }
+    const p = NS.Models3D.buildSoldier(bot.team);
+    addTeamMarker(p.root, bot.team, bot.kind);
     scene.add(p.root);
     return p;
   }
   function charFor(bot) {
     let c = charMap[bot.id];
     const glb = NS.Models3D.soldierGltf;
-    const needRebuild = () => !c.parts.isGltf && glb; // GLB 加载完成后，把几何体兜底重建为写实模型
+    const needRebuild = () => !c.parts.isGltf && glb; // GLB 加载完成后，把几何体兜底（士兵/僵尸）重建为写实模型 / 感染化军人
     if (!c) {
       const p = buildParts(bot);
+      p.root.userData.kind = bot.kind;
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };
     } else if (c.kind !== bot.kind || c.team !== bot.team || needRebuild()) {
       scene.remove(c.model);
       const p = buildParts(bot);
+      p.root.userData.kind = bot.kind;
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };
     }
     return c;
@@ -268,7 +297,9 @@
         continue;
       }
       m.visible = true;
-      m.rotation.x = 0;
+      // 僵尸（GLB 感染化）：驼背前倾姿态，更具压迫感
+      const zLean = (bot.kind === 'zombie') ? 0.45 : 0;
+      m.rotation.x = zLean;
       m.rotation.y = Math.PI / 2 - bot.ang;
 
       // 移动检测 → 动画
