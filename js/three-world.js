@@ -1,0 +1,931 @@
+/* ============================================================
+ * 穿越火线 CROSSFIRE — three-world.js
+ * 场景构建器 v2（覆盖 Models3D.buildWorld）
+ *  - 连体建筑外立面：按「连续外墙面」生成檐口/勒脚/腰线/窗/门/卷帘/空调/雨落管/招牌
+ *    （不再每格单独画一扇窗，彻底消除积木格子感）
+ *  - 街区道路：街道铺装、路缘、爆破点 A/B 地面喷涂
+ *  - 军事掩体：沙袋阵地 / 水泥防撞墩 / 拒马 / 铁丝网 / 油桶 / 岗楼探照灯 / 军用卡车
+ *  - 木箱 / 集装箱：板条纹理 + 角铁 + 斜撑；集装箱带瓦楞板与箱门锁杆
+ * ============================================================ */
+(function () {
+  'use strict';
+  const NS = window.NS;
+  const T = window.THREE;
+  const M = NS.Models3D;
+  const K = M._kit;
+  const CELL = K.CELL, wx = K.wx, wz = K.wz;
+  const boxGeo = K.boxGeo, cylGeo = K.cylGeo, sphGeo = K.sphGeo, rboxGeo = K.rboxGeo;
+  const lam = K.lam, steel = K.steel, cv = K.cv, texOf = K.texOf, noiseOn = K.noiseOn;
+
+  /* ============================================================
+   * 程序化纹理
+   * ============================================================ */
+  // 抹灰/砂浆墙面：分格缝 + 雨水流痕 + 掉皮露砖 + 墙脚污渍
+  function plasterTex(base, dark) {
+    const S = 256, c = cv(S, S), g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, S, S);
+    // 大块色差
+    for (let i = 0; i < 26; i++) {
+      g.globalAlpha = 0.05 + Math.random() * 0.07;
+      g.fillStyle = Math.random() < 0.5 ? '#ffffff' : dark;
+      const w = 30 + Math.random() * 90, h = 30 + Math.random() * 90;
+      g.fillRect(Math.random() * S - w / 2, Math.random() * S - h / 2, w, h);
+    }
+    g.globalAlpha = 1;
+    // 分格缝（竖向 / 横向）
+    g.fillStyle = 'rgba(0,0,0,0.18)';
+    for (let x = 0; x < S; x += 128) { g.fillRect(x, 0, 3, S); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x + 3, 0, 2, S); g.fillStyle = 'rgba(0,0,0,0.18)'; }
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, 126, S, 3);
+    g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(0, 129, S, 2);
+    // 雨水流痕
+    for (let i = 0; i < 22; i++) {
+      const x = Math.random() * S, y = Math.random() * S * 0.6, len = 30 + Math.random() * 120;
+      const grd = g.createLinearGradient(0, y, 0, y + len);
+      grd.addColorStop(0, 'rgba(0,0,0,0.16)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd; g.fillRect(x, y, 2 + Math.random() * 4, len);
+    }
+    // 掉皮露底（露出深色基层/砖）
+    for (let i = 0; i < 14; i++) {
+      const x = Math.random() * S, y = Math.random() * S, w = 6 + Math.random() * 16, h = 5 + Math.random() * 12;
+      g.fillStyle = dark; g.globalAlpha = 0.55;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y + Math.random() * 4); g.lineTo(x + w * 0.8, y + h); g.lineTo(x + Math.random() * 4, y + h * 0.9); g.closePath(); g.fill();
+    }
+    g.globalAlpha = 1;
+    // 墙脚污渍
+    const gr = g.createLinearGradient(0, S * 0.74, 0, S);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.34)');
+    g.fillStyle = gr; g.fillRect(0, S * 0.74, S, S * 0.26);
+    noiseOn(g, S, S, 20);
+    return texOf(c, 1, 1);
+  }
+
+  // 沥青/水泥路面（用于街道铺装 & 防撞墩）
+  function asphaltTex(base, speck) {
+    const S = 128, c = cv(S, S), g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 30; i++) {
+      g.globalAlpha = 0.10 + Math.random() * 0.12;
+      g.fillStyle = speck[Math.floor(Math.random() * speck.length)];
+      const r = 8 + Math.random() * 26;
+      g.beginPath(); g.arc(Math.random() * S, Math.random() * S, r, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 420; i++) {
+      g.globalAlpha = 0.25 + Math.random() * 0.4;
+      g.fillStyle = speck[Math.floor(Math.random() * speck.length)];
+      g.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    }
+    g.globalAlpha = 1;
+    // 裂缝
+    g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1;
+    for (let i = 0; i < 5; i++) {
+      let x = Math.random() * S, y = Math.random() * S; g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 5; k++) { x += (Math.random() - 0.5) * 30; y += (Math.random() - 0.5) * 30; g.lineTo(x, y); }
+      g.stroke();
+    }
+    noiseOn(g, S, S, 16);
+    return texOf(c, 1, 1);
+  }
+
+  // 集装箱瓦楞钢板
+  function corrugatedTex(hex, rust) {
+    const S = 128, c = cv(S, S), g = c.getContext('2d');
+    const base = new T.Color(hex);
+    g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, S, S);
+    for (let x = 0; x < S; x += 16) {
+      const gr = g.createLinearGradient(x, 0, x + 16, 0);
+      gr.addColorStop(0, 'rgba(0,0,0,0.30)');
+      gr.addColorStop(0.28, 'rgba(255,255,255,0.16)');
+      gr.addColorStop(0.55, 'rgba(255,255,255,0.02)');
+      gr.addColorStop(1, 'rgba(0,0,0,0.34)');
+      g.fillStyle = gr; g.fillRect(x, 0, 16, S);
+    }
+    // 锈斑
+    for (let i = 0; i < 16; i++) {
+      g.globalAlpha = 0.10 + Math.random() * 0.18;
+      g.fillStyle = rust || '#6a3a22';
+      const x = Math.random() * S, y = Math.random() * S, w = 3 + Math.random() * 10, h = 8 + Math.random() * 26;
+      g.fillRect(x, y, w, h);
+    }
+    g.globalAlpha = 1;
+    noiseOn(g, S, S, 14);
+    return texOf(c, 1, 1);
+  }
+
+  // 木板条（木箱 / 门板）
+  function plankTex(base, line) {
+    const S = 128, c = cv(S, S), g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 6; i++) {
+      const y = i * 22;
+      g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, y, S, 2);
+      g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(0, y + 2, S, 1);
+      // 木纹
+      g.strokeStyle = 'rgba(0,0,0,0.10)'; g.lineWidth = 1;
+      for (let k = 0; k < 3; k++) {
+        const yy = y + 6 + k * 5 + Math.random() * 2;
+        g.beginPath(); g.moveTo(0, yy); g.bezierCurveTo(40, yy + 2, 80, yy - 2, S, yy); g.stroke();
+      }
+      // 铁钉
+      g.fillStyle = 'rgba(20,20,20,0.55)';
+      g.fillRect(10, y + 9, 2, 2); g.fillRect(S - 12, y + 9, 2, 2);
+    }
+    noiseOn(g, S, S, 16);
+    return texOf(c, 1, 1);
+  }
+
+  // 黄黑斜纹警示
+  function hazardTex() {
+    const S = 64, c = cv(S, 64), g = c.getContext('2d');
+    g.fillStyle = '#d8b324'; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#1c1c1c';
+    for (let i = -64; i < 128; i += 24) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 12, 0); g.lineTo(i + 12 + 64, 64); g.lineTo(i + 64, 64); g.closePath(); g.fill();
+    }
+    noiseOn(g, 64, 64, 18);
+    return texOf(c, 2, 1);
+  }
+
+  // 招牌（文字 + 底色）
+  function signTex(text, bg, fg, sub) {
+    const W = 256, H = 80, c = cv(W, H), g = c.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 4; g.strokeRect(4, 4, W - 8, H - 8);
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 42px "Microsoft YaHei","SimHei",sans-serif';
+    g.fillText(text, W / 2 + (sub ? -22 : 0), H / 2 + 2);
+    if (sub) {
+      g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = '700 18px Arial,sans-serif';
+      g.fillText(sub, W - 42, H / 2 + 4);
+    }
+    // 做旧
+    for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.05 + Math.random() * 0.12) + ')'; g.fillRect(Math.random() * W, Math.random() * H, 4 + Math.random() * 30, 2 + Math.random() * 5); }
+    return texOf(c, 1, 1);
+  }
+
+  // 地面喷涂：爆破点 A / B（圆环 + 粗体字）
+  function siteDecalTex(letter, color) {
+    const S = 256, c = cv(S, S), g = c.getContext('2d');
+    g.clearRect(0, 0, S, S);
+    g.strokeStyle = color; g.lineWidth = 12;
+    g.beginPath(); g.arc(S / 2, S / 2, S * 0.40, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 5; g.globalAlpha = 0.7;
+    g.beginPath(); g.arc(S / 2, S / 2, S * 0.46, 0, Math.PI * 2); g.stroke();
+    g.globalAlpha = 1;
+    // 四角刻线
+    g.lineWidth = 6;
+    for (let a = 0; a < 4; a++) {
+      const ang = a * Math.PI / 2 + Math.PI / 4;
+      g.beginPath();
+      g.moveTo(S / 2 + Math.cos(ang) * S * 0.33, S / 2 + Math.sin(ang) * S * 0.33);
+      g.lineTo(S / 2 + Math.cos(ang) * S * 0.45, S / 2 + Math.sin(ang) * S * 0.45);
+      g.stroke();
+    }
+    g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 132px Impact,"Arial Black",sans-serif';
+    g.fillText(letter, S / 2, S / 2 + 8);
+    // 做旧缺口
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 26; i++) {
+      g.globalAlpha = 0.5 + Math.random() * 0.4;
+      g.beginPath(); g.arc(Math.random() * S, Math.random() * S, 1 + Math.random() * 5, 0, Math.PI * 2); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    const t = texOf(c, 1, 1); t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
+    return t;
+  }
+
+  /* ============================================================
+   * 调色板
+   * ============================================================ */
+  const PAL = {
+    dust: {
+      wall: ['#c8b089', '#7a6646'], trim: '#a08a62', roof: '#413a30',
+      wood: ['#a07a4a', '#5c4528'], metal: '#6d7782', road: ['#a08a62', ['#87724c', '#b39c70', '#75603e']],
+      ground: ['#b89e70', ['#9c8257', '#c8ae7e', '#866e4a', '#ac9365']],
+      sky: 0x3f86d0, fog: 0xd2c097, container: ['#2f5d8a', '#8a3f2a', '#4a6a52', '#7c8188'], sand: '#a2905c'
+    },
+    factory: {
+      wall: ['#8e949b', '#4a4f56'], trim: '#6c7279', roof: '#2e3237',
+      wood: ['#96794c', '#584a32'], metal: '#5c6874', road: ['#5e636a', ['#4d5259', '#72787f', '#565b62']],
+      ground: ['#7a8087', ['#646b73', '#959ca3', '#6e757d', '#878d94']],
+      sky: 0x5d86b0, fog: 0x9fa9b3, container: ['#3a5e80', '#7a4030', '#4a5e52', '#6a7077'], sand: '#8f8a70'
+    },
+    lab: {
+      wall: ['#8494a0', '#3f4e5a'], trim: '#66757f', roof: '#2a3238',
+      wood: ['#967853', '#50402c'], metal: '#556472', road: ['#5d6b72', ['#4c5a61', '#718087', '#55636a']],
+      ground: ['#77868b', ['#606e74', '#96a4a8', '#6c7a80', '#849296']],
+      sky: 0x4a86b8, fog: 0x9fb4c4, container: ['#2e5f78', '#3f6a5a', '#5a6a80', '#4a7078'], sand: '#8f9070'
+    },
+    ship: {
+      wall: ['#8492a2', '#3f4c58'], trim: '#66747f', roof: '#2c343c',
+      wood: ['#a08454', '#5c4c2c'], metal: '#7a8a98', road: ['#68747e', ['#57636d', '#7d8993', '#606c76']],
+      ground: ['#828e98', ['#6c7882', '#a0acb6', '#74808a', '#909aa4']],
+      sky: 0x4f9ad4, fog: 0xb9c9d4, container: ['#2a5f8f', '#8f3f2a', '#2f6a4a', '#8a7a3a'], sand: '#93937a'
+    },
+    festival: {
+      wall: ['#b85a44', '#74302a'], trim: '#c99a52', roof: '#3a2622',
+      wood: ['#a4743e', '#6a4428'], metal: '#b08a48', road: ['#8f8372', ['#7a6f5e', '#a39784', '#847a68']],
+      ground: ['#948d7c', ['#7a7468', '#ada797', '#868073', '#9c9688']],
+      sky: 0xd08a52, fog: 0xe2b78a, container: ['#8a2f24', '#a8742a', '#6a4a3a', '#8a6a3a'], sand: '#a08f66'
+    }
+  };
+
+  /* ============================================================
+   * 主构建函数
+   * ============================================================ */
+  M.buildWorld = function (map, mapId) {
+    const size = map.length, mid = size >> 1;
+    const P = PAL[mapId] || PAL.dust;
+    const rnd = NS.mulberry32(NS.hash32(mapId + '_worldv2'));
+    const group = new T.Group();
+    const wallH = 5.6;
+    const isW = (yy, xx) => yy >= 0 && yy < size && xx >= 0 && xx < size && map[yy][xx] === 1;
+
+    /* ---------- 材质 ---------- */
+    const wallMat = new T.MeshStandardMaterial({ map: plasterTex(P.wall[0], P.wall[1]), roughness: 0.94, metalness: 0.02 });
+    const trimC = new T.Color(P.trim);
+    const corniceMat = new T.MeshStandardMaterial({ color: trimC.clone().multiplyScalar(0.78), roughness: 0.82, metalness: 0.06 });
+    const plinthMat = new T.MeshStandardMaterial({ color: trimC.clone().multiplyScalar(0.5), roughness: 0.88, metalness: 0.05 });
+    const roofMat = new T.MeshStandardMaterial({ color: new T.Color(P.roof), roughness: 0.96, metalness: 0.04 });
+    const frameMat = new T.MeshStandardMaterial({ color: 0x26292c, roughness: 0.5, metalness: 0.65 });
+    const glassMat = new T.MeshStandardMaterial({ color: 0x0b1319, roughness: 0.1, metalness: 0.92, emissive: new T.Color(P.sky).multiplyScalar(0.22), emissiveIntensity: 0.55 });
+    const doorMat = new T.MeshStandardMaterial({ map: plankTex(P.wood[1], '#241a10'), roughness: 0.82, metalness: 0.04 });
+    const shutterMat = new T.MeshStandardMaterial({ map: corrugatedTex(P.metal), roughness: 0.62, metalness: 0.5 });
+    const metalMat = new T.MeshStandardMaterial({ map: M.metalTexture(P.metal), roughness: 0.6, metalness: 0.5 });
+    const darkMetal = new T.MeshStandardMaterial({ color: 0x2f3438, roughness: 0.55, metalness: 0.6 });
+    const rustMat = new T.MeshStandardMaterial({ color: 0x6e4228, roughness: 0.85, metalness: 0.25 });
+    const lampMat = new T.MeshStandardMaterial({ color: 0xfff0c8, roughness: 0.4, metalness: 0.1, emissive: new T.Color(0xffd58a), emissiveIntensity: 1.2 });
+    const crateMat = new T.MeshStandardMaterial({ map: plankTex(P.wood[0], P.wood[1]), roughness: 0.86, metalness: 0.04 });
+    const crateDark = new T.MeshStandardMaterial({ color: new T.Color(P.wood[1]).multiplyScalar(0.75), roughness: 0.85, metalness: 0.06 });
+    const hazardMat = new T.MeshStandardMaterial({ map: hazardTex(), roughness: 0.7, metalness: 0.15 });
+
+    /* ---------- 地面 + 街区道路铺装 ---------- */
+    const floor = new T.Mesh(new T.PlaneGeometry(size * CELL, size * CELL),
+      new T.MeshStandardMaterial({ map: M.groundTexture(P.ground[0], P.ground[1]), roughness: 0.96, metalness: 0.02 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
+
+    {
+      const laneTex = asphaltTex(P.road[0], P.road[1]);
+      laneTex.repeat.set(1, size * CELL / 5);
+      const laneMat = new T.MeshStandardMaterial({ map: laneTex, color: 0x9a9080, roughness: 0.93, metalness: 0.03, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false });
+      const span = (size - 2) * CELL;
+      for (let k = 6; k < size - 2; k += 6) {
+        const pz = wz(k), px = wx(k);
+        const rz = new T.Mesh(new T.PlaneGeometry(span, CELL * 0.86), laneMat);
+        rz.rotation.x = -Math.PI / 2; rz.position.set(0, 0.012, pz); rz.receiveShadow = true; group.add(rz);
+        const rx = new T.Mesh(new T.PlaneGeometry(CELL * 0.86, span), laneMat);
+        rx.rotation.x = -Math.PI / 2; rx.position.set(px, 0.013, 0); rx.receiveShadow = true; group.add(rx);
+      }
+    }
+
+    /* ---------- 墙体主体 + 屋顶板 ---------- */
+    for (let y = 0; y < size; y++) {
+      let x = 0;
+      while (x < size) {
+        if (!isW(y, x)) { x++; continue; }
+        // 屋顶板按连续段合并
+        let x2 = x; while (x2 + 1 < size && isW(y, x2 + 1)) x2++;
+        const L = (x2 - x + 1) * CELL;
+        const cx = wx(x) + ((x2 - x) * CELL) / 2;
+        const slab = new T.Mesh(boxGeo(L, 0.14, CELL), roofMat);
+        slab.position.set(cx, wallH + 0.04, wz(y)); slab.receiveShadow = true; group.add(slab);
+        // 墙身
+        for (let k = x; k <= x2; k++) {
+          const mesh = new T.Mesh(boxGeo(CELL, wallH, CELL), wallMat);
+          mesh.position.set(wx(k), wallH / 2, wz(y)); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
+        }
+        x = x2 + 1;
+      }
+    }
+
+    /* ---------- 连体建筑外立面 ---------- */
+    function addMesh(parent, geo, mat, x, y, z, ry, rz) {
+      const m = new T.Mesh(geo, mat);
+      m.position.set(x || 0, y || 0, z || 0);
+      if (ry) m.rotation.y = ry;
+      if (rz) m.rotation.z = rz;
+      m.castShadow = true; m.receiveShadow = true;
+      parent.add(m); return m;
+    }
+    const SIGNS = [['军需仓库', '#27303a', '#e8d9a8'], ['补给站', '#3a2a20', '#f0d070'], ['军械', '#1e262e', '#d8dee4'], ['车库', '#2a3238', '#d8c890'], ['指挥所', '#2c3a2c', '#e6e0c0'], ['旅店', '#3a2020', '#f0d8a0']];
+
+    // 窗（局部坐标，z 向外为正）
+    function addWindow(g, lx, baseY, opt) {
+      opt = opt || {};
+      const w = opt.w || 0.92, h = opt.h || 1.12;
+      // 窗框四边（外凸 10cm）
+      addMesh(g, boxGeo(w + 0.2, 0.1, 0.16), corniceMat, lx, baseY + h / 2 + 0.05, 0.06);
+      addMesh(g, boxGeo(w + 0.2, 0.1, 0.16), corniceMat, lx, baseY - h / 2 - 0.05, 0.06);
+      addMesh(g, boxGeo(0.1, h + 0.2, 0.16), corniceMat, lx - w / 2 - 0.05, baseY, 0.06);
+      addMesh(g, boxGeo(0.1, h + 0.2, 0.16), corniceMat, lx + w / 2 + 0.05, baseY, 0.06);
+      // 玻璃（退在框后）
+      addMesh(g, boxGeo(w, h, 0.04), glassMat, lx, baseY, 0.035);
+      // 窗棂：竖 + 偏上的横档（真实窗做法，不是大十字）
+      addMesh(g, boxGeo(0.05, h, 0.06), frameMat, lx, baseY, 0.07);
+      addMesh(g, boxGeo(w, 0.05, 0.06), frameMat, lx, baseY + h * 0.16, 0.07);
+      // 窗台
+      addMesh(g, boxGeo(w + 0.34, 0.09, 0.24), corniceMat, lx, baseY - h / 2 - 0.14, 0.1);
+      if (opt.grille) {
+        for (let i = -2; i <= 2; i++) addMesh(g, boxGeo(0.035, h * 0.96, 0.035), darkMetal, lx + i * (w / 5.4), baseY, 0.12);
+        addMesh(g, boxGeo(w + 0.06, 0.04, 0.04), darkMetal, lx, baseY, 0.13);
+      }
+      if (opt.ac) {
+        const ay = baseY - h / 2 - 0.44;
+        addMesh(g, boxGeo(0.66, 0.44, 0.3), metalMat, lx + 0.18, ay, 0.2);
+        addMesh(g, boxGeo(0.56, 0.05, 0.02), darkMetal, lx + 0.18, ay + 0.1, 0.36);
+        addMesh(g, boxGeo(0.56, 0.05, 0.02), darkMetal, lx + 0.18, ay - 0.02, 0.36);
+        addMesh(g, boxGeo(0.05, 0.05, 0.16), darkMetal, lx - 0.1, ay - 0.22, 0.1);
+      }
+    }
+
+    function addDoor(g, lx, kind) {
+      if (kind === 'shutter') {
+        const w = 1.7, h = 2.25;
+        addMesh(g, boxGeo(w + 0.22, h + 0.1, 0.14), corniceMat, lx, h / 2 + 0.05, 0.05);
+        addMesh(g, boxGeo(w, h, 0.08), shutterMat, lx, h / 2, 0.07);
+        addMesh(g, boxGeo(w, 0.14, 0.12), darkMetal, lx, h + 0.06, 0.1);
+        for (let i = 0; i < 2; i++) addMesh(g, boxGeo(w * 0.94, 0.05, 0.03), darkMetal, lx, 0.45 + i * (h - 0.9), 0.12);
+        // 门侧黄黑警示柱
+        addMesh(g, boxGeo(0.1, h, 0.12), hazardMat, lx - w / 2 - 0.16, h / 2, 0.07);
+        addMesh(g, boxGeo(0.1, h, 0.12), hazardMat, lx + w / 2 + 0.16, h / 2, 0.07);
+      } else {
+        const w = 0.98, h = 2.06;
+        addMesh(g, boxGeo(w + 0.2, h + 0.08, 0.16), corniceMat, lx, h / 2 + 0.04, 0.05);
+        addMesh(g, boxGeo(w, h, 0.07), doorMat, lx, h / 2, 0.08);
+        addMesh(g, boxGeo(0.035, h, 0.03), darkMetal, lx, h / 2, 0.12);
+        // 门把手 + 门楣
+        addMesh(g, sphGeo(0.045, 8), lam(0xc8a850), lx + 0.16, 1.02, 0.14);
+        addMesh(g, boxGeo(w + 0.44, 0.08, 0.34), corniceMat, lx, h + 0.14, 0.16);
+        // 门前台阶
+        addMesh(g, boxGeo(w + 0.5, 0.12, 0.44), plinthMat, lx, 0.06, 0.2);
+        // 门头灯
+        addMesh(g, boxGeo(0.16, 0.1, 0.16), lampMat, lx, h + 0.32, 0.2);
+      }
+    }
+
+    function addAC(g, lx, y) {
+      addMesh(g, boxGeo(0.7, 0.48, 0.32), metalMat, lx, y, 0.2);
+      addMesh(g, boxGeo(0.58, 0.05, 0.02), darkMetal, lx, y + 0.1, 0.37);
+      addMesh(g, boxGeo(0.58, 0.05, 0.02), darkMetal, lx, y - 0.02, 0.37);
+      addMesh(g, boxGeo(0.58, 0.05, 0.02), darkMetal, lx, y - 0.14, 0.37);
+      addMesh(g, boxGeo(0.06, 0.06, 0.24), darkMetal, lx - 0.28, y - 0.26, 0.1);
+      addMesh(g, boxGeo(0.06, 0.06, 0.24), darkMetal, lx + 0.28, y - 0.26, 0.1);
+    }
+
+    function buildFacade(f) {
+      const len = f.end - f.start + 1;
+      const L = len * CELL;
+      const g = new T.Group();
+      let cx, cz, rotY;
+      if (f.axis === 'x') {
+        cx = wx(f.start) + (L - CELL) / 2;
+        cz = wz(f.fixed) + f.sign * (CELL / 2);
+        rotY = f.sign > 0 ? 0 : Math.PI;
+      } else {
+        cx = wx(f.fixed) + f.sign * (CELL / 2);
+        cz = wz(f.start) + (L - CELL) / 2;
+        rotY = f.sign > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      g.position.set(cx, 0, cz); g.rotation.y = rotY;
+      // 檐口（女儿墙压顶）
+      addMesh(g, boxGeo(L + 0.16, 0.24, 0.28), corniceMat, 0, wallH - 0.14, 0.08);
+      addMesh(g, boxGeo(L + 0.08, 0.1, 0.18), corniceMat, 0, wallH - 0.36, 0.04);
+      // 勒脚
+      addMesh(g, boxGeo(L + 0.04, 0.46, 0.12), plinthMat, 0, 0.23, 0.045);
+      // 层间腰线（一二层之间）
+      addMesh(g, boxGeo(L + 0.02, 0.12, 0.1), corniceMat, 0, 2.92, 0.04);
+
+      // 每格一个开间：门 / 窗 / 空调 / 空白 随机分布
+      const doorSlot = (len >= 2 && rnd() < 0.62) || (len === 1 && rnd() < 0.3) ? Math.floor(rnd() * len) : -1;
+      const doorKind = rnd() < 0.42 ? 'shutter' : 'plank';
+      const grilleAll = rnd() < 0.28;
+      let winCount = 0;
+      for (let k = 0; k < len; k++) {
+        const lx = -L / 2 + (k + 0.5) * CELL;
+        if (k === doorSlot) {
+          addDoor(g, lx, doorKind);
+          // 门头招牌
+          if (rnd() < 0.8) {
+            const s = SIGNS[Math.floor(rnd() * SIGNS.length)];
+            const st = signTex(s[0], s[1], s[2], len >= 3 ? 'CF' : null);
+            const signMat = new T.MeshStandardMaterial({ map: st, roughness: 0.6, metalness: 0.1 });
+            addMesh(g, boxGeo(1.24, 0.4, 0.06), darkMetal, lx, 2.62, 0.1);
+            const sp = new T.Mesh(new T.PlaneGeometry(1.18, 0.34), signMat);
+            sp.position.set(lx, 2.62, 0.135); g.add(sp);
+          }
+          continue;
+        }
+        const r = rnd();
+        if (r < 0.1) { addAC(g, lx, 2.1 + (rnd() - 0.5) * 0.2); continue; }
+        if (len === 1 && r < 0.42) continue; // 单开间偶尔整面实墙
+        // 一层窗
+        addWindow(g, lx, 1.98, { grille: grilleAll || rnd() < 0.3, ac: rnd() < 0.22 });
+        winCount++;
+      }
+      // 二层窗（整排，少量换空调机位/封板）
+      if (wallH >= 5.2) {
+        for (let k = 0; k < len; k++) {
+          const lx = -L / 2 + (k + 0.5) * CELL;
+          const r2 = rnd();
+          if (r2 < 0.1) { addAC(g, lx, 4.3); continue; }
+          if (r2 < 0.17) continue;
+          addWindow(g, lx, 4.22, { grille: rnd() < 0.22, ac: rnd() < 0.1 });
+        }
+      }
+      // 实墙配饰：落水管 / 电箱 / 海报
+      if (len >= 2 && rnd() < 0.6) {
+        const px = (rnd() < 0.5 ? -1 : 1) * (L / 2 - 0.2);
+        addMesh(g, cylGeo(0.055, 0.055, wallH - 0.3, 8), darkMetal, px, wallH / 2 - 0.05, 0.13);
+        addMesh(g, boxGeo(0.17, 0.06, 0.14), darkMetal, px, 1.2, 0.1);
+        addMesh(g, boxGeo(0.17, 0.06, 0.14), darkMetal, px, 2.3, 0.1);
+      }
+      if (winCount === 0 && rnd() < 0.7) {
+        addMesh(g, boxGeo(0.44, 0.6, 0.18), metalMat, 0.2, 1.85, 0.1);
+        addMesh(g, boxGeo(0.36, 0.05, 0.02), darkMetal, 0.2, 1.95, 0.2);
+      }
+      group.add(g);
+    }
+
+    // 收集外墙面
+    const facades = [];
+    for (let y = 0; y < size; y++) {
+      for (const sign of [-1, 1]) {
+        let x = 0;
+        while (x < size) {
+          if (isW(y, x) && !isW(y + sign, x)) {
+            let x2 = x;
+            while (x2 + 1 < size && isW(y, x2 + 1) && !isW(y + sign, x2 + 1)) x2++;
+            if (x > 0 && x2 < size - 1) facades.push({ axis: 'x', fixed: y, sign: sign, start: x, end: x2 });
+            x = x2 + 1;
+          } else x++;
+        }
+      }
+    }
+    for (let x = 0; x < size; x++) {
+      for (const sign of [-1, 1]) {
+        let y = 0;
+        while (y < size) {
+          if (isW(y, x) && !isW(y, x + sign)) {
+            let y2 = y;
+            while (y2 + 1 < size && isW(y2 + 1, x) && !isW(y2 + 1, x + sign)) y2++;
+            if (y > 0 && y2 < size - 1) facades.push({ axis: 'z', fixed: x, sign: sign, start: y, end: y2 });
+            y = y2 + 1;
+          } else y++;
+        }
+      }
+    }
+    for (const f of facades) buildFacade(f);
+
+    /* ---------- 屋顶设施（水箱 / 天线 / 空调机组 / 楼梯间） ---------- */
+    {
+      const lnd = NS.mulberry32(NS.hash32(mapId + '_roof'));
+      const tankMat = new T.MeshStandardMaterial({ color: 0x6d5a3e, roughness: 0.7, metalness: 0.3 });
+      let count = 0;
+      for (let y = 3; y < size - 3 && count < 12; y += 2) {
+        for (let x = 3; x < size - 3 && count < 12; x += 3) {
+          if (!isW(y, x)) continue;
+          // 只在建筑内部格（四邻都是墙）放，避免悬空
+          if (!(isW(y - 1, x) && isW(y + 1, x) && isW(y, x - 1) && isW(y, x + 1))) continue;
+          if (lnd() > 0.45) continue;
+          count++;
+          const px = wx(x), pz = wz(y), top = wallH + 0.11;
+          const eq = lnd();
+          if (eq < 0.3) {
+            // 楼梯间小房
+            const hut = new T.Mesh(boxGeo(1.5, 1.5, 1.5), wallMat);
+            hut.position.set(px, top + 0.75, pz); hut.castShadow = true; hut.receiveShadow = true; group.add(hut);
+            const hroof = new T.Mesh(boxGeo(1.72, 0.14, 1.72), corniceMat);
+            hroof.position.set(px, top + 1.57, pz); hroof.castShadow = true; group.add(hroof);
+            const dk = new T.Mesh(boxGeo(0.7, 1.1, 0.06), doorMat);
+            dk.position.set(px, top + 0.55, pz + 0.78); group.add(dk);
+          } else if (eq < 0.55) {
+            // 水箱 + 支架
+            const tank = new T.Mesh(cylGeo(0.46, 0.46, 0.8, 12), tankMat);
+            tank.position.set(px, top + 0.75, pz); tank.castShadow = true; group.add(tank);
+            const lid = new T.Mesh(cylGeo(0.49, 0.49, 0.08, 12), rustMat);
+            lid.position.set(px, top + 1.18, pz); group.add(lid);
+            for (let a = 0; a < 4; a++) {
+              const leg = new T.Mesh(boxGeo(0.07, 0.38, 0.07), darkMetal);
+              leg.position.set(px + (a % 2 ? 0.32 : -0.32), top + 0.19, pz + (a < 2 ? 0.32 : -0.32)); group.add(leg);
+            }
+          } else if (eq < 0.78) {
+            // 天线桅杆
+            const mast = new T.Mesh(cylGeo(0.035, 0.05, 2.0, 8), darkMetal);
+            mast.position.set(px, top + 1.0, pz); mast.castShadow = true; group.add(mast);
+            for (let a = 0; a < 3; a++) {
+              const arm = new T.Mesh(boxGeo(0.56, 0.03, 0.03), darkMetal);
+              arm.position.set(px, top + 1.3 + a * 0.24, pz); arm.rotation.y = a * 1.1; group.add(arm);
+            }
+          } else {
+            // 空调外机组
+            const ac = new T.Mesh(boxGeo(1.0, 0.6, 0.8), metalMat);
+            ac.position.set(px, top + 0.3, pz); ac.castShadow = true; group.add(ac);
+            const fan = new T.Mesh(cylGeo(0.26, 0.26, 0.06, 12), darkMetal);
+            fan.position.set(px, top + 0.63, pz); group.add(fan);
+          }
+        }
+      }
+    }
+
+    /* ---------- 木箱 / 集装箱 ---------- */
+    function buildCrate(px, pz, hasLid) {
+      const g = new T.Group();
+      const W = 1.74, H = 0.98;
+      // 主箱体
+      addMesh(g, boxGeo(W, H, W), crateMat, 0, H / 2, 0);
+      // 四角立柱 + 上下横档（角铁）
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        addMesh(g, boxGeo(0.11, H + 0.02, 0.11), crateDark, sx * (W / 2 - 0.04), H / 2, sz * (W / 2 - 0.04));
+        addMesh(g, boxGeo(0.13, 0.06, 0.13), darkMetal, sx * (W / 2 - 0.04), H - 0.02, sz * (W / 2 - 0.04));
+      }
+      for (const s of [-1, 1]) {
+        addMesh(g, boxGeo(W + 0.04, 0.1, 0.08), crateDark, 0, H - 0.06, s * (W / 2 - 0.01));
+        addMesh(g, boxGeo(W + 0.04, 0.1, 0.08), crateDark, 0, 0.06, s * (W / 2 - 0.01));
+        addMesh(g, boxGeo(0.08, 0.1, W + 0.04), crateDark, s * (W / 2 - 0.01), H - 0.06, 0);
+        addMesh(g, boxGeo(0.08, 0.1, W + 0.04), crateDark, s * (W / 2 - 0.01), 0.06, 0);
+      }
+      // 斜撑（前后两面）
+      const diag = Math.hypot(W - 0.2, H - 0.3);
+      const ang = Math.atan2(H - 0.3, W - 0.2);
+      for (const s of [-1, 1]) {
+        const b = addMesh(g, boxGeo(diag, 0.13, 0.05), crateDark, 0, H / 2, s * (W / 2 + 0.012));
+        b.rotation.z = s * ang;
+      }
+      // 箱面印记（军绿喷涂条）
+      const stencil = new T.Mesh(boxGeo(0.62, 0.2, 0.02), new T.MeshStandardMaterial({ color: 0x3b4a33, roughness: 0.9 }));
+      stencil.position.set(-0.32, H * 0.6, W / 2 + 0.02); g.add(stencil);
+      if (hasLid) {
+        const top = new T.Group();
+        const tw = 0.86;
+        const tb = new T.Mesh(boxGeo(tw, tw * 0.9, tw), crateMat); tb.position.set(0, tw * 0.45, 0); tb.castShadow = true; top.add(tb);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          const post = new T.Mesh(boxGeo(0.07, tw * 0.92, 0.07), crateDark);
+          post.position.set(sx * tw / 2, tw * 0.45, sz * tw / 2); top.add(post);
+        }
+        top.position.set(0.12, H, -0.1); top.rotation.y = 0.42; g.add(top);
+      }
+      g.position.set(px, 0, pz);
+      return g;
+    }
+    const contMats = P.container.map(hex => new T.MeshStandardMaterial({ map: corrugatedTex(hex), roughness: 0.58, metalness: 0.55 }));
+    function buildContainer(px, pz, rot) {
+      const g = new T.Group();
+      const W = 1.94, H = 1.66;
+      addMesh(g, boxGeo(W, H, W), contMats[Math.floor(rnd() * contMats.length)], 0, H / 2, 0);
+      // 顶梁/底梁
+      for (const s of [-1, 1]) {
+        addMesh(g, boxGeo(W + 0.03, 0.1, 0.08), darkMetal, 0, H - 0.04, s * (W / 2 - 0.01));
+        addMesh(g, boxGeo(W + 0.03, 0.1, 0.08), darkMetal, 0, 0.05, s * (W / 2 - 0.01));
+        addMesh(g, boxGeo(0.08, 0.1, W + 0.03), darkMetal, s * (W / 2 - 0.01), H - 0.04, 0);
+        addMesh(g, boxGeo(0.08, 0.1, W + 0.03), darkMetal, s * (W / 2 - 0.01), 0.05, 0);
+      }
+      // 角件
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        addMesh(g, boxGeo(0.14, 0.14, 0.14), darkMetal, sx * (W / 2 - 0.06), H - 0.08, sz * (W / 2 - 0.06));
+        addMesh(g, boxGeo(0.14, 0.14, 0.14), darkMetal, sx * (W / 2 - 0.06), 0.08, sz * (W / 2 - 0.06));
+      }
+      // 箱门锁杆（一面）
+      for (const dx of [-0.42, 0.42]) {
+        addMesh(g, cylGeo(0.03, 0.03, H - 0.3, 8), darkMetal, dx, H / 2, W / 2 + 0.03);
+        addMesh(g, boxGeo(0.3, 0.05, 0.05), darkMetal, dx + 0.14, H * 0.52, W / 2 + 0.05);
+      }
+      // 门缝
+      addMesh(g, boxGeo(0.035, H - 0.2, 0.02), lam(0x101214), 0, H / 2, W / 2 + 0.012);
+      g.position.set(px, 0, pz); g.rotation.y = rot;
+      return g;
+    }
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const t = map[y][x];
+        if (t === 2) group.add(buildCrate(wx(x), wz(y), rnd() < 0.4));
+        else if (t === 3) group.add(buildContainer(wx(x), wz(y), Math.round(rnd() * 3) * Math.PI / 2));
+      }
+    }
+
+    /* ---------- 军事掩体与道具（与逻辑层 genProps 同源） ---------- */
+    const propList = (NS.genProps ? NS.genProps(map, mapId) : []);
+    const sandMat = new T.MeshStandardMaterial({ map: asphaltTex(P.sand, ['#8a7a4e', '#b0a06c', '#7a6c42']), roughness: 1.0, metalness: 0.0 });
+    const sandMat2 = new T.MeshStandardMaterial({ color: new T.Color(P.sand).multiplyScalar(0.84), roughness: 1.0 });
+    const concreteMat = new T.MeshStandardMaterial({ map: asphaltTex('#9a968c', ['#847f75', '#aeaaa0', '#767168']), roughness: 0.95, metalness: 0.02 });
+    const wireMat = new T.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.45, metalness: 0.8 });
+
+    function mkSandbagWall() {
+      const g = new T.Group();
+      const L = 2.2, layers = 4;
+      for (let l = 0; l < layers; l++) {
+        const y = 0.14 + l * 0.27;
+        const cnt = l % 2 === 0 ? 4 : 3;
+        for (let k = 0; k < cnt; k++) {
+          const bx = (k - (cnt - 1) / 2) * (L / 4) + (l % 2 ? 0.06 : 0);
+          const bag = new T.Mesh(rboxGeo(L / 4 + 0.14, 0.3, 0.56, 0.13, 3), (k + l) % 2 ? sandMat : sandMat2);
+          bag.position.set(bx, y, (l % 2 ? 0.03 : -0.03) + (k % 2 ? 0.02 : -0.02));
+          bag.rotation.y = (k - 1.5) * 0.05 + (l % 2 ? 0.04 : -0.04); bag.castShadow = true; bag.receiveShadow = true;
+          g.add(bag);
+        }
+      }
+      // 两端的沙袋垛
+      for (const s of [-1, 1]) {
+        const bag = new T.Mesh(rboxGeo(0.5, 0.3, 0.9, 0.12, 3), sandMat2);
+        bag.position.set(s * (L / 2 + 0.05), 0.16, 0); bag.rotation.y = s * 0.4; bag.castShadow = true; g.add(bag);
+        const bag2 = bag.clone(); bag2.position.y = 0.46; bag2.rotation.y = s * 0.3; g.add(bag2);
+      }
+      return g;
+    }
+    function mkBarrier() {
+      const g = new T.Group();
+      // 新泽西防撞墩：下宽上窄
+      const base = new T.Mesh(boxGeo(2.3, 0.42, 0.62), concreteMat); base.position.y = 0.21; base.castShadow = true; base.receiveShadow = true; g.add(base);
+      const mid2 = new T.Mesh(boxGeo(2.3, 0.45, 0.36), concreteMat); mid2.position.y = 0.64; mid2.castShadow = true; g.add(mid2);
+      const top = new T.Mesh(boxGeo(2.3, 0.26, 0.22), concreteMat); top.position.y = 0.99; top.castShadow = true; g.add(top);
+      // 顶部黄黑警示条 + 反光片
+      const stripe = new T.Mesh(boxGeo(2.32, 0.2, 0.05), hazardMat); stripe.position.set(0, 0.98, 0.12); g.add(stripe);
+      const stripe2 = stripe.clone(); stripe2.position.z = -0.12; g.add(stripe2);
+      // 吊环
+      for (const s of [-0.7, 0.7]) { const ring = new T.Mesh(new T.TorusGeometry(0.07, 0.02, 6, 10), wireMat); ring.position.set(s, 1.14, 0); g.add(ring); }
+      return g;
+    }
+    function mkDrums() {
+      const g = new T.Group();
+      const cols = [0x7a3a2a, 0x2a4a6e, 0x3a5a34, 0x6e5a2a, 0x8a6a24];
+      const spots = [[0, 0], [0.62, 0.1], [0.26, 0.6]];
+      for (let i = 0; i < 3; i++) {
+        const d = new T.Group();
+        const mat = new T.MeshStandardMaterial({ color: cols[Math.floor(rnd() * cols.length)], roughness: 0.62, metalness: 0.55 });
+        const body = new T.Mesh(cylGeo(0.3, 0.3, 0.92, 16), mat); body.position.y = 0.46; body.castShadow = true; body.receiveShadow = true; d.add(body);
+        for (const ry of [0.26, 0.68]) { const rib = new T.Mesh(cylGeo(0.32, 0.32, 0.05, 16), darkMetal); rib.position.y = ry; d.add(rib); }
+        const lid = new T.Mesh(cylGeo(0.305, 0.305, 0.04, 16), darkMetal); lid.position.y = 0.93; d.add(lid);
+        const cap = new T.Mesh(cylGeo(0.07, 0.07, 0.04, 8), lam(0x1a1c20)); cap.position.set(0.14, 0.96, 0.08); d.add(cap);
+        d.position.set(spots[i][0] - 0.25, 0, spots[i][1] - 0.25);
+        if (i === 2) { d.rotation.z = Math.PI / 2; d.position.y = 0.3; }
+        g.add(d);
+      }
+      return g;
+    }
+    function mkHedgehog() {
+      const g = new T.Group();
+      // 反坦克拒马：三根槽钢交叉焊接
+      const beamMat = rustMat;
+      for (let i = 0; i < 3; i++) {
+        const beam = new T.Mesh(boxGeo(0.14, 1.5, 0.14), beamMat);
+        beam.rotation.set(i === 0 ? 0.62 : (i === 1 ? -0.62 : 0), i * 1.1, i === 2 ? 0.6 : 0.2);
+        beam.position.y = 0.62; beam.castShadow = true; g.add(beam);
+      }
+      addMesh(g, boxGeo(0.3, 0.1, 0.3), darkMetal, 0, 0.85, 0);
+      return g;
+    }
+    function mkWire() {
+      const g = new T.Group();
+      const L = 2.5, H = 1.15;
+      for (const s of [-1, 0, 1]) {
+        const post = new T.Mesh(boxGeo(0.07, H, 0.07), darkMetal); post.position.set(s * L / 2, H / 2, 0); post.castShadow = true; g.add(post);
+        // 斜撑
+        const brace = new T.Mesh(boxGeo(0.05, 0.8, 0.05), darkMetal); brace.position.set(s * L / 2, H * 0.55, 0.28); brace.rotation.x = -0.6; g.add(brace);
+      }
+      // 三道蛇腹形铁丝网（用细圆环串模拟）
+      for (let r = 0; r < 3; r++) {
+        const y = 0.42 + r * 0.3, rr = 0.24 + (r === 2 ? 0.04 : 0);
+        const seg = 12;
+        for (let i = 0; i < seg; i++) {
+          const ring = new T.Mesh(new T.TorusGeometry(rr, 0.012, 4, 8), wireMat);
+          ring.position.set(-L / 2 + (i + 0.5) * (L / seg), y, 0);
+          ring.rotation.y = i * 0.5;
+          g.add(ring);
+        }
+        const line = new T.Mesh(cylGeo(0.012, 0.012, L, 5), wireMat);
+        line.rotation.z = Math.PI / 2; line.position.set(0, y + rr * 0.85, 0); g.add(line);
+      }
+      return g;
+    }
+    function mkWatchtower() {
+      const g = new T.Group();
+      const W = 1.5, legH = 4.4;
+      const legMat = darkMetal;
+      // 4 条支腿 + 交叉拉杆
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const leg = new T.Mesh(boxGeo(0.12, legH, 0.12), legMat);
+        leg.position.set(sx * W / 2, legH / 2, sz * W / 2); leg.castShadow = true; g.add(leg);
+      }
+      for (let lv = 0; lv < 4; lv++) {
+        const y = 0.7 + lv * 0.98, s = W / 2;
+        for (const [ax, az] of [[1, 0], [0, 1]]) {
+          const a = new T.Mesh(boxGeo(ax ? 0.05 : W, 0.05, az ? 0.05 : W), legMat);
+          a.position.set(0, y, 0); g.add(a);
+          // 斜拉
+          const d1 = new T.Mesh(boxGeo(ax ? 0.045 : Math.hypot(W, 0.95), 0.045, az ? 0.045 : Math.hypot(W, 0.95)), legMat);
+          d1.position.set(ax ? 0 : 0, y + 0.45, az ? s : 0);
+          if (ax) { d1.position.set(0, y + 0.45, s); d1.rotation.z = 0.55; } else { d1.position.set(s, y + 0.45, 0); d1.rotation.x = 0.55; }
+          g.add(d1);
+          const d2 = d1.clone(); if (ax) { d2.position.z = -s; d2.rotation.z = -0.55; } else { d2.position.x = -s; d2.rotation.x = -0.55; } g.add(d2);
+        }
+      }
+      // 平台
+      const deck = new T.Mesh(boxGeo(W + 0.5, 0.14, W + 0.5), metalMat); deck.position.y = legH + 0.07; deck.castShadow = true; deck.receiveShadow = true; g.add(deck);
+      // 围栏（四面半高钢板）
+      for (const [ox, oz, w, d] of [[0, (W + 0.5) / 2, W + 0.5, 0.07], [0, -(W + 0.5) / 2, W + 0.5, 0.07], [(W + 0.5) / 2, 0, 0.07, W + 0.5], [-(W + 0.5) / 2, 0, 0.07, W + 0.5]]) {
+        const rail = new T.Mesh(boxGeo(w, 0.85, d), metalMat); rail.position.set(ox, legH + 0.56, oz); rail.castShadow = true; g.add(rail);
+        const topRail = new T.Mesh(boxGeo(w, 0.07, d), darkMetal); topRail.position.set(ox, legH + 1.0, oz); g.add(topRail);
+      }
+      // 顶棚 + 4 柱
+      const roofY = legH + 2.25;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const p = new T.Mesh(boxGeo(0.08, 1.25, 0.08), darkMetal); p.position.set(sx * (W / 2), legH + 1.62, sz * (W / 2)); g.add(p);
+      }
+      const roof = new T.Mesh(boxGeo(W + 0.8, 0.12, W + 0.8), metalMat); roof.position.y = roofY; roof.castShadow = true; g.add(roof);
+      const roof2 = new T.Mesh(boxGeo(W + 0.5, 0.1, W + 0.5), darkMetal); roof2.position.y = roofY + 0.1; g.add(roof2);
+      // 探照灯 + 光锥
+      const lamp = new T.Mesh(cylGeo(0.2, 0.24, 0.3, 12), darkMetal); lamp.rotation.x = Math.PI / 2; lamp.position.set(0, legH + 1.55, W / 2 - 0.1); g.add(lamp);
+      const lens = new T.Mesh(cylGeo(0.2, 0.2, 0.04, 12), new T.MeshStandardMaterial({ color: 0xfff4d0, emissive: new T.Color(0xffe0a0), emissiveIntensity: 1.6, roughness: 0.3 }));
+      lens.rotation.x = Math.PI / 2; lens.position.set(0, legH + 1.55, W / 2 + 0.06); g.add(lens);
+      const cone = new T.Mesh(new T.ConeGeometry(1.5, 5.5, 20, 1, true),
+        new T.MeshBasicMaterial({ color: 0xffe8b0, transparent: true, opacity: 0.075, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false }));
+      cone.rotation.x = Math.PI / 2 - 0.5; cone.position.set(0, legH + 0.2, W / 2 + 2.6); g.add(cone);
+      // 梯子
+      for (const sx of [-0.22, 0.22]) {
+        const rail = new T.Mesh(boxGeo(0.05, legH + 0.2, 0.05), darkMetal); rail.position.set(sx, (legH + 0.2) / 2, -W / 2 - 0.12); g.add(rail);
+      }
+      for (let i = 0; i < 13; i++) {
+        const rung = new T.Mesh(boxGeo(0.44, 0.04, 0.04), darkMetal); rung.position.set(0, 0.35 + i * 0.34, -W / 2 - 0.12); g.add(rung);
+      }
+      return g;
+    }
+    function mkTruck() {
+      const g = new T.Group();
+      const army = new T.MeshStandardMaterial({ color: 0x4a5536, roughness: 0.72, metalness: 0.25 });
+      const armyDark = new T.MeshStandardMaterial({ color: 0x323a25, roughness: 0.7, metalness: 0.3 });
+      const canvas = new T.MeshStandardMaterial({ color: 0x6b6a48, roughness: 0.95, metalness: 0.0 });
+      const tire = new T.MeshStandardMaterial({ color: 0x15171a, roughness: 0.95, metalness: 0.0 });
+      const glass = new T.MeshStandardMaterial({ color: 0x0e161c, roughness: 0.12, metalness: 0.9, emissive: new T.Color(0x6a90b0), emissiveIntensity: 0.25 });
+      // 车头（驾驶室）
+      addMesh(g, rboxGeo(1.9, 1.25, 1.12, 0.08, 3), army, 2.05, 1.28, 0);
+      addMesh(g, rboxGeo(1.86, 0.5, 1.08, 0.06, 3), armyDark, 2.05, 0.52, 0);
+      // 引擎盖略低
+      addMesh(g, rboxGeo(0.72, 0.62, 1.12, 0.08, 3), armyDark, 2.78, 0.92, 0);
+      // 挡风玻璃
+      addMesh(g, boxGeo(0.05, 0.5, 0.92), glass, 2.99, 1.5, 0).rotation.z = -0.14;
+      // 侧窗
+      for (const s of [-1, 1]) addMesh(g, boxGeo(0.62, 0.46, 0.04), glass, 2.0, 1.52, s * 0.57);
+      // 保险杠 + 大灯 + 进气格栅
+      addMesh(g, boxGeo(0.14, 0.28, 1.9), darkMetal, 3.14, 0.62, 0);
+      for (const s of [-0.66, 0.66]) {
+        addMesh(g, cylGeo(0.15, 0.15, 0.08, 12), new T.MeshStandardMaterial({ color: 0xfff2cc, emissive: new T.Color(0xffe2a0), emissiveIntensity: 0.9, roughness: 0.3 }), 3.13, 0.95, s).rotation.z = Math.PI / 2;
+      }
+      addMesh(g, boxGeo(0.06, 0.42, 0.9), darkMetal, 3.15, 0.98, 0);
+      // 货厢地板 + 栏板
+      addMesh(g, boxGeo(3.2, 0.18, 2.0), armyDark, -0.25, 0.92, 0);
+      for (const s of [-1, 1]) {
+        addMesh(g, boxGeo(3.2, 0.5, 0.08), army, -0.25, 1.28, s * 0.98);
+        addMesh(g, boxGeo(0.08, 0.5, 1.96), army, -1.86, 1.28, 0);
+      }
+      // 帆布篷（半圆拱：半圆柱壳横放）
+      const canopy = new T.Mesh(new T.CylinderGeometry(1.02, 1.02, 3.1, 14, 1, true, 0, Math.PI), canvas);
+      canopy.rotation.set(0, 0, Math.PI / 2); canopy.position.set(-0.25, 1.5, 0); canopy.castShadow = true; g.add(canopy);
+      // 帆布骨架
+      for (let i = 0; i < 5; i++) addMesh(g, new T.TorusGeometry(1.03, 0.03, 6, 14, Math.PI), darkMetal, -1.75 + i * 0.76, 1.5, 0).rotation.y = Math.PI / 2;
+      // 车轮（6 轮：前 1 对，后 2 对）
+      const wheels = [[2.05, 0.62], [-0.75, 0.62], [-1.65, 0.62]];
+      for (const [wx2, wz2] of wheels) {
+        for (const s of [-1, 1]) {
+          const w = new T.Mesh(cylGeo(0.56, 0.56, 0.36, 16), tire); w.rotation.x = Math.PI / 2; w.position.set(wx2, 0.56, s * (wz2 + 0.2)); w.castShadow = true; g.add(w);
+          const hub = new T.Mesh(cylGeo(0.26, 0.26, 0.38, 12), armyDark); hub.rotation.x = Math.PI / 2; hub.position.set(wx2, 0.56, s * (wz2 + 0.21)); g.add(hub);
+        }
+      }
+      // 备胎
+      const spare = new T.Mesh(cylGeo(0.5, 0.5, 0.28, 14), tire); spare.rotation.x = Math.PI / 2; spare.position.set(2.0, 1.35, -1.12); g.add(spare);
+      return g;
+    }
+
+    const propMakers = { sandbag: mkSandbagWall, barrier: mkBarrier, drums: mkDrums, hedgehog: mkHedgehog, wire: mkWire, watchtower: mkWatchtower, truck: mkTruck };
+    for (const p of propList) {
+      const mk = propMakers[p.kind];
+      if (!mk) continue;
+      const o = mk();
+      // 逻辑层坐标 → 世界坐标
+      o.position.set(wx(p.x - 0.5), 0, wz(p.y - 0.5));
+      o.rotation.y = p.kind === 'truck' ? -p.rot : (-p.rot + Math.PI / 2);
+      if (p.kind !== 'watchtower' && p.kind !== 'truck' && p.s) o.scale.setScalar(p.s);
+      group.add(o);
+    }
+
+    /* ---------- 爆破点 A/B 地面喷涂 + 方向箭头 ---------- */
+    {
+      function freeNear(gx, gy) {
+        for (let r = 0; r < 8; r++) {
+          for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+            const x = gx + dx, y = gy + dy;
+            if (x > 1 && y > 1 && x < size - 2 && y < size - 2 && map[y][x] === 0) return { x, y };
+          }
+        }
+        return { x: mid, y: mid };
+      }
+      const sites = [{ l: 'A', c: '#e8a12a', p: freeNear(mid - 6, mid + 1) }, { l: 'B', c: '#e8a12a', p: freeNear(mid + 6, mid - 1) }];
+      for (const s of sites) {
+        const mat = new T.MeshBasicMaterial({ map: siteDecalTex(s.l, s.c), transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        const d = new T.Mesh(new T.PlaneGeometry(3.0, 3.0), mat);
+        d.rotation.x = -Math.PI / 2; d.rotation.z = rnd() * 6.28;
+        d.position.set(wx(s.p.x), 0.03, wz(s.p.y));
+        group.add(d);
+        // 四角警示小灯（仅装饰）
+        const lmat = new T.MeshStandardMaterial({ color: 0xffc040, emissive: new T.Color(0xff9a20), emissiveIntensity: 1.1, roughness: 0.4 });
+        for (const [ax, az] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) {
+          const b = new T.Mesh(boxGeo(0.14, 0.18, 0.14), lmat);
+          b.position.set(wx(s.p.x) + ax, 0.09, wz(s.p.y) + az); group.add(b);
+        }
+      }
+      // 中央广场：黄黑警示圈 + 弹壳碎屑的暗色污渍
+      const ring = new T.Mesh(new T.RingGeometry(1.9, 2.05, 40), new T.MeshBasicMaterial({ color: 0xd8b830, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(wx(mid) + 1, 0.03, wz(mid) + 1); group.add(ring);
+      const stain = new T.Mesh(new T.CircleGeometry(2.6, 24), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.10, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+      stain.rotation.x = -Math.PI / 2; stain.position.set(wx(mid) + 1, 0.025, wz(mid) + 1); group.add(stain);
+    }
+
+    return { group: group, sky: P.sky, fog: P.fog };
+  };
+
+  /* ============================================================
+   * 第一人称手臂 + 战术手套（相机空间；坐标相对「枪模原点」）
+   * 由 three-render.js 挂在 camera 下，跟随枪模做晃动 / 后坐 / 换弹 / 开镜
+   * 枪模原点基准位姿：position(0.32,-0.34,-0.65)，枪口朝 -Z
+   * ============================================================ */
+  M.buildArmsView = function (w) {
+    const cat = (w && w.cat) || 'rifle';
+    const g = new T.Group();
+
+    if (!M._camoMat) {
+      M._camoMat = new T.MeshStandardMaterial({ map: M.camoTexture('#5c6247', ['#3f4632', '#74745a', '#2f3527', '#8a8162']), roughness: 0.93, metalness: 0.02 });
+      M._gloveMat = new T.MeshStandardMaterial({ color: 0x202327, roughness: 0.6, metalness: 0.1 });
+      M._glovePad = new T.MeshStandardMaterial({ color: 0x34393f, roughness: 0.45, metalness: 0.25 });
+      M._cuffMat = new T.MeshStandardMaterial({ color: 0x2b2f27, roughness: 0.88, metalness: 0.03 });
+    }
+    const camoMat = M._camoMat, gloveMat = M._gloveMat, padMat = M._glovePad, cuffMat = M._cuffMat;
+
+    // 迷彩袖筒（从腕部到肘部，锥形）
+    function sleeve(a, b, r1, r2) {
+      const A = new T.Vector3(a[0], a[1], a[2]), B = new T.Vector3(b[0], b[1], b[2]);
+      const dir = B.clone().sub(A), len = dir.length();
+      const m = new T.Mesh(new T.CylinderGeometry(r2, r1, len, 12, 1), camoMat);
+      m.position.copy(A).add(B).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
+      g.add(m);
+      // 袖口收口环
+      const c = new T.Mesh(new T.CylinderGeometry(r1 * 1.16, r1 * 1.22, 0.055, 12, 1), cuffMat);
+      c.position.copy(A).addScaledVector(dir.normalize(), 0.02);
+      c.quaternion.copy(m.quaternion); g.add(c);
+      // 袖口魔术贴
+      const strap = new T.Mesh(boxGeo(r1 * 1.9, 0.045, 0.02), cuffMat);
+      strap.position.copy(A).addScaledVector(dir, 0.055);
+      strap.position.y += 0.0;
+      g.add(strap);
+      return m;
+    }
+    function mesh(geo, mat, x, y, z, rx, ry, rz) {
+      const m = new T.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+      m.rotation.set(rx || 0, ry || 0, rz || 0); g.add(m); return m;
+    }
+
+    // ---- 右手：握持握把（枪模原点附近，屏幕右下） ----
+    // 手背
+    mesh(rboxGeo(0.092, 0.108, 0.12, 0.024, 2), gloveMat, -0.025, -0.128, 0.03, -0.18, 0.12, 0.14);
+    // 指节护垫 4 片
+    for (let i = 0; i < 4; i++) {
+      mesh(rboxGeo(0.019, 0.036, 0.026, 0.008, 2), padMat, -0.058 + i * 0.021, -0.082 + i * 0.004, 0.052, -0.25, 0.1, 0.12);
+    }
+    // 四指绕到握把前方（从左往右包住）
+    for (let i = 0; i < 4; i++) {
+      mesh(rboxGeo(0.088, 0.024, 0.066, 0.009, 2), gloveMat, -0.052, -0.092 - i * 0.0255, -0.045, 0.12, 0, 0.06);
+    }
+    // 拇指贴左侧
+    mesh(rboxGeo(0.027, 0.072, 0.034, 0.01, 2), gloveMat, -0.092, -0.086, -0.015, 0.15, 0, 0.34);
+    // 右腕 + 右小臂（伸向屏幕右下角外）
+    mesh(cylGeo(0.048, 0.055, 0.075, 10), cuffMat, -0.018, -0.172, 0.072, Math.PI / 2 - 0.2, 0, 0.18);
+    sleeve([-0.012, -0.185, 0.095], [0.185, -0.52, 0.36], 0.055, 0.078);
+
+    // ---- 左手：托住护木（除手枪/近战外） ----
+    if (cat !== 'pistol' && cat !== 'melee' && cat !== 'grenade') {
+      let hz = -0.5, hy = -0.02;
+      if (cat === 'sniper') { hz = -0.56; hy = -0.015; }
+      else if (cat === 'mg') { hz = -0.56; hy = -0.03; }
+      else if (cat === 'smg') { hz = -0.43; }
+      else if (cat === 'shotgun') { hz = -0.47; }
+      // 掌心托在护木下方
+      mesh(rboxGeo(0.098, 0.048, 0.14, 0.02, 2), gloveMat, 0.0, hy - 0.062, hz, 0.08, 0.05, -0.12);
+      // 四指从右侧向上包住护木
+      for (let i = 0; i < 4; i++) {
+        mesh(rboxGeo(0.026, 0.082, 0.03, 0.01, 2), gloveMat, 0.056, hy - 0.012, hz + 0.048 - i * 0.032, 0.1, 0, -0.16);
+        mesh(rboxGeo(0.02, 0.03, 0.026, 0.008, 2), padMat, 0.073, hy + 0.012, hz + 0.048 - i * 0.032, 0.1, 0, -0.2);
+      }
+      // 拇指从左侧压住护木
+      mesh(rboxGeo(0.03, 0.065, 0.032, 0.01, 2), gloveMat, -0.06, hy - 0.01, hz + 0.03, 0.05, 0, -0.5);
+      // 左腕 + 左小臂（伸向屏幕左下）
+      mesh(cylGeo(0.046, 0.054, 0.075, 10), cuffMat, -0.012, hy - 0.092, hz + 0.105, Math.PI / 2 - 0.35, 0, 0.1);
+      sleeve([-0.02, hy - 0.105, hz + 0.125], [-0.185, -0.5, 0.05], 0.053, 0.076);
+    } else if (cat === 'pistol') {
+      // 手枪：双手并握（辅助手包在握把左侧）
+      mesh(rboxGeo(0.086, 0.1, 0.1, 0.022, 2), gloveMat, -0.088, -0.15, 0.035, -0.15, 0.1, -0.1);
+      for (let i = 0; i < 4; i++) mesh(rboxGeo(0.022, 0.062, 0.03, 0.009, 2), gloveMat, -0.062, -0.108 - i * 0.002, -0.03 + i * 0.026, 0.1, 0, -0.2);
+      mesh(cylGeo(0.046, 0.054, 0.075, 10), cuffMat, -0.07, -0.196, 0.08, Math.PI / 2 - 0.25, 0, -0.2);
+      sleeve([-0.065, -0.21, 0.1], [-0.22, -0.52, 0.22], 0.052, 0.075);
+    }
+    return g;
+  };
+})();

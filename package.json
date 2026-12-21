@@ -1,10 +1,10 @@
 {
   "name": "firestrike",
-  "productName": "火线突击 FIRE STRIKE",
+  "productName": "穿越火线",
   "version": "1.0.0",
-  "description": "第一人称射击游戏 · 原创风格对标穿越火线手感",
+  "description": "第一人称射击游戏 · 原创项目，对标穿越火线端游手感",
   "main": "electron-main.js",
-  "author": "FireStrike",
+  "author": "穿越火线原创项目组",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -17,11 +17,12 @@
   },
   "devDependencies": {
     "electron": "^31.0.0",
-    "electron-builder": "^24.13.3"
+    "electron-builder": "^24.13.3",
+    "resedit": "^3.1.1"
   },
   "build": {
     "appId": "com.firestrike.game",
-    "productName": "火线突击 FIRE STRIKE",
+    "productName": "穿越火线",
     "directories": {
       "output": "release"
     },
@@ -38,10 +39,12 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.ico",
       "artifactName": "${productName}-${version}-setup.${ext}"
     },
     "nsis": {
@@ -49,7 +52,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "火线突击 FIRE STRIKE"
+      "shortcutName": "穿越火线"
     }
   }
 }

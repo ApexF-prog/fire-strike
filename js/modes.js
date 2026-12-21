@@ -37,12 +37,15 @@
     const mapDef = NS.MAPS[mapId] || NS.MAPS.dust;
     const map = NS.buildMap(mapDef.seed, mapDef.size);
     NS.Engine.setMap(map);
+    // 场景掩体（沙袋/路障/军车/岗楼）→ 圆形碰撞体，逻辑与渲染同源
+    const props = NS.genProps ? NS.genProps(map, mapId) : [];
+    NS.Engine.setProps(props);
     const spawns = findSpawns(map);
     const meleeOnly = !!cfg.meleeOnly;
 
     const pSpawn = pickSpawn(spawns.a);
     const G = {
-      mode: modeId, cfg, mapId, map, spawns, allowRespawn: true,
+      mode: modeId, cfg, mapId, map, spawns, props, allowRespawn: true,
       player: {
         x: pSpawn.x, y: pSpawn.y, ang: 0, pitch: 0,
         hp: 100, maxHp: 100, armor: 0, team: 'a',

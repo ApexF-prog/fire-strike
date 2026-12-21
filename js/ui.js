@@ -57,7 +57,8 @@
     return `
       <div class="home">
         <div class="home-hero">
-          <h1 class="logo">火线突击 <span>FIRE STRIKE</span></h1>
+          <h1 class="logo">穿越火线 <span>CROSSFIRE</span></h1>
+          <div class="logo-sub">佣兵集合 · 战火重燃</div>
           <p class="tagline">第一人称射击 · 多模式 · 百种武器 · 英雄级技能</p>
           <button class="big-btn" data-act="mode">开始游戏</button>
         </div>

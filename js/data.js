@@ -170,7 +170,11 @@
     festival: { name: '新春广场', size: 30, seed: 505, legend: { '#': 1, 'C': 2, 'M': 3 } },
   };
 
-  /* 程序化生成地图：保证连通、对称感、可玩 */
+  /* 程序化生成地图：以「街区 + 楼群 + 掩体」的方式生成，保证连通、可玩、有建筑感
+   *  - 纵横街道（6 格宽一循环）永远留空 → 全图连通、不会卡死
+   *  - 每个街区内部放置 2~4 格宽的真实体量建筑（墙=1）
+   *  - 木箱堆(2)/金属集装箱(3) 成组摆放，留出绕行空间
+   */
   function buildMap(seed, size) {
     const rnd = NS.mulberry32(seed);
     const g = [];
@@ -181,26 +185,107 @@
     // 边界墙
     for (let x = 0; x < size; x++) { g[0][x] = 1; g[size - 1][x] = 1; }
     for (let y = 0; y < size; y++) { g[y][0] = 1; g[y][size - 1] = 1; }
-    // 内部障碍：按概率撒"箱体/墙体/金属"，但保留中央十字通道
+
     const mid = size >> 1;
-    for (let y = 1; y < size - 1; y++) {
-      for (let x = 1; x < size - 1; x++) {
-        const nearCenter = (Math.abs(x - mid) < 2 && Math.abs(y - mid) < 2);
-        const inLane = (x % 6 === 0 || y % 6 === 0);
-        if (nearCenter || inLane) continue;
-        const t = rnd();
-        if (t < 0.16) g[y][x] = 1;      // 墙体
-        else if (t < 0.30) g[y][x] = 2;  // 木箱
-        else if (t < 0.34) g[y][x] = 3;  // 金属
+    const isCenter = (x, y) => Math.abs(x - mid) < 3 && Math.abs(y - mid) < 3; // 中央广场
+    const isSpawn = (x, y) => {
+      const cs = [[1, 1], [size - 2, size - 2], [1, size - 2], [size - 2, 1]];
+      for (const [cx, cy] of cs) if (Math.abs(x - cx) <= 1 && Math.abs(y - cy) <= 1) return true;
+      return false;
+    };
+    const inRect = (x, y, rx, ry, rw, rh) => x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+
+    // 街区划分：街道 = 坐标 % 6 === 0 的整行/整列（宽 1 格），街区 = 两条街道之间（5x5）
+    const blocks = [];
+    for (let by = 1; by < size - 1; by += 6) {
+      for (let bx = 1; bx < size - 1; bx += 6) {
+        const bw = Math.min(5, size - 1 - bx);
+        const bh = Math.min(5, size - 1 - by);
+        if (bw < 3 || bh < 3) continue;
+        blocks.push({ bx, by, bw, bh });
       }
     }
-    // 四个角留出生点空地
+
+    const canPlace = (rx, ry, rw, rh) => {
+      if (rx < 2 || ry < 2 || rx + rw > size - 2 || ry + rh > size - 2) return false;
+      for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) {
+        if (g[y][x] !== 0) return false;
+        if (isCenter(x, y) || isSpawn(x, y)) return false;
+        if (x % 6 === 0 || y % 6 === 0) return false; // 街道必须畅通
+      }
+      return true;
+    };
+    const fill = (rx, ry, rw, rh, t) => {
+      for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) g[y][x] = t;
+    };
+
+    // ---- 1) 楼群：每个街区一栋，带随机退界/内院 ----
+    for (const b of blocks) {
+      const r = rnd();
+      // 每个街区类型：0.58 建筑 / 0.24 木箱堆 / 0.18 金属集装箱区
+      if (r < 0.60) {
+        // 建筑体量 2x2 ~ 3x3（最大 5 格街区留 1 格退界），偶尔做 L 形
+        const bw = 2 + (rnd() < 0.42 ? 1 : 0);
+        const bh = 2 + (rnd() < 0.42 ? 1 : 0);
+        const ox = b.bx + 1 + Math.floor(rnd() * Math.max(1, b.bw - bw - 1));
+        const oy = b.by + 1 + Math.floor(rnd() * Math.max(1, b.bh - bh - 1));
+        if (canPlace(ox, oy, bw, bh)) {
+          fill(ox, oy, bw, bh, 1);
+          // 内院（3x3 建筑中间留一格露天天井 → 形状不再是死方块）
+          if (bw === 3 && bh === 3 && rnd() < 0.34) g[oy + 1][ox + 1] = 0;
+          // L 形切角
+          if (bw >= 3 && bh >= 3 && rnd() < 0.30) {
+            const cx = rnd() < 0.5 ? ox : ox + bw - 1;
+            const cy = rnd() < 0.5 ? oy : oy + bh - 1;
+            g[cy][cx] = 0;
+          }
+        }
+      } else if (r < 0.84) {
+        // 木箱堆：2x2 / 2x1 / 1x2，并在一侧加一个散箱
+        const horiz = rnd() < 0.5;
+        const w = horiz ? 3 : 2, h = horiz ? 2 : 3;
+        const ox = b.bx + 1 + Math.floor(rnd() * Math.max(1, b.bw - w - 1));
+        const oy = b.by + 1 + Math.floor(rnd() * Math.max(1, b.bh - h - 1));
+        if (canPlace(ox, oy, w, h)) fill(ox, oy, w, h, 2);
+      } else {
+        // 金属集装箱：长条 3x1 或 1x3
+        const horiz = rnd() < 0.5;
+        const w = horiz ? 3 : 1, h = horiz ? 1 : 3;
+        const ox = b.bx + 1 + Math.floor(rnd() * Math.max(1, b.bw - w - 1));
+        const oy = b.by + 1 + Math.floor(rnd() * Math.max(1, b.bh - h - 1));
+        if (canPlace(ox, oy, w, h)) {
+          fill(ox, oy, w, h, 3);
+          // 集装箱旁再放 1 个木箱
+          const tx = ox + (horiz ? 0 : 2), ty = oy + (horiz ? 2 : 0);
+          if (canPlace(tx, ty, 1, 1)) g[ty][tx] = 2;
+        }
+      }
+    }
+
+    // ---- 2) 街道旁散落的单箱/路障（不挡街道主干，只贴着街区边缘）----
+    for (let y = 2; y < size - 2; y++) {
+      for (let x = 2; x < size - 2; x++) {
+        if (g[y][x] !== 0 || isCenter(x, y) || isSpawn(x, y)) continue;
+        // 只放在街区内部（非街道），且 4 邻中有墙 → 像贴墙堆放的补给箱
+        if (x % 6 === 0 || y % 6 === 0) continue;
+        if (rnd() > 0.05) continue;
+        const nWall = (g[y - 1] && g[y - 1][x] === 1) + (g[y + 1] && g[y + 1][x] === 1) +
+                      (g[y][x - 1] === 1) + (g[y][x + 1] === 1);
+        if (nWall >= 1) g[y][x] = 2;
+      }
+    }
+
+    // ---- 3) 四个角出生点空地（最后兜底清空）----
     [[1, 1], [size - 2, size - 2], [1, size - 2], [size - 2, 1]].forEach(([cx, cy]) => {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = cx + dx, ny = cy + dy;
         if (nx > 0 && ny > 0 && nx < size - 1 && ny < size - 1) g[ny][nx] = 0;
       }
     });
+    // 中央 5x5 广场保持空旷（只有中心靶标），清掉任何意外落点
+    for (let y = mid - 2; y <= mid + 2; y++) for (let x = mid - 2; x <= mid + 2; x++) {
+      if (x > 0 && y > 0 && x < size - 1 && y < size - 1) g[y][x] = 0;
+    }
     return g;
   }
 
@@ -260,10 +345,103 @@
   ];
   function xpForLevel(lv) { return Math.floor(200 * Math.pow(1.25, lv - 1)); }
 
+  /* 场景掩体/道具布点（逻辑与渲染共用，确定性的）：
+   * 返回 [{x,y(格坐标), r(格), kind, rot, s(缩放)}]
+   * 只贴着墙体/箱子摆放，圆形碰撞体写入 Engine.setProps，视觉由 three-world.js 负责 */
+  function genProps(map, mapId) {
+    const size = map.length, mid = size >> 1;
+    const rnd = NS.mulberry32(NS.hash32(mapId + '_props'));
+    const out = [];
+    const solid = (x, y) => (x < 0 || y < 0 || x >= size || y >= size) ? true : map[y][x] !== 0;
+    const isSpawn = (x, y) => {
+      const cs = [[1, 1], [size - 2, size - 2], [1, size - 2], [size - 2, 1]];
+      for (const [cx, cy] of cs) if (Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 2) return true;
+      return false;
+    };
+    const isCenter = (x, y) => Math.abs(x - mid) <= 3 && Math.abs(y - mid) <= 3;
+    const mix = {
+      dust: [['sandbag', 0.34], ['drums', 0.22], ['hedgehog', 0.14], ['barrier', 0.12], ['wire', 0.18]],
+      factory: [['barrier', 0.30], ['drums', 0.28], ['wire', 0.20], ['hedgehog', 0.22]],
+      lab: [['barrier', 0.30], ['drums', 0.28], ['hedgehog', 0.22], ['wire', 0.20]],
+      ship: [['barrier', 0.30], ['drums', 0.28], ['wire', 0.24], ['hedgehog', 0.18]],
+      festival: [['sandbag', 0.30], ['drums', 0.20], ['barrier', 0.22], ['hedgehog', 0.14], ['wire', 0.14]],
+    }[mapId] || null;
+    const table = mix || [['sandbag', 0.3], ['drums', 0.25], ['barrier', 0.2], ['hedgehog', 0.1], ['wire', 0.15]];
+    const pickKind = () => {
+      let r = rnd(), acc = 0;
+      for (const [k, w] of table) { acc += w; if (r <= acc) return k; }
+      return table[0][0];
+    };
+    const radiusOf = { sandbag: 0.36, drums: 0.30, hedgehog: 0.28, barrier: 0.34, wire: 0.30, watchtower: 0.5, truck: 0.42 };
+
+    // 1) 贴墙掩体：沿街边/墙根摆放，向墙体一侧偏移，留出通道
+    for (let y = 2; y < size - 2; y++) {
+      for (let x = 2; x < size - 2; x++) {
+        if (solid(x, y)) continue;
+        if (isCenter(x, y) || isSpawn(x, y)) continue;
+        // 找一个实心邻居
+        const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => solid(x + dx, y + dy));
+        if (!nb.length) continue;
+        if (rnd() > 0.40) continue;
+        if (out.length >= 30) break;
+        const kind = pickKind();
+        const lane = (x % 6 === 0 || y % 6 === 0);
+        let r = radiusOf[kind];
+        if (lane && r > 0.28) r = 0.28;
+        const d = nb[Math.floor(rnd() * nb.length)];
+        // 贴着墙：向实心邻居方向偏移 0.5 - r - 0.06，避免超出本格
+        const off = Math.max(0, 0.5 - r - 0.08);
+        const px = x + 0.5 + d[0] * off;
+        const py = y + 0.5 + d[1] * off;
+        if (out.some(p => Math.hypot(p.x - px, p.y - py) < p.r + r + 0.35)) continue;
+        out.push({ x: px, y: py, r: r, kind: kind, rot: Math.atan2(-d[1], -d[0]) + (rnd() - 0.5) * 0.25, s: 0.9 + rnd() * 0.25 });
+      }
+    }
+
+    // 2) 军车：沿某条街边停 1 辆（占 3 格长、可绕行）
+    {
+      for (let tries = 0; tries < 24; tries++) {
+        const horiz = rnd() < 0.5;
+        const gy = Math.round((4 + rnd() * (size - 8)) / 6) * 6;
+        const gx = 4 + Math.floor(rnd() * (size - 10));
+        const cx = horiz ? gx + 1.5 : gx + 0.5, cy = horiz ? gy + 0.5 : gy + 1.5;
+        if (Math.abs(cx - mid) < 4 && Math.abs(cy - mid) < 4) continue;
+        if (isSpawn(Math.floor(cx), Math.floor(cy))) continue;
+        let ok = true;
+        for (let k = -1; k <= 1; k++) {
+          const fx = horiz ? gx + 1 + k : gx, fy = horiz ? gy : gy + 1 + k;
+          if (fx < 2 || fy < 2 || fx >= size - 2 || fy >= size - 2 || solid(fx, fy)) { ok = false; break; }
+        }
+        if (!ok) continue;
+        if (out.some(p => Math.hypot(p.x - cx, p.y - cy) < 2.4)) continue;
+        out.push({ x: cx, y: cy, r: radiusOf.truck, kind: 'truck', rot: horiz ? 0 : Math.PI / 2, s: 1 });
+        break;
+      }
+    }
+
+    // 3) 岗楼/瞭望塔：中央广场四角方向各找一处空地
+    {
+      let placed = 0;
+      for (const [sx, sy] of [[-1, -1], [1, 1], [-1, 1], [1, -1]]) {
+        if (placed >= 2) break;
+        for (let rad = 4; rad <= 7 && placed < 2; rad++) {
+          const gx = Math.round(mid + sx * rad) + 0.5, gy = Math.round(mid + sy * rad) + 0.5;
+          if (gx < 2 || gy < 2 || gx >= size - 2 || gy >= size - 2) continue;
+          if (solid(gx | 0, gy | 0)) continue;
+          if (out.some(p => Math.hypot(p.x - gx, p.y - gy) < p.r + 0.7)) continue;
+          out.push({ x: gx, y: gy, r: radiusOf.watchtower, kind: 'watchtower', rot: Math.atan2(-sy, -sx), s: 1 });
+          placed++;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
   const wb = buildWeapons();
   Object.assign(NS, {
     RARITY, SKILLS, CAT_BASE, CAT_ORDER,
     weaponList: wb.list, weapons: wb.map,
-    MAPS, buildMap, RANKS, MODES, MISSION_POOL, ACTIVITIES, GACHA, MILITARY_RANKS, xpForLevel,
+    MAPS, buildMap, genProps, RANKS, MODES, MISSION_POOL, ACTIVITIES, GACHA, MILITARY_RANKS, xpForLevel,
   });
 })();

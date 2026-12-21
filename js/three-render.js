@@ -14,7 +14,9 @@
   let worldGroup = null;
   let charMap = {};        // bot.id -> {model, parts, kind, lastX, lastY, phase}
   let viewmodel = null;    // 第一人称枪模
+  let viewArms = null;     // 第一人称手臂 + 战术手套
   let viewmodelWpn = null; // 当前武器 id
+  let adsAnim = 0;         // 开镜过渡（0 腰射 → 1 开镜）
   let muzzleGlow = null;   // 枪口发光 sprite
   let muzzleFlame = null;  // 枪口外层火焰 sprite
   let muzzleLight = null;  // 枪口点光源
@@ -238,6 +240,7 @@
     }
     charMap = {};
     if (viewmodel) { camera.remove(viewmodel); disposeMaterials(viewmodel); viewmodel = null; }
+    if (viewArms) { camera.remove(viewArms); viewArms = null; }
     if (worldGroup) { scene.remove(worldGroup); disposeMaterials(worldGroup); worldGroup = null; }
     for (const p of particles) { scene.remove(p.sprite); p.sprite.material.dispose(); }
     particles = [];
@@ -365,19 +368,30 @@
   /* ---------- 第一人称枪模 ---------- */
   function updateViewmodel(G) {
     const P = G.player;
-    if (P.dead) { if (viewmodel) viewmodel.visible = false; if (muzzleGlow) muzzleGlow.visible = false; return; }
+    if (P.dead) {
+      if (viewmodel) viewmodel.visible = false;
+      if (viewArms) viewArms.visible = false;
+      if (muzzleGlow) muzzleGlow.visible = false;
+      if (muzzleFlame) muzzleFlame.visible = false;
+      if (muzzleLight) muzzleLight.intensity = 0;
+      return;
+    }
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
     if (!viewmodel || viewmodelWpn !== P.weapon) {
       if (viewmodel) camera.remove(viewmodel);
+      if (viewArms) camera.remove(viewArms);
       viewmodel = NS.Models3D.buildGun(w);
       viewmodel.scale.setScalar(1.15);
       viewmodel.rotation.y = Math.PI; // 枪口朝前（-Z）
       viewmodel.rotation.z = -0.06;
       viewmodel.position.set(0.32, -0.34, -0.65);
       camera.add(viewmodel);
+      viewArms = NS.Models3D.buildArmsView ? NS.Models3D.buildArmsView(w) : null;
+      if (viewArms) { viewArms.position.set(0.32, -0.34, -0.65); camera.add(viewArms); }
       viewmodelWpn = P.weapon;
     }
     viewmodel.visible = true;
+    if (viewArms) viewArms.visible = true;
 
     // 移动晃动 + 后坐力 + 换弹动画
     const moving = !!NS._moving;
@@ -387,9 +401,24 @@
     recoil = P.flash > 0 ? 1 : Math.max(0, recoil - 0.12);
     reloadAnim = P.reloading ? Math.min(1, reloadAnim + 0.08) : Math.max(0, reloadAnim - 0.1);
     const inspectAnim = P.inspectT > 0 ? Math.sin((1.2 - P.inspectT) / 1.2 * Math.PI) : 0;
-    viewmodel.position.set(0.32 + bobX, -0.34 + bobY - reloadAnim * 0.18 + recoil * 0.03 - inspectAnim * 0.18, -0.65 + recoil * 0.12);
+    // 开镜：枪身向画面中心收拢（CF 式机瞄/红点），狙击枪收得更靠中
+    adsAnim += ((P.aiming ? 1 : 0) - adsAnim) * Math.min(1, 0.24);
+    const a = adsAnim;
+    const aimX = w.cat === 'sniper' ? 0.10 : 0.05;
+    const aimY = w.cat === 'sniper' ? -0.27 : -0.205;
+    const aimZ = w.cat === 'sniper' ? -0.5 : -0.56;
+    const gx = 0.32 + (aimX - 0.32) * a + bobX * (1 - a * 0.75);
+    const gy = -0.34 + (aimY + 0.34) * a + bobY * (1 - a * 0.75) - reloadAnim * 0.18 + recoil * 0.03 - inspectAnim * 0.18;
+    const gz = -0.65 + (aimZ + 0.65) * a + recoil * 0.12;
+    viewmodel.position.set(gx, gy, gz);
     viewmodel.rotation.x = recoil * 0.12 - reloadAnim * 0.5 - inspectAnim * 0.4;
-    viewmodel.rotation.z = recoil * 0.04 + inspectAnim * 0.7;
+    viewmodel.rotation.z = -0.06 * (1 - a) + recoil * 0.04 + inspectAnim * 0.7 + reloadAnim * 0.25;
+    // 手臂跟随枪模做完全相同的位姿变化（子件以枪模原点为基准）
+    if (viewArms) {
+      viewArms.position.set(gx, gy, gz);
+      viewArms.rotation.x = viewmodel.rotation.x;
+      viewArms.rotation.z = viewmodel.rotation.z + 0.06 * (1 - a);
+    }
     // 英雄级能量核心：开火瞬间脉动放大
     if (viewmodel.userData.core) {
       const c = viewmodel.userData.core;
@@ -401,17 +430,18 @@
     // 枪口火光 + 光源（多层：白色核心 + 橙红外焰）
     if (P.flash > 0) {
       const f = Math.min(1, P.flash / 0.06); // 闪光衰减
-      muzzleGlow.position.set(0.32, -0.28, -1.05);
+      const mx = gx, my = gy + 0.07, mz = gz - 0.44;
+      muzzleGlow.position.set(mx, my, mz);
       muzzleGlow.visible = true;
       muzzleGlow.material.opacity = (0.5 + Math.random() * 0.5) * f;
       const s = (0.4 + Math.random() * 0.4) * f + 0.15;
       muzzleGlow.scale.set(s, s, 1);
-      muzzleFlame.position.set(0.32, -0.28, -1.12);
+      muzzleFlame.position.set(mx, my, mz - 0.07);
       muzzleFlame.visible = true;
       muzzleFlame.material.opacity = (0.5 + Math.random() * 0.4) * f;
       const s2 = (0.7 + Math.random() * 0.6) * f;
       muzzleFlame.scale.set(s2 * 1.6, s2, 1);
-      muzzleLight.position.set(0.32, -0.28, -1.0);
+      muzzleLight.position.set(mx, my, mz + 0.05);
       muzzleLight.intensity = 3.5 * f;
     } else {
       muzzleGlow.visible = false;

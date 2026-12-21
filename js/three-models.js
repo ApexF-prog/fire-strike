@@ -1399,4 +1399,10 @@
     }, undefined, () => { if (cb) cb(null); });
   };
 
+  // 供 three-world.js 复用的底层构建工具（几何缓存/材质/画布纹理）
+  M._kit = {
+    CELL: CELL, wx: wx, wz: wz, boxGeo: boxGeo, cylGeo: cylGeo, sphGeo: sphGeo, rboxGeo: rboxGeo,
+    lam: lam, steel: steel, addBox: addBox, addCyl: addCyl, cv: cv, texOf: texOf, noiseOn: noiseOn
+  };
+
 })();

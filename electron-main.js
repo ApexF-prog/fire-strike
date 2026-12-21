@@ -1,5 +1,5 @@
 /* ============================================================
- * FireStrike — Electron 主进程
+ * 穿越火线 CROSSFIRE — Electron 主进程
  * 像 CF 端游一样：独立窗口、全屏、无浏览器 UI、沉浸式
  * ============================================================ */
 'use strict';
@@ -7,6 +7,13 @@ const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('path');
 
 let win = null;
+
+// 窗口/任务栏图标：优先 ico（Windows 多尺寸最清晰），回退 png
+function appIcon() {
+  const fs = require('fs');
+  const ico = path.join(__dirname, 'assets', 'icon.ico');
+  return fs.existsSync(ico) ? ico : path.join(__dirname, 'assets', 'icon.png');
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -18,7 +25,8 @@ function createWindow() {
     autoHideMenuBar: true,          // 隐藏菜单栏（像游戏客户端）
     fullscreenable: true,
     useContentSize: true,
-    icon: path.join(__dirname, 'assets', 'icon.png'),
+    title: '穿越火线 CROSSFIRE',
+    icon: appIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'electron-preload.js'),
       contextIsolation: true,
