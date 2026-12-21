@@ -109,32 +109,53 @@
     </div>
   </div>
 
-  <!-- ============ 大厅（暗黑科技风，左侧导航） ============ -->
+  <!-- ============ 大厅（穿越火线端游式布局） ============ -->
   <div id="lobby" style="display:none">
-    <header id="lobby-top">
-      <div class="brand"><i class="brand-mark"></i>穿越火线 <span>CROSSFIRE</span></div>
-      <div class="lobby-id">
-        <div class="avatar">⚔</div>
-        <div class="id-text">
-          <div id="lobby-name">战士</div>
-          <div class="lv" id="lobby-level">Lv.1</div>
-        </div>
-        <div class="rank-badge" id="lobby-rank">青铜</div>
-      </div>
-      <div class="cur">
-        <span class="cur-gp">◈ <b id="gp">0</b></span>
-        <span class="cur-dm">◇ <b id="diamond">0</b></span>
+    <header id="cf-top">
+      <div class="cf-brand"><span class="cf-logo">CF</span><span class="cf-name">穿越火线<em>CROSSFIRE</em></span></div>
+      <nav id="cf-nav">
+        <button data-nav="home" class="on">大厅</button>
+        <button data-nav="arsenal">个人仓库</button>
+        <button data-nav="gacha">幸运抽奖</button>
+        <button data-nav="shop">商城</button>
+        <button data-nav="pass">火线通行证</button>
+        <button data-nav="event">赛事中心</button>
+      </nav>
+      <div class="cf-topside">
+        <span class="cf-coin cfp" title="CF点"><i>CF</i><b id="cfp">0</b></span>
+        <span class="cf-coin gp" title="金币"><i>G</i><b id="gp">0</b></span>
+        <span class="cf-coin dm" title="钻石"><i>◆</i><b id="diamond">0</b></span>
+        <button class="cf-ic" data-nav="checkin" title="每日签到">签</button>
+        <button class="cf-ic" data-nav="mission" title="任务">任</button>
+        <button class="cf-ic" data-nav="rank" title="排位">排</button>
+        <button class="cf-ic" id="cf-sound" title="音量">♪</button>
       </div>
     </header>
-    <div class="lobby-body">
-      <aside id="lobby-nav"></aside>
-      <main id="screen"></main>
+    <div id="cf-sub">
+      <div class="cf-sub-l">
+        <span class="cf-lv-badge" id="cf-lv-num">31</span>
+        <b class="cf-lv-name" id="cf-lv-name">列兵</b>
+        <span class="cf-active">赛季活跃记录 <b id="cf-active-time">0分钟0秒</b> <i class="cf-play">▶</i></span>
+      </div>
+      <div class="cf-sub-c">
+        <button class="on" data-nav="home">匹配大厅</button>
+        <button data-nav="mode">房间大厅</button>
+      </div>
+      <div class="cf-sub-r">
+        <span id="cf-channel">频道 1 · 新兵训练营</span>
+        <span class="cf-ping"><i></i>36ms</span>
+      </div>
     </div>
-    <footer id="lobby-status">
-      <span>🟢 频道：新兵训练营</span>
-      <span id="fps-label">FPS 60</span>
+    <main id="screen"></main>
+    <footer id="cf-bottom">
+      <div class="cf-ch-tabs"><span>全部</span><span>世界</span><span>战队</span><span>系统</span></div>
+      <div class="cf-ticker"><div id="cf-ticker-track"></div></div>
+      <div class="cf-foot-r"><span class="cf-online">● 在线 12,860</span><span id="fps-label">FPS 60</span></div>
     </footer>
   </div>
+
+  <!-- 大厅：模式/地图选择弹窗 -->
+  <div id="cf-modepick" class="cf-modal" style="display:none"></div>
 
   <!-- 结算 -->
   <div id="result" style="display:none"></div>

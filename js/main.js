@@ -92,6 +92,7 @@
     const cfg = NS.MODES[modeId] || NS.MODES.tdm;
     const ld = $('loading');
     // 加载过渡：模式/地图名 + 进度条 + 小提示（约 0.85 秒）
+    if (NS.UI.hideStage) NS.UI.hideStage();
     if (ld) {
       $('lobby').style.display = 'none';
       $('result').style.display = 'none';
@@ -161,7 +162,7 @@
     $('hud').style.display = 'none';
     $('pause').style.display = 'none';
     $('result').style.display = 'none';
-    $('lobby').style.display = 'block';
+    $('lobby').style.display = 'flex';
     NS.UI.show('home');
     NS.Audio.playMusic('lobby');
   }
@@ -538,7 +539,7 @@
     if (NS.save.settings.vol > 0) NS.Audio.playMusic('lobby');
     // 后台预加载写实军人模型
     if (NS.Models3D && NS.Models3D.loadSoldierGltf) NS.Models3D.loadSoldierGltf('assets/models/soldier.glb');
-    $('lobby').style.display = 'block';
+    $('lobby').style.display = 'flex';
     $('hud').style.display = 'none';
     lastTime = performance.now();
     requestAnimationFrame(loop);
