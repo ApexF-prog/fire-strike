@@ -199,35 +199,40 @@
    * 调色板
    * ============================================================ */
   const PAL = {
+    // 沙漠灰：冷灰混凝土楼 + 沥青街道 + 灰褐压实土地面（硬朗军事色调，告别沙漠黄）
     dust: {
-      wall: ['#c8b089', '#7a6646'], trim: '#a08a62', roof: '#413a30',
-      wood: ['#a07a4a', '#5c4528'], metal: '#6d7782', road: ['#a08a62', ['#87724c', '#b39c70', '#75603e']],
-      ground: ['#b89e70', ['#9c8257', '#c8ae7e', '#866e4a', '#ac9365']],
-      sky: 0x3f86d0, fog: 0xd2c097, container: ['#2f5d8a', '#8a3f2a', '#4a6a52', '#7c8188'], sand: '#a2905c'
+      wall: ['#a79b87', '#57503f'], trim: '#8e8676', roof: '#35322c',
+      wood: ['#94744a', '#523e28'], metal: '#68727c', road: ['#4e5052', ['#3e4042', '#626466', '#494b4d', '#57595b']],
+      ground: ['#877f6d', ['#6f6757', '#9c927e', '#615a4c', '#938975']],
+      sky: 0x2a6ac2, fog: 0xa2afbd, container: ['#2f5d8a', '#8a3f2a', '#4a6a52', '#787d84'], sand: '#9c8d62'
     },
+    // 运输船/工业区：冷钢灰
     factory: {
-      wall: ['#8e949b', '#4a4f56'], trim: '#6c7279', roof: '#2e3237',
-      wood: ['#96794c', '#584a32'], metal: '#5c6874', road: ['#5e636a', ['#4d5259', '#72787f', '#565b62']],
-      ground: ['#7a8087', ['#646b73', '#959ca3', '#6e757d', '#878d94']],
-      sky: 0x5d86b0, fog: 0x9fa9b3, container: ['#3a5e80', '#7a4030', '#4a5e52', '#6a7077'], sand: '#8f8a70'
+      wall: ['#7e858d', '#3e434a'], trim: '#5e646b', roof: '#282c31',
+      wood: ['#8a7050', '#4e4230'], metal: '#55606c', road: ['#494d52', ['#3b3f44', '#5e6268', '#43474c', '#53575c']],
+      ground: ['#6c7177', ['#585e65', '#868c93', '#60666d', '#7a8087']],
+      sky: 0x3d6fa6, fog: 0x8f9aa6, container: ['#3a5e80', '#7a4030', '#4a5e52', '#687078'], sand: '#878269'
     },
+    // 实验室：冷蓝灰
     lab: {
-      wall: ['#8494a0', '#3f4e5a'], trim: '#66757f', roof: '#2a3238',
-      wood: ['#967853', '#50402c'], metal: '#556472', road: ['#5d6b72', ['#4c5a61', '#718087', '#55636a']],
-      ground: ['#77868b', ['#606e74', '#96a4a8', '#6c7a80', '#849296']],
-      sky: 0x4a86b8, fog: 0x9fb4c4, container: ['#2e5f78', '#3f6a5a', '#5a6a80', '#4a7078'], sand: '#8f9070'
+      wall: ['#77858f', '#38454f'], trim: '#5c6a74', roof: '#252d33',
+      wood: ['#8a7050', '#4a3c2a'], metal: '#4e5c69', road: ['#4b555c', ['#3d474e', '#5f6a71', '#454f56', '#545e65']],
+      ground: ['#69757a', ['#546167', '#848f93', '#5e6b71', '#758085']],
+      sky: 0x2f6eaa, fog: 0x92a6b6, container: ['#2e5f78', '#3f6a5a', '#566579', '#475f66'], sand: '#80826a'
     },
+    // 船坞：钢蓝
     ship: {
-      wall: ['#8492a2', '#3f4c58'], trim: '#66747f', roof: '#2c343c',
-      wood: ['#a08454', '#5c4c2c'], metal: '#7a8a98', road: ['#68747e', ['#57636d', '#7d8993', '#606c76']],
-      ground: ['#828e98', ['#6c7882', '#a0acb6', '#74808a', '#909aa4']],
-      sky: 0x4f9ad4, fog: 0xb9c9d4, container: ['#2a5f8f', '#8f3f2a', '#2f6a4a', '#8a7a3a'], sand: '#93937a'
+      wall: ['#74828f', '#36424e'], trim: '#5a6873', roof: '#262e36',
+      wood: ['#92784e', '#524428'], metal: '#6a7a88', road: ['#555f68', ['#454f58', '#6a747d', '#4d5760', '#5f6972']],
+      ground: ['#717d87', ['#5c6872', '#8c98a2', '#65717b', '#7e8a94']],
+      sky: 0x2f74b4, fog: 0x9fb0bd, container: ['#2a5f8f', '#8f3f2a', '#2f6a4a', '#7e7440'], sand: '#84856f'
     },
+    // 节庆小镇：黄昏暖调但压暗、去艳
     festival: {
-      wall: ['#b85a44', '#74302a'], trim: '#c99a52', roof: '#3a2622',
-      wood: ['#a4743e', '#6a4428'], metal: '#b08a48', road: ['#8f8372', ['#7a6f5e', '#a39784', '#847a68']],
-      ground: ['#948d7c', ['#7a7468', '#ada797', '#868073', '#9c9688']],
-      sky: 0xd08a52, fog: 0xe2b78a, container: ['#8a2f24', '#a8742a', '#6a4a3a', '#8a6a3a'], sand: '#a08f66'
+      wall: ['#9c5a47', '#5c2c26'], trim: '#a88450', roof: '#30221e',
+      wood: ['#94704a', '#5a3e26'], metal: '#9a7c46', road: ['#55504a', ['#45413c', '#655f56', '#4e4a44', '#5c564e']],
+      ground: ['#7c7668', ['#665f55', '#8f887a', '#706a5f', '#837c6f']],
+      sky: 0x3b6aa8, fog: 0xb9a48e, container: ['#7a2f26', '#96702e', '#5c4234', '#7c6240'], sand: '#8c7f60'
     }
   };
 
@@ -268,7 +273,7 @@
     {
       const laneTex = asphaltTex(P.road[0], P.road[1]);
       laneTex.repeat.set(1, size * CELL / 5);
-      const laneMat = new T.MeshStandardMaterial({ map: laneTex, color: 0x9a9080, roughness: 0.93, metalness: 0.03, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false });
+      const laneMat = new T.MeshStandardMaterial({ map: laneTex, color: 0xffffff, roughness: 0.9, metalness: 0.04, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false });
       const span = (size - 2) * CELL;
       for (let k = 6; k < size - 2; k += 6) {
         const pz = wz(k), px = wx(k);
@@ -738,7 +743,7 @@
       const lens = new T.Mesh(cylGeo(0.2, 0.2, 0.04, 12), new T.MeshStandardMaterial({ color: 0xfff4d0, emissive: new T.Color(0xffe0a0), emissiveIntensity: 1.6, roughness: 0.3 }));
       lens.rotation.x = Math.PI / 2; lens.position.set(0, legH + 1.55, W / 2 + 0.06); g.add(lens);
       const cone = new T.Mesh(new T.ConeGeometry(1.5, 5.5, 20, 1, true),
-        new T.MeshBasicMaterial({ color: 0xffe8b0, transparent: true, opacity: 0.075, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false }));
+        new T.MeshBasicMaterial({ color: 0xffe8b0, transparent: true, opacity: 0.04, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false }));
       cone.rotation.x = Math.PI / 2 - 0.5; cone.position.set(0, legH + 0.2, W / 2 + 2.6); g.add(cone);
       // 梯子
       for (const sx of [-0.22, 0.22]) {
@@ -839,6 +844,50 @@
       stain.rotation.x = -Math.PI / 2; stain.position.set(wx(mid) + 1, 0.025, wz(mid) + 1); group.add(stain);
     }
 
+    /* ---------- 远景：外围城市天际线 + 远山 + 地面污渍弹坑（增强纵深感） ---------- */
+    {
+      const bd = NS.mulberry32(NS.hash32(mapId + '_backdrop'));
+      const bc = cv(64, 64), bg = bc.getContext('2d');
+      bg.fillStyle = '#9aa1a9'; bg.fillRect(0, 0, 64, 64);
+      for (let yy = 4; yy < 64; yy += 8) for (let xx = 4; xx < 64; xx += 8) {
+        if (bd() < 0.5) { bg.fillStyle = 'rgba(24,30,38,0.6)'; bg.fillRect(xx, yy, 4, 5); }
+      }
+      const bTex = texOf(bc, 1, 1); bTex.wrapS = bTex.wrapT = T.RepeatWrapping;
+      const bMats = [0xa9b1ba, 0x99a1ab, 0xb4bac2, 0x8d959f, 0xa2a8b0].map(c => new T.MeshLambertMaterial({ color: c, map: bTex }));
+      for (let i = 0; i < 54; i++) {
+        const a = (i / 54) * Math.PI * 2 + (bd() - 0.5) * 0.06;
+        const r = 44 + bd() * 20;
+        const w = 5 + bd() * 9, d = 5 + bd() * 9, h = 8 + bd() * 17;
+        const m = new T.Mesh(new T.BoxGeometry(w, h, d), bMats[Math.floor(bd() * bMats.length)]);
+        m.position.set(Math.cos(a) * r, h / 2 - 0.2, Math.sin(a) * r);
+        m.rotation.y = -a; group.add(m);
+      }
+      const mtMat = new T.MeshLambertMaterial({ color: 0x6b7783 });
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + bd() * 0.2;
+        const r = 66 + bd() * 12;
+        const h = 14 + bd() * 16, rr = 16 + bd() * 14;
+        const m = new T.Mesh(new T.ConeGeometry(rr, h, 5, 1), mtMat);
+        m.position.set(Math.cos(a) * r, h / 2 - 1, Math.sin(a) * r);
+        m.rotation.y = bd() * 3; group.add(m);
+      }
+      // 地面污渍 / 油迹
+      const gc = cv(128, 128), gg = gc.getContext('2d');
+      for (let k = 0; k < 26; k++) {
+        const x = 20 + Math.random() * 88, y = 20 + Math.random() * 88, r = 6 + Math.random() * 22;
+        const rg = gg.createRadialGradient(x, y, 0, x, y, r);
+        rg.addColorStop(0, 'rgba(10,8,6,0.5)'); rg.addColorStop(0.6, 'rgba(10,8,6,0.22)'); rg.addColorStop(1, 'rgba(10,8,6,0)');
+        gg.fillStyle = rg; gg.beginPath(); gg.arc(x, y, r, 0, Math.PI * 2); gg.fill();
+      }
+      const grunge = texOf(gc, 1, 1);
+      for (let i = 0; i < 30; i++) {
+        const px = wx(2 + Math.floor(bd() * (size - 4))), pz = wz(2 + Math.floor(bd() * (size - 4)));
+        const s2 = 1.6 + bd() * 3.2;
+        const m = new T.Mesh(new T.PlaneGeometry(s2, s2), new T.MeshBasicMaterial({ map: grunge, transparent: true, opacity: 0.5 + bd() * 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+        m.rotation.x = -Math.PI / 2; m.rotation.z = bd() * 6.28; m.position.set(px, 0.018 + i * 0.0004, pz); group.add(m);
+      }
+    }
+
     return { group: group, sky: P.sky, fog: P.fog };
   };
 
@@ -898,7 +947,7 @@
     mesh(rboxGeo(0.027, 0.072, 0.034, 0.01, 2), gloveMat, -0.092, -0.086, -0.015, 0.15, 0, 0.34);
     // 右腕 + 右小臂（伸向屏幕右下角外）
     mesh(cylGeo(0.048, 0.055, 0.075, 10), cuffMat, -0.018, -0.172, 0.072, Math.PI / 2 - 0.2, 0, 0.18);
-    sleeve([-0.012, -0.185, 0.095], [0.185, -0.52, 0.36], 0.055, 0.078);
+    sleeve([-0.012, -0.185, 0.095], [0.2, -0.62, 0.42], 0.046, 0.062);
 
     // ---- 左手：托住护木（除手枪/近战外） ----
     if (cat !== 'pistol' && cat !== 'melee' && cat !== 'grenade') {
@@ -918,13 +967,13 @@
       mesh(rboxGeo(0.03, 0.065, 0.032, 0.01, 2), gloveMat, -0.06, hy - 0.01, hz + 0.03, 0.05, 0, -0.5);
       // 左腕 + 左小臂（伸向屏幕左下）
       mesh(cylGeo(0.046, 0.054, 0.075, 10), cuffMat, -0.012, hy - 0.092, hz + 0.105, Math.PI / 2 - 0.35, 0, 0.1);
-      sleeve([-0.02, hy - 0.105, hz + 0.125], [-0.185, -0.5, 0.05], 0.053, 0.076);
+      sleeve([-0.02, hy - 0.105, hz + 0.125], [-0.22, -0.62, 0.12], 0.045, 0.06);
     } else if (cat === 'pistol') {
       // 手枪：双手并握（辅助手包在握把左侧）
       mesh(rboxGeo(0.086, 0.1, 0.1, 0.022, 2), gloveMat, -0.088, -0.15, 0.035, -0.15, 0.1, -0.1);
       for (let i = 0; i < 4; i++) mesh(rboxGeo(0.022, 0.062, 0.03, 0.009, 2), gloveMat, -0.062, -0.108 - i * 0.002, -0.03 + i * 0.026, 0.1, 0, -0.2);
       mesh(cylGeo(0.046, 0.054, 0.075, 10), cuffMat, -0.07, -0.196, 0.08, Math.PI / 2 - 0.25, 0, -0.2);
-      sleeve([-0.065, -0.21, 0.1], [-0.22, -0.52, 0.22], 0.052, 0.075);
+      sleeve([-0.065, -0.21, 0.1], [-0.24, -0.62, 0.26], 0.044, 0.06);
     }
     return g;
   };

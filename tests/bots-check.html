@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17;overflow:hidden}#game{width:1280px;height:720px;display:block}</style></head>
+<body><canvas id="game"></canvas>
+<div id="st" style="position:fixed;top:0;left:0;color:#0f0;font:14px monospace;z-index:9;background:rgba(0,0,0,0.7);white-space:pre-wrap"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script>
+  var log = [];
+  function st(t){ log.push(t); document.getElementById('st').textContent = log.join('\n'); }
+  window.onerror = function(m, s, l, c){ st('ERR: ' + m + ' @' + l + ':' + c); };
+  try {
+    NS.save = NS.loadSave();
+    NS.Eco.ensureStarter();
+    var canvas = document.getElementById('game');
+    NS.Render3D.init(canvas);
+    NS.Modes.setup('tdm', 'dust');
+    var G = NS.G;
+    NS.Render3D.loadWorld(G);
+    G.player.x = 14.6; G.player.y = 15.6; G.player.ang = 0; G.player.pitch = 0;
+    var sb = [], zb = [];
+    for (var k = 0; k < G.bots.length; k++) {
+      var b = G.bots[k];
+      b.dead = true; b.x = 99; b.y = 99;
+      if (b.kind === 'soldier' && sb.length < 3) sb.push(b);
+      if (b.kind === 'zombie' && zb.length < 1) zb.push(b);
+    }
+    if (sb.length < 3) { st('no enough soldiers'); }
+    sb[0].dead = false; sb[0].x = 17.2; sb[0].y = 14.6; sb[0].ang = Math.PI; sb[0].team = 'b';
+    sb[1].dead = false; sb[1].x = 17.2; sb[1].y = 16.0; sb[1].ang = Math.PI; sb[1].team = 'b';
+    sb[2].dead = false; sb[2].x = 17.2; sb[2].y = 17.4; sb[2].ang = Math.PI; sb[2].team = 'a';
+    if (zb[0]) { zb[0].dead = false; zb[0].x = 18.6; zb[0].y = 15.3; zb[0].ang = Math.PI; zb[0].kind = 'zombie'; zb[0].team = 'b'; }
+    G.player.hp = 100;
+    function renderN(n) { for (var i = 0; i < n; i++) { try { NS.Render3D.frame(G, 0.016); } catch (e) { st('FRAME ERR: ' + (e && e.stack || e)); break; } } }
+    NS.Models3D.loadSoldierGltf('assets/models/soldier.glb', function (m) {
+      st('glb loaded: ' + !!m);
+      sb[0].flash = 0.05; // 模拟开火枪口火光
+      renderN(6);
+      st('rendered');
+      document.getElementById('st').style.display = 'none';
+      document.title = 'DONE';
+    });
+    renderN(3);
+  } catch (e) { st('CATCH: ' + (e && e.stack || e)); }
+</script>
+</body></html>

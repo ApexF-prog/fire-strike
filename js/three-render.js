@@ -9,8 +9,9 @@
   const R = (NS.Render3D = {});
 
   let renderer, scene, camera;
-  let composer = null;     // 后处理（bloom 泛光）
+  let composer = null;     // 后处理（bloom 泛光 + 调色）
   let bloomPass = null;
+  let gradePass = null;    // 电影感调色 pass
   let worldGroup = null;
   let charMap = {};        // bot.id -> {model, parts, kind, lastX, lastY, phase}
   let viewmodel = null;    // 第一人称枪模
@@ -23,6 +24,10 @@
   let sunLight = null;     // 主方向光（太阳）
   let particles = [];      // 特效粒子
   let tracers = [];        // 曳光弹道
+  let shells = [];         // 抛壳弹壳
+  let decals = [];         // 弹孔贴花
+  let lastShots = 0;       // 已处理的玩家开火计数（用于触发抛壳）
+  let shellGeo = null, shellMat = null, holeTex = null;
   let glowTex = null;
   let blobShadowTex = null;
   let recoil = 0, bobT = 0, reloadAnim = 0;
@@ -69,21 +74,21 @@
     if (T.SRGBColorSpace !== undefined) renderer.outputColorSpace = T.SRGBColorSpace;
     // 色调映射：ACES 让高光不过曝、暗部不死黑，画面更有质感
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.72;
+    renderer.toneMappingExposure = 1.02;
     scene = new T.Scene();
     camera = new T.PerspectiveCamera(66, canvas.clientWidth / canvas.clientHeight, 0.1, 200);
     scene.add(camera); // 关键：让相机的子节点（枪模）进入场景图
 
     /* ===== 光照系统（CF 级：太阳光 + 环境光 + 天空光，营造立体感与阴影层次） ===== */
     // 半球光：天空蓝 + 地面暖色，提供柔和的全局光照
-    const hemi = new T.HemisphereLight(0xd8e4f0, 0x4a3d2e, 0.42);
+    const hemi = new T.HemisphereLight(0xbcd2ec, 0x3a342a, 0.34);
     scene.add(hemi);
     // 环境光：补充暗部细节（较低，保留明暗对比）
-    const amb = new T.AmbientLight(0xffffff, 0.05);
+    const amb = new T.AmbientLight(0xffffff, 0.03);
     scene.add(amb);
     // 主方向光（太阳）：暖色调，投射软阴影，制造明暗对比
-    sunLight = new T.DirectionalLight(0xffdca8, 1.7);
-    sunLight.position.set(18, 28, 12);
+    sunLight = new T.DirectionalLight(0xffe2b4, 2.25);
+    sunLight.position.set(24, 20, 14);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
@@ -97,7 +102,7 @@
     sunLight.shadow.normalBias = 0.03;
     scene.add(sunLight);
     // 补光（反向柔光，避免背光面死黑）
-    const fill = new T.DirectionalLight(0x9fb4cc, 0.28);
+    const fill = new T.DirectionalLight(0x8ea6c4, 0.22);
     fill.position.set(-14, 10, -8);
     scene.add(fill);
     // 环境贴图：给 PBR 金属材质提供微弱反射（保持暗调，避免过曝）
@@ -120,6 +125,16 @@
     } catch (e) { /* 环境贴图失败不影响游戏 */ }
     glowTex = makeGlow();
     blobShadowTex = makeBlobShadowTex();
+    shellGeo = new T.CylinderGeometry(0.012, 0.012, 0.045, 6);
+    shellMat = new T.MeshStandardMaterial({ color: 0xc9a246, metalness: 0.85, roughness: 0.32, emissive: new T.Color(0x3a2a08), emissiveIntensity: 0.4 });
+    holeTex = (function () {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const rg = g.createRadialGradient(32, 32, 0, 32, 32, 30);
+      rg.addColorStop(0, 'rgba(8,8,8,0.95)'); rg.addColorStop(0.35, 'rgba(20,18,16,0.85)'); rg.addColorStop(0.55, 'rgba(60,55,50,0.45)'); rg.addColorStop(1, 'rgba(60,55,50,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+      return new T.CanvasTexture(c);
+    })();
     muzzleGlow = makeSprite(0xffffff, 0.55);
     muzzleGlow.visible = false;
     muzzleFlame = makeSprite(0xff8a20, 0.6);
@@ -127,13 +142,39 @@
     muzzleLight = new T.PointLight(0xffb85c, 0, 10);
     camera.add(muzzleGlow, muzzleFlame, muzzleLight);
 
-    // 泛光后处理（bloom）：让发光能量纹路 / 枪口火焰 / 英雄级光效真正"炫"起来
+    // 泛光后处理（bloom）+ 电影感调色（对比/饱和/冷暖分离/暗角/颗粒）
     if (T.EffectComposer && T.UnrealBloomPass && T.RenderPass) {
       try {
         composer = new T.EffectComposer(renderer);
         composer.addPass(new T.RenderPass(scene, camera));
-        bloomPass = new T.UnrealBloomPass(new T.Vector2(canvas.clientWidth, canvas.clientHeight), 0.6, 0.5, 0.9);
+        bloomPass = new T.UnrealBloomPass(new T.Vector2(canvas.clientWidth, canvas.clientHeight), 0.5, 0.45, 0.92);
         composer.addPass(bloomPass);
+        if (T.ShaderPass) {
+          gradePass = new T.ShaderPass({
+            uniforms: {
+              tDiffuse: { value: null }, uTime: { value: 0 },
+              uContrast: { value: 1.04 }, uSat: { value: 1.08 }, uVig: { value: 0.2 }
+            },
+            vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: [
+              'uniform sampler2D tDiffuse; uniform float uTime; uniform float uContrast; uniform float uSat; uniform float uVig; varying vec2 vUv;',
+              'void main(){',
+              '  vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb;',
+              '  col = (col - 0.5) * uContrast + 0.5;',
+              '  float l = dot(col, vec3(0.299, 0.587, 0.114));',
+              '  col = mix(vec3(l), col, uSat);',
+              '  col = mix(col, col * vec3(0.93, 0.97, 1.05), (1.0 - smoothstep(0.0, 0.55, l)) * 0.5);',
+              '  col = mix(col, col * vec3(1.05, 1.0, 0.93), smoothstep(0.55, 1.0, l) * 0.45);',
+              '  vec2 d = vUv - 0.5; float v = smoothstep(0.86, 0.3, length(d));',
+              '  col *= mix(1.0 - uVig, 1.0, v);',
+              '  float n = fract(sin(dot(vUv * vec2(1234.5, 5678.9) + uTime, vec2(12.9898, 78.233))) * 43758.5453);',
+              '  col += (n - 0.5) * 0.016;',
+              '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
+              '}'
+            ].join('\n')
+          });
+          composer.addPass(gradePass);
+        }
       } catch (e) { composer = null; }
     }
   };
@@ -151,7 +192,7 @@
     scene.add(worldGroup);
     // 天空：渐变背景（顶部深蓝 → 地平线暖色），模拟真实天空层次，告别纯色惨白
     scene.background = makeSkyTexture(w.sky, w.fog);
-    scene.fog = new T.Fog(w.fog, 18, 70);
+    scene.fog = new T.Fog(w.fog, 24, 112);
     charMap = {};
     viewmodel = null; viewmodelWpn = null;
   };
@@ -246,6 +287,11 @@
     particles = [];
     for (const t of tracers) { scene.remove(t.s); t.s.material.dispose(); }
     tracers = [];
+    for (const sh of shells) scene.remove(sh.m);
+    shells = [];
+    for (const d of decals) { scene.remove(d.s); d.s.material.dispose(); }
+    decals = [];
+    lastShots = 0;
     // 清理仍在飞行的投射物网格
     for (let i = scene.children.length - 1; i >= 0; i--) {
       const o = scene.children[i];
@@ -291,8 +337,9 @@
       if (NS.Models3D.stylizeZombie) NS.Models3D.stylizeZombie(clone, bot.id || 'zombie');
       clone.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       addTeamMarker(clone, bot.team, bot.kind);
+      const mf = makeSprite(0xffc060, 0.9); mf.position.set(0, 1.38, 0.62); mf.scale.set(0.5, 0.5, 1); mf.visible = false; clone.add(mf);
       scene.add(clone);
-      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
+      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team, muzzle: mf };
     }
     if (glb) {
       // 士兵：写实军人 GLB + 个体差异化（体型/肤色/护目镜/头盔带/肩甲/背包/臂章）
@@ -300,8 +347,9 @@
       if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier', bot.team);
       clone.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       addTeamMarker(clone, bot.team, bot.kind);
+      const mf = makeSprite(0xffc060, 0.9); mf.position.set(0, 1.38, 0.62); mf.scale.set(0.5, 0.5, 1); mf.visible = false; clone.add(mf);
       scene.add(clone);
-      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team };
+      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team, muzzle: mf };
     }
     // GLB 尚未加载完成时的临时几何体兜底
     if (bot.kind === 'zombie') {
@@ -346,7 +394,7 @@
       const sp = 2 + Math.random() * 4;
       s.position.set(x, y, z);
       scene.add(s);
-      particles.push({ sprite: s, type, vx: Math.cos(a) * Math.cos(e) * sp, vy: Math.sin(e) * sp + 2, vz: Math.sin(a) * Math.cos(e) * sp, life: 0, max: type === 'smoke' ? 1.2 : type === 'blood' ? 0.5 : 0.4 });
+      particles.push({ sprite: s, type, vx: Math.cos(a) * Math.cos(e) * sp, vy: Math.sin(e) * sp + 2, vz: Math.sin(a) * Math.cos(e) * sp, life: 0, max: type === 'smoke' ? 1.2 : type === 'blood' ? 0.5 : type === 'dust' ? 0.55 : 0.4 });
     }
   }
   function updateParticles(dt) {
@@ -354,7 +402,7 @@
       const p = particles[i];
       p.life += dt;
       if (p.life >= p.max) { scene.remove(p.sprite); p.sprite.material.dispose(); particles.splice(i, 1); continue; }
-      p.vy -= 6 * dt;
+      p.vy -= (p.type === 'dust' ? 1.2 : 6) * dt;
       p.sprite.position.x += p.vx * dt;
       p.sprite.position.y += p.vy * dt;
       p.sprite.position.z += p.vz * dt;
@@ -366,6 +414,19 @@
   }
 
   /* ---------- 第一人称枪模 ---------- */
+  // 按武器类别的第一人称基准位姿：把枪身推到镜头前方适合的位置（避免枪托插进相机）
+  // scale 缩放 / base 腰射位姿 / aim 开镜位姿 / muzzleZ 枪口到原点的距离（模型局部 z * scale）
+  function viewCfg(w) {
+    const c = w.cat || 'rifle';
+    if (c === 'sniper') return { scale: 0.88, baseX: 0.46, baseY: -0.42, baseZ: -0.98, yaw: 0.38, aimX: 0.04, aimY: -0.17, aimZ: -0.9, muzzleZ: 0.92 };
+    if (c === 'pistol') return { scale: 1.05, baseX: 0.33, baseY: -0.34, baseZ: -0.74, yaw: 0.14, aimX: 0.03, aimY: -0.155, aimZ: -0.62, muzzleZ: 0.44 };
+    if (c === 'melee' || c === 'grenade') return { scale: 0.95, baseX: 0.36, baseY: -0.38, baseZ: -0.78, yaw: 0.4, aimX: 0.14, aimY: -0.2, aimZ: -0.66, muzzleZ: 0.3 };
+    if (c === 'smg') return { scale: 0.92, baseX: 0.46, baseY: -0.42, baseZ: -0.94, yaw: 0.42, aimX: 0.045, aimY: -0.16, aimZ: -0.84, muzzleZ: 0.62 };
+    if (c === 'mg') return { scale: 0.86, baseX: 0.5, baseY: -0.44, baseZ: -1.0, yaw: 0.42, aimX: 0.05, aimY: -0.17, aimZ: -0.88, muzzleZ: 0.68 };
+    if (c === 'shotgun') return { scale: 0.88, baseX: 0.46, baseY: -0.42, baseZ: -0.98, yaw: 0.42, aimX: 0.045, aimY: -0.165, aimZ: -0.86, muzzleZ: 0.64 };
+    return { scale: 0.9, baseX: 0.5, baseY: -0.44, baseZ: -0.98, yaw: 0.45, aimX: 0.045, aimY: -0.16, aimZ: -0.92, muzzleZ: 0.66 };
+  }
+
   function updateViewmodel(G) {
     const P = G.player;
     if (P.dead) {
@@ -380,14 +441,15 @@
     if (!viewmodel || viewmodelWpn !== P.weapon) {
       if (viewmodel) camera.remove(viewmodel);
       if (viewArms) camera.remove(viewArms);
+      const VC0 = viewCfg(w);
       viewmodel = NS.Models3D.buildGun(w);
-      viewmodel.scale.setScalar(1.15);
-      viewmodel.rotation.y = Math.PI; // 枪口朝前（-Z）
-      viewmodel.rotation.z = -0.06;
-      viewmodel.position.set(0.32, -0.34, -0.65);
+      viewmodel.scale.setScalar(VC0.scale);
+      viewmodel.rotation.y = Math.PI + VC0.yaw; // 枪口朝前（-Z），并向准星方向内收（FPS 三分之二侧面视角）
+      viewmodel.rotation.z = -0.05;
+      viewmodel.position.set(VC0.baseX, VC0.baseY, VC0.baseZ);
       camera.add(viewmodel);
       viewArms = NS.Models3D.buildArmsView ? NS.Models3D.buildArmsView(w) : null;
-      if (viewArms) { viewArms.position.set(0.32, -0.34, -0.65); camera.add(viewArms); }
+      if (viewArms) { viewArms.scale.setScalar(VC0.scale); viewArms.rotation.y = VC0.yaw; viewArms.position.set(VC0.baseX, VC0.baseY, VC0.baseZ); camera.add(viewArms); }
       viewmodelWpn = P.weapon;
     }
     viewmodel.visible = true;
@@ -404,20 +466,20 @@
     // 开镜：枪身向画面中心收拢（CF 式机瞄/红点），狙击枪收得更靠中
     adsAnim += ((P.aiming ? 1 : 0) - adsAnim) * Math.min(1, 0.24);
     const a = adsAnim;
-    const aimX = w.cat === 'sniper' ? 0.10 : 0.05;
-    const aimY = w.cat === 'sniper' ? -0.27 : -0.205;
-    const aimZ = w.cat === 'sniper' ? -0.5 : -0.56;
-    const gx = 0.32 + (aimX - 0.32) * a + bobX * (1 - a * 0.75);
-    const gy = -0.34 + (aimY + 0.34) * a + bobY * (1 - a * 0.75) - reloadAnim * 0.18 + recoil * 0.03 - inspectAnim * 0.18;
-    const gz = -0.65 + (aimZ + 0.65) * a + recoil * 0.12;
+    const VC = viewCfg(w);
+    const gx = VC.baseX + (VC.aimX - VC.baseX) * a + bobX * (1 - a * 0.75);
+    const gy = VC.baseY + (VC.aimY - VC.baseY) * a + bobY * (1 - a * 0.75) - reloadAnim * 0.2 + recoil * 0.03 - inspectAnim * 0.2;
+    const gz = VC.baseZ + (VC.aimZ - VC.baseZ) * a + recoil * 0.11;
     viewmodel.position.set(gx, gy, gz);
-    viewmodel.rotation.x = recoil * 0.12 - reloadAnim * 0.5 - inspectAnim * 0.4;
-    viewmodel.rotation.z = -0.06 * (1 - a) + recoil * 0.04 + inspectAnim * 0.7 + reloadAnim * 0.25;
+    viewmodel.rotation.x = recoil * 0.11 - reloadAnim * 0.5 - inspectAnim * 0.4;
+    viewmodel.rotation.y = Math.PI + VC.yaw * (1 - a);
+    viewmodel.rotation.z = -0.05 * (1 - a) + recoil * 0.04 + inspectAnim * 0.7 + reloadAnim * 0.25;
     // 手臂跟随枪模做完全相同的位姿变化（子件以枪模原点为基准）
     if (viewArms) {
       viewArms.position.set(gx, gy, gz);
       viewArms.rotation.x = viewmodel.rotation.x;
-      viewArms.rotation.z = viewmodel.rotation.z + 0.06 * (1 - a);
+      viewArms.rotation.y = VC.yaw * (1 - a);
+      viewArms.rotation.z = viewmodel.rotation.z;
     }
     // 英雄级能量核心：开火瞬间脉动放大
     if (viewmodel.userData.core) {
@@ -430,7 +492,7 @@
     // 枪口火光 + 光源（多层：白色核心 + 橙红外焰）
     if (P.flash > 0) {
       const f = Math.min(1, P.flash / 0.06); // 闪光衰减
-      const mx = gx, my = gy + 0.07, mz = gz - 0.44;
+      const mx = gx - 0.01, my = gy + 0.085, mz = gz - VC.muzzleZ;
       muzzleGlow.position.set(mx, my, mz);
       muzzleGlow.visible = true;
       muzzleGlow.material.opacity = (0.5 + Math.random() * 0.5) * f;
@@ -450,11 +512,13 @@
     }
   }
 
+  let camAng = 0;
   /* ---------- 主渲染帧 ---------- */
   R.frame = function (G, dt) {
     if (!renderer || !worldGroup) return;
     dt = Math.min(0.05, Math.max(0, dt || 0.016)); // 限制单帧步长，防止切后台回来特效跳变
     const P = G.player;
+    camAng = P.ang;
 
     // 相机（第一人称）
     const w0 = NS.weapons[P.weapon] || NS.weapons.m4a1;
@@ -492,9 +556,12 @@
         // 倒地动画
         if (bot.deathAnim > 0) {
           m.visible = true;
-          const t = 1 - bot.deathAnim / 0.6;
-          m.rotation.x = -Math.PI / 2 * Math.min(1, t);
-          m.position.y = 0.15 * t;
+          const t = Math.min(1, 1 - bot.deathAnim / 0.6);
+          const ee = t * t * (3 - 2 * t);
+          m.rotation.x = -Math.PI / 2 * ee;
+          m.rotation.z = 0.25 * ee * (bot.id.charCodeAt(bot.id.length - 1) % 2 ? 1 : -1);
+          m.position.y = 0.14 * ee;
+          if (parts.muzzle) parts.muzzle.visible = false;
         } else {
           m.visible = false;
         }
@@ -503,21 +570,27 @@
       m.visible = true;
       // 僵尸（GLB 感染化）：驼背前倾姿态，更具压迫感
       const zLean = (bot.kind === 'zombie') ? 0.45 : 0;
-      m.rotation.x = zLean;
-      m.rotation.y = Math.PI / 2 - bot.ang;
+      m.rotation.y = -Math.PI / 2 + bot.ang + (bot.kind === 'zombie' ? 0 : 0);
 
       // 移动检测 → 动画
       const moved = Math.hypot(bot.x - c.lastX, bot.y - c.lastY);
       if (parts.isGltf) {
-        // GLB 写实模型：整体起伏 + 轻微摇摆（无骨骼动画）
+        // GLB 写实模型：步态起伏 + 侧倾摇摆 + 前倾；开火后坐；受击侧闪
         if (moved > 0.0005) {
-          c.phase += dt * (bot.kind === 'zombie' ? 10 : 8);
-          m.position.y = Math.abs(Math.sin(c.phase)) * 0.07;
-          m.rotation.z = Math.sin(c.phase) * 0.04;
+          c.phase += dt * (bot.kind === 'zombie' ? 11 : 9);
+          m.position.y = Math.abs(Math.sin(c.phase)) * 0.06;
+          c.sway = Math.sin(c.phase) * (bot.kind === 'zombie' ? 0.07 : 0.045);
+          c.lean = (bot.kind === 'zombie') ? zLean : 0.09;
         } else {
-          m.position.y *= 0.8;
-          m.rotation.z *= 0.8;
+          m.position.y *= 0.82;
+          c.sway = (c.sway || 0) * 0.85;
+          c.lean = (c.lean || 0) * 0.88 + (bot.kind === 'zombie' ? zLean * 0.12 : 0.01);
         }
+        const kick = bot.flash > 0 ? 0.06 : 0;
+        const flinch = bot.hurt > 0 ? (Math.random() - 0.5) * 0.22 : 0;
+        m.rotation.x = (c.lean || 0) - kick;
+        m.rotation.z = (c.sway || 0) + flinch;
+        m.position.y += bot.hurt > 0 ? -0.03 : 0;
       } else {
         if (moved > 0.0005) {
           c.phase += dt * (bot.kind === 'zombie' ? 10 : 8);
@@ -535,6 +608,14 @@
         }
       }
       // 枪口闪光（bot 开火）
+      if (parts.muzzle) {
+        if (bot.flash > 0 && bot.kind === 'soldier') {
+          parts.muzzle.visible = true;
+          const ms = 0.4 + Math.random() * 0.35;
+          parts.muzzle.scale.set(ms, ms, 1);
+          parts.muzzle.material.opacity = 0.7 + Math.random() * 0.3;
+        } else parts.muzzle.visible = false;
+      }
       if (bot.flash > 0 && bot.kind === 'soldier' && parts.gun) {
         parts.gun.visible = true;
       }
@@ -542,7 +623,7 @@
 
       // 受击/开火特效
       if (bot.flash > 0) { spawn('spark', bwx, 1.1, bwz, 1); bot._sparkCd = 0.04; }
-      if (bot.hurt > 0) { spawn('blood', bwx, 1.2, bwz, 1); }
+      if (bot.hurt > 0 && !bot._bloodT) { spawn('blood', bwx, 1.2, bwz, 2); bot._bloodT = 0.8; }
     }
 
     // 投射物（手雷）视觉
@@ -558,17 +639,77 @@
     // 爆炸特效监听（在 modes explode 后由 main 触发，这里只做粒子更新）
     updateParticles(dt);
     updateTracers(dt);
+    // 抛壳：玩家每开一枪从抛壳窗弹出弹壳（向右侧上方飞出，受重力下落）
+    if (P.shotsFired !== undefined && P.shotsFired !== lastShots) {
+      const n = Math.min(4, P.shotsFired - lastShots);
+      lastShots = P.shotsFired;
+      const rx = Math.cos(P.ang + Math.PI / 2), rz = Math.sin(P.ang + Math.PI / 2);
+      for (let i = 0; i < n; i++) spawnShell(rx, rz);
+    }
+    for (let i = shells.length - 1; i >= 0; i--) {
+      const sh = shells[i]; sh.life += dt;
+      sh.vy -= 8.5 * dt;
+      sh.m.position.x += sh.vx * dt; sh.m.position.y += sh.vy * dt; sh.m.position.z += sh.vz * dt;
+      sh.m.rotation.x += sh.spin * dt; sh.m.rotation.z += sh.spin * 0.6 * dt;
+      if (sh.m.position.y < 0.02) { sh.m.position.y = 0.02; sh.vy *= -0.32; sh.vx *= 0.6; sh.vz *= 0.6; sh.spin *= 0.5; }
+      if (sh.life > 2.2) { scene.remove(sh.m); shells.splice(i, 1); }
+    }
     updateViewmodel(G);
 
     // bloom 自适应降级：连续慢帧(>40ms)则临时关闭后处理保帧率，恢复后重新启用
     if (composer) {
       if (dt > 0.04) slowFrames++; else slowFrames = Math.max(0, slowFrames - 1);
       if (slowFrames > 90) composer = null; // 持续卡顿则降级
-      else composer.render();
+      else { if (gradePass) gradePass.uniforms.uTime.value += dt; composer.render(); }
     }
     if (!composer) renderer.render(scene, camera);
   };
 
+  function spawnShell(rx, rz) {
+    if (!shellGeo) return;
+    if (shells.length > 18) { scene.remove(shells[0].m); shells.shift(); }
+    const m = new T.Mesh(shellGeo, shellMat);
+    m.position.set(camera.position.x + rx * 0.2 + 0.12, camera.position.y - 0.16, camera.position.z + rz * 0.2 - 0.45);
+    scene.add(m);
+    const fx = Math.cos(camAng), fz = Math.sin(camAng);
+    shells.push({ m, vx: rx * (1.6 + Math.random() * 0.9) - fx * 0.4, vy: 1.7 + Math.random() * 0.7, vz: rz * (1.6 + Math.random() * 0.9) - fz * 0.4, spin: 14 + Math.random() * 10, life: 0 });
+  }
+  // 子弹命中墙面：扬尘 + 火花 + 弹孔（射线步进找墙）
+  R.impact = function (x, y, ang, pitch, range) {
+    if (!scene || !worldGroup) return;
+    const dx = Math.cos(ang), dy = Math.sin(ang);
+    const maxR = Math.min(34, (range || 26) + 4);
+    let hx = x + dx * maxR, hy = y + dy * maxR, hit = false;
+    for (let d = 0.8; d < maxR; d += 0.22) {
+      const px = x + dx * d, py = y + dy * d;
+      if (NS.Engine.solidAt(px, py)) { hx = px; hy = py; hit = true; break; }
+    }
+    const wy = EYE + Math.tan((pitch || 0) * Math.PI / 180) * Math.hypot(hx - x, hy - y);
+    const pxw = wx(hx), pzw = wz(hy);
+    const iy = Math.max(0.15, Math.min(4.6, wy));
+    // 尘土
+    if (particles.length < MAX_PARTICLES - 4) {
+      for (let i = 0; i < 3; i++) {
+        const sp = makeSprite(0x9a948a, 0.5);
+        sp.position.set(pxw + (Math.random() - 0.5) * 0.2, iy + (Math.random() - 0.5) * 0.2, pzw + (Math.random() - 0.5) * 0.2);
+        sp.scale.set(0.18, 0.18, 1);
+        scene.add(sp);
+        particles.push({ sprite: sp, type: 'dust', vx: (Math.random() - 0.5) * 0.8, vy: 0.5 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.8, life: 0, max: 0.45 + Math.random() * 0.25 });
+      }
+    }
+    // 火花
+    spawn('spark', pxw, iy, pzw, 1);
+    // 弹孔贴花（保留最近 28 个）
+    if (hit && holeTex) {
+      if (decals.length > 28) { const old = decals.shift(); scene.remove(old.s); old.s.material.dispose(); }
+      const sp = new T.Sprite(new T.SpriteMaterial({ map: holeTex, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      sp.position.set(pxw - dx * 0.06, iy, pzw - dy * 0.06);
+      const sc = 0.09 + Math.random() * 0.03;
+      sp.scale.set(sc, sc, 1);
+      scene.add(sp);
+      decals.push({ s: sp, life: 0 });
+    }
+  };
   // 供 modes/外部触发爆炸、命中特效
   R.explode = function (x, y) { spawn('fire', wx(x), 0.5, wz(y), 22); spawn('smoke', wx(x), 0.5, wz(y), 8); };
   R.hit = function (x, y) { spawn('spark', wx(x), 1.0, wz(y), 4); spawn('blood', wx(x), 1.2, wz(y), 3); };
@@ -602,6 +743,7 @@
     }
   }
 
+  R.debugInfo = function () { return { composer: !!composer, bloom: !!bloomPass, calls: renderer ? renderer.info.render.calls : 0 }; };
   R.resize = function (canvas) {
     if (!renderer) return;
     renderer.setSize(canvas.clientWidth, canvas.clientHeight);

@@ -37,40 +37,69 @@
     return buf;
   }
 
-  /* 枪声：噪声爆发 + 低频"砰" + 可选金属尾音 */
+  /* 枪声：三层合成（高频爆裂 crack + 中频枪体 bang + 低频冲击 thump）+ 距离衰减 */
   A.gunshot = function (opts) {
     if (!A.ctx || !A.enabled) return;
     const o = Object.assign({ pitch: 0, vol: 0.9, kind: 'rifle', dist: 0 }, opts);
     const ctx = A.ctx, t0 = ctx.currentTime;
-    const g = ctx.createGain();
-    const vol = Math.max(0.05, o.vol / (1 + o.dist * 0.15));
-    env(g, t0, 0.003, vol, 0.18);
-    // 噪声层
-    const src = ctx.createBufferSource();
-    src.buffer = noiseBuffer(ctx, 0.2);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = o.kind === 'sniper' ? 700 : o.kind === 'shotgun' ? 420 : o.kind === 'pistol' ? 900 : o.kind === 'smg' ? 1100 : 800;
-    bp.frequency.value *= Math.pow(2, o.pitch / 12);
-    bp.Q.value = 0.6;
-    src.connect(bp); bp.connect(g); g.connect(A.sfxGain);
-    src.start(t0); src.stop(t0 + 0.2);
-    // 低频冲击
-    const o2 = ctx.createOscillator();
-    o2.type = 'triangle';
-    o2.frequency.setValueAtTime(160 * Math.pow(2, o.pitch / 12), t0);
-    o2.frequency.exponentialRampToValueAtTime(50, t0 + 0.1);
-    const g2 = ctx.createGain(); env(g2, t0, 0.004, vol * 1.1, 0.12);
-    o2.connect(g2); g2.connect(A.sfxGain);
-    o2.start(t0); o2.stop(t0 + 0.15);
-    if (o.kind === 'sniper' || o.kind === 'shotgun') {
-      const r = ctx.createBufferSource();
-      r.buffer = noiseBuffer(ctx, 0.4);
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500;
-      const g3 = ctx.createGain(); env(g3, t0, 0.01, vol * 0.5, 0.35);
-      r.connect(lp); lp.connect(g3); g3.connect(A.sfxGain);
-      r.start(t0); r.stop(t0 + 0.4);
+    const pr = Math.pow(2, o.pitch / 12);
+    const vol = Math.max(0.04, o.vol / (1 + o.dist * 0.2));
+    const K = o.kind;
+    const far = Math.min(9000, 1400 + o.dist * 380);
+    // 1) 高频爆裂：短噪声 highpass（枪口压力波）
+    {
+      const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.08);
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass';
+      hp.frequency.value = (K === 'sniper' ? 1300 : K === 'shotgun' ? 800 : K === 'pistol' ? 1700 : 2100) * pr;
+      const g = ctx.createGain(); env(g, t0, 0.0015, vol * 0.95, K === 'sniper' ? 0.09 : 0.05);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = far;
+      src.connect(hp); hp.connect(g); g.connect(lp); lp.connect(A.sfxGain);
+      src.start(t0); src.stop(t0 + 0.1);
     }
+    // 2) 中频枪体：带通噪声
+    {
+      const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.24);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.value = (K === 'sniper' ? 560 : K === 'shotgun' ? 380 : K === 'pistol' ? 860 : K === 'smg' ? 1100 : 760) * pr;
+      bp.Q.value = K === 'smg' ? 0.9 : 0.6;
+      const g = ctx.createGain(); env(g, t0, 0.003, vol * 0.85, K === 'sniper' ? 0.3 : 0.16);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = far;
+      src.connect(bp); bp.connect(g); g.connect(lp); lp.connect(A.sfxGain);
+      src.start(t0); src.stop(t0 + 0.26);
+    }
+    // 3) 低频冲击：三角波下滑
+    {
+      const o2 = ctx.createOscillator(); o2.type = 'triangle';
+      o2.frequency.setValueAtTime((K === 'sniper' ? 130 : K === 'shotgun' ? 150 : 170) * pr, t0);
+      o2.frequency.exponentialRampToValueAtTime(46, t0 + 0.11);
+      const g2 = ctx.createGain(); env(g2, t0, 0.004, vol * 1.15, 0.13);
+      o2.connect(g2); g2.connect(A.sfxGain); o2.start(t0); o2.stop(t0 + 0.16);
+    }
+    // 4) 狙击/霰弹：拖尾回声
+    if (K === 'sniper' || K === 'shotgun') {
+      const r = ctx.createBufferSource(); r.buffer = noiseBuffer(ctx, 0.5);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2200, t0 + 0.04);
+      lp.frequency.exponentialRampToValueAtTime(240, t0 + 0.45);
+      const g3 = ctx.createGain(); env(g3, t0 + 0.02, 0.02, vol * 0.5, 0.42);
+      r.connect(lp); lp.connect(g3); g3.connect(A.sfxGain); r.start(t0); r.stop(t0 + 0.5);
+    }
+  };
+
+  /* 命中反馈 / 击杀确认 / 连杀语音音 */
+  A.hitmark = function (head) {
+    A._blip(head ? 1950 : 1320, 0.035, 0.22, 'square');
+    if (head) A._blip(2700, 0.05, 0.16, 'triangle', 0.03);
+  };
+  A.killConfirm = function () {
+    A._blip(980, 0.06, 0.26, 'square');
+    A._blip(1480, 0.09, 0.24, 'square', 0.055);
+  };
+  A.streakSfx = function (n) {
+    if (!A.ctx || !A.enabled) return;
+    const base = 520 + Math.min(n, 8) * 60;
+    A._blip(base, 0.1, 0.24, 'triangle');
+    A._blip(base * 1.5, 0.14, 0.22, 'triangle', 0.08);
+    A._blip(base * 2, 0.2, 0.2, 'sine', 0.16);
   };
 
   A.reload = function () {
@@ -93,7 +122,14 @@
   A.pickup = function () { A._blip(660, 0.08, 0.2, 'triangle'); A._blip(990, 0.08, 0.2, 'triangle', 0.07); };
   A.click = function () { A._blip(1100, 0.04, 0.15, 'square'); };
   A.switchW = function () { A._blip(500, 0.05, 0.18, 'square'); };
-  A.footstep = function () { A._blip(180, 0.04, 0.06, 'triangle'); };
+  A.footstep = function () {
+    if (!A.ctx || !A.enabled) return;
+    const ctx = A.ctx, t0 = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.07);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380 + Math.random() * 220;
+    const g = ctx.createGain(); env(g, t0, 0.004, 0.16, 0.06);
+    src.connect(lp); lp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.08);
+  };
   A.jump = function () { A._blip(300, 0.08, 0.15, 'triangle'); };
   A.empty = function () { A._blip(800, 0.03, 0.12, 'square'); };
   A.zombie = function (dist) {

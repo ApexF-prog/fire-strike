@@ -894,7 +894,7 @@
    * 武器模型（枪口朝 +Z，机匣在 z≈0）
    * ============================================================ */
   const GUN_METAL = 0x23262c;
-  const GUN_METAL2 = 0x15171c;
+  const GUN_METAL2 = 0x1e2126;
   const GUN_STEEL = 0x3a4046;
   const WOOD = 0x6b4a2a;
   const WOOD2 = 0x543a20;
@@ -910,7 +910,7 @@
     return new T.MeshStandardMaterial({ color: color, emissive: new T.Color(color), emissiveIntensity: intensity || 1.0, roughness: 0.3, metalness: 0.4 });
   }
   // 高光金属（枪口/导轨等精细件）
-  function chrome(rough) { return new T.MeshStandardMaterial({ color: 0xdfe6ee, roughness: rough || 0.2, metalness: 0.75 }); }
+  function chrome(rough) { return new T.MeshStandardMaterial({ color: 0x8d959e, roughness: rough || 0.34, metalness: 0.82 }); }
 
   M.buildGun = function (w) {
     const g = new T.Group();
@@ -923,7 +923,7 @@
     // 每把枪基于 id 哈希做独特差异化（皮肤色 / 配件组合）
     const rnd = NS.lcg(NS.hash32(w.id || w.name || 'x'));
     // 皮肤色库：让每把枪主色各不相同（金属军械色系）
-    const SKINS = [0x3a4048, 0x4a4a3c, 0x3a3a46, 0x4a3a2c, 0x384430, 0x44302c, 0x2c3a44, 0x4a4630, 0x344048, 0x463a48];
+    const SKINS = [0x262c34, 0x2f2f27, 0x282932, 0x30271f, 0x272f23, 0x2e211d, 0x1f2a34, 0x2e2c1f, 0x232b34, 0x2c2430];
     let body;
     if (isHero) body = new T.Color(0x6b5327);                          // 英雄级暗金
     else if (rar >= 4) body = new T.Color(0x7a5620);                   // 传说橙金
@@ -936,16 +936,20 @@
     // 材质：英雄级更高金属度 + 金色发光；普通武器也保留金属反光与微光纹路
     // 加金属拉丝纹理，告别纯色塑料感
     const bodyTex = M.gunMetalTexture(body.getHex());
-    const matBody = new T.MeshStandardMaterial({ color: body, map: bodyTex, roughness: isHero ? 0.26 : 0.34, metalness: isHero ? 0.75 : 0.6 });
-    const matDark = new T.MeshStandardMaterial({ color: GUN_METAL2, map: M.gunMetalTexture(GUN_METAL2), roughness: 0.5, metalness: 0.65 });
-    const matSteel = new T.MeshStandardMaterial({ color: GUN_STEEL, map: M.gunMetalTexture(GUN_STEEL), roughness: 0.32, metalness: 0.7 });
+    const matBody = new T.MeshStandardMaterial({ color: body, map: bodyTex, roughness: isHero ? 0.3 : 0.44, metalness: isHero ? 0.7 : 0.48 });
+    const matDark = new T.MeshStandardMaterial({ color: 0x2a2e35, map: M.gunMetalTexture(0x2a2e35), roughness: 0.56, metalness: 0.35 });
+    const matSteel = new T.MeshStandardMaterial({ color: 0x555e68, map: M.gunMetalTexture(0x555e68), roughness: 0.36, metalness: 0.62 });
     const matChrome = chrome();
     // 发光能量色：普通青 / 精英绿 / 稀有蓝 / 英雄金 / 传说橙 / 史诗红（鲜明科技感，且亮度高利于 bloom）
     const GLOW_COLORS = [0x55e0ff, 0x4fd17a, 0x4da3ff, 0xffc24d, 0xffb84d, 0xff4d6a];
     const glowColor = new T.Color(GLOW_COLORS[rar] || 0x55e0ff);
-    const glowI = isHero ? 1.5 : (rar >= 2 ? 0.9 : 0.7);            // 全部武器都有发光科技纹路
+    const glowI = isHero ? 1.4 : (rar >= 2 ? 0.55 : 0);            // 普通武器保持硬朗军械质感，稀有以上才带能量纹路
     const matGlow = energyMat(glowColor, glowI);
     const matWood = lam(WOOD); const matWood2 = lam(WOOD2);
+    const matDiagDark = new T.MeshStandardMaterial({ color: 0x22262c, roughness: 0.55, metalness: 0.35 });
+    const matDiagSteel = new T.MeshStandardMaterial({ color: 0x6c7680, roughness: 0.38, metalness: 0.68 });
+    const matDiagChrome = new T.MeshStandardMaterial({ color: 0xa7afb8, roughness: 0.28, metalness: 0.85 });
+    const matDiagRail = new T.MeshStandardMaterial({ color: 0x2b3037, roughness: 0.6, metalness: 0.3 });
 
     // 差异化配件（每把枪随机组合，保证"每把不一样"）
     const hasSilencer = rnd() < 0.22 && (cat === 'pistol' || cat === 'smg' || cat === 'rifle');
@@ -1332,6 +1336,46 @@
       }
     }
 
+    // 通用写实细节：机械瞄具（照门/准星护翼）、导轨齿、抛壳窗与枪机、拉机柄、机匣铆钉
+    if (cat === 'rifle' || cat === 'smg' || cat === 'mg' || cat === 'shotgun') {
+      const topY = 0.052;
+      // 顶部皮轨齿（前后两段，中间留出瞄具位置）
+      for (let i = 0; i < 7; i++) box(0.036, 0.014, 0.028, matDiagRail, 0, topY + 0.006, 0.20 + i * 0.036);
+      for (let i = 0; i < 3; i++) box(0.036, 0.014, 0.028, matDiagRail, 0, topY + 0.006, -0.20 - i * 0.036);
+      // 照门座（后部）：底座 + 两侧护耳 + 觇孔片
+      box(0.062, 0.026, 0.07, matDiagDark, 0, topY + 0.012, -0.09);
+      box(0.014, 0.04, 0.05, matDiagDark, -0.026, topY + 0.036, -0.09);
+      box(0.014, 0.04, 0.05, matDiagDark, 0.026, topY + 0.036, -0.09);
+      box(0.03, 0.034, 0.008, matDiagSteel, 0, topY + 0.04, -0.09);
+      // 准星座（前部）：底座 + 两侧护翼 + 准星柱
+      box(0.058, 0.022, 0.06, matDiagDark, 0, topY + 0.008, 0.585);
+      box(0.012, 0.05, 0.04, matDiagDark, -0.026, topY + 0.034, 0.585);
+      box(0.012, 0.05, 0.04, matDiagDark, 0.026, topY + 0.034, 0.585);
+      box(0.008, 0.036, 0.012, matDiagSteel, 0, topY + 0.036, 0.585);
+      // 抛壳窗（右侧机匣）：深色凹槽 + 枪机亮面 + 拉机柄
+      box(0.012, 0.03, 0.13, matDiagDark, 0.046, 0.02, 0.02);
+      box(0.01, 0.016, 0.07, matDiagChrome, 0.05, 0.022, 0.03);
+      box(0.045, 0.014, 0.022, matDiagSteel, 0.052, 0.036, -0.03);
+      box(0.012, 0.03, 0.03, matDiagDark, -0.05, 0.03, 0.0);
+      // 快慢机（左侧机匣）：小圆柄
+      const sel = new T.Mesh(cylGeo(0.014, 0.014, 0.016, 10), matDiagSteel);
+      sel.rotation.z = Math.PI / 2; sel.position.set(-0.05, -0.005, -0.11); g.add(sel);
+      box(0.02, 0.012, 0.05, matDiagDark, -0.058, -0.002, -0.095, 0.5);
+      // 机匣铆钉 / 销钉（两侧）
+      for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
+        const pin = new T.Mesh(cylGeo(0.007, 0.007, 0.012, 8), matDiagSteel);
+        pin.rotation.z = Math.PI / 2; pin.position.set(sx * 0.045, 0.0 - (i % 2) * 0.012, -0.26 + i * 0.11); g.add(pin);
+      }
+      // 握把防滑底盖 + 弹匣井加强箍
+      box(0.058, 0.016, 0.062, matDiagDark, 0, -0.165, 0.0);
+      box(0.07, 0.03, 0.11, matDiagDark, 0, -0.03, 0.06);
+    }
+    if (cat === 'sniper') {
+      // 狙击枪：枪管散热槽 + 两脚架收拢 + 弹匣卡榫 + 拉机柄球头
+      for (let i = 0; i < 5; i++) box(0.03, 0.008, 0.022, matDiagDark, 0, 0.034, 0.52 + i * 0.06);
+      const knob = new T.Mesh(sphGeo(0.024, 10), matDiagChrome); knob.position.set(0.075, 0.025, -0.14); g.add(knob);
+      box(0.02, 0.016, 0.07, matDiagSteel, 0.045, 0.025, -0.12);
+    }
     // 稀有度装饰条 + 英雄级金色光效
     if (rar > 0) box(0.018, 0.018, 0.5, energyMat(acc, 0.9), 0.055, 0.05, 0);
     if (isHero) {

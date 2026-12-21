@@ -87,6 +87,11 @@
   /* 统一伤害入口 */
   function applyDamage(target, dmg, src, G) {
     if (!target || target.dead) return;
+    if (target === G.player && (G.player.armor || 0) > 0) {
+      const absorb = Math.min(G.player.armor, Math.ceil(dmg * 0.5));
+      G.player.armor -= absorb;
+      dmg -= absorb;
+    }
     target.hp -= dmg;
     target.hurt = 0.1;
     if (NS.Render3D) NS.Render3D.hit(target.x, target.y);

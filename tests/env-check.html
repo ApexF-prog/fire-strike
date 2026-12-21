@@ -41,7 +41,7 @@
     // 站在中央通道，抬头略微仰视，捕捉天空云层 + 塔楼天际线 + 地面标线
     G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0; G.player.pitch = 4;
     for (var i = 0; i < 8; i++) { NS.Render3D.frame(G, 0.016); }
-    var R3=NS.Render3D; var inf=(R3.renderer&&R3.renderer.info)?R3.renderer.info:null; st('env render ok ' + (inf?('calls='+inf.render.calls+' tris='+inf.render.triangles+' geos='+inf.memory.geometries+' tex='+inf.memory.textures):''));
+    var R3=NS.Render3D; var inf=(R3.renderer&&R3.renderer.info)?R3.renderer.info:null; st('renderInfo ' + JSON.stringify(NS.Render3D.debugInfo()) + ' ' + (inf?('calls='+inf.render.calls+' tris='+inf.render.triangles+' geos='+inf.memory.geometries+' tex='+inf.memory.textures):''));
     document.getElementById('st').style.display = 'none';
     document.title = 'DONE';
   } catch(e) { st('CATCH: ' + (e && e.stack || e)); }

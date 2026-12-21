@@ -11,41 +11,53 @@
 
   <!-- ============ 战斗内 HUD（CF 式布局） ============ -->
   <div id="hud" style="display:none">
-    <!-- 准星 -->
-    <div id="crosshair"><span class="ct"></span><span class="cb"></span><span class="cl"></span><span class="cr"></span><i class="dot"></i></div>
-    <div id="hitmarker">✕</div>
+    <!-- 屏幕暗角 + 受伤红边 -->
+    <div id="vignette"></div>
+    <div id="low-hp-vignette"></div>
     <div id="damage-flash"></div>
     <div id="hit-dir"><span class="dir-t"></span><span class="dir-b"></span><span class="dir-l"></span><span class="dir-r"></span></div>
-    <div id="zombie-role"></div>
-    <div id="low-hp-vignette"></div>
 
-    <!-- 顶部中央：比分 + 倒计时 -->
-    <div id="scoreboard">
-      <span class="sb-a" id="score-a">0</span>
-      <span class="sb-vs">:</span>
-      <span class="sb-b" id="score-b">0</span>
-      <span id="time">120</span>
+    <!-- 准星 + 命中标记 -->
+    <div id="crosshair"><span class="ct"></span><span class="cb"></span><span class="cl"></span><span class="cr"></span><i class="dot"></i></div>
+    <div id="hitmarker"><i class="hm1"></i><i class="hm2"></i></div>
+
+    <!-- 回合横幅 -->
+    <div id="banner"><div class="b-main"></div><div class="b-sub"></div></div>
+    <div id="zombie-role"></div>
+
+    <!-- 顶部：比分 / 计时 -->
+    <div id="topbar">
+      <div class="tb-side tb-a"><span class="tb-tag">佣兵</span><b id="score-a">0</b></div>
+      <div class="tb-mid"><span class="tb-dot"></span><span id="time">02:00</span><span class="tb-dot"></span></div>
+      <div class="tb-side tb-b"><b id="score-b">0</b><span class="tb-tag">潜伏</span></div>
     </div>
 
-    <!-- 左上：圆形小地图 -->
-    <div id="minimap-wrap"><canvas id="minimap" width="150" height="150"></canvas></div>
+    <!-- 左上：圆形雷达 -->
+    <div id="minimap-wrap"><canvas id="minimap" width="168" height="168"></canvas><div class="mm-ring"></div><div class="mm-n">N</div></div>
 
-    <!-- 左下：血量 + 护甲 -->
+    <!-- 左下：生命值 + 护甲 -->
     <div id="hp-wrap">
-      <div class="hp-label">HP</div>
-      <div class="hp-bar-track"><div id="hp-bar"></div></div>
-      <div id="hp-val">100</div>
+      <div class="hp-row">
+        <span class="hp-ico">✚</span>
+        <div class="hp-track"><div id="hp-bar"></div><div class="hp-seg"></div></div>
+        <span id="hp-val">100</span>
+      </div>
+      <div class="hp-row hp-small">
+        <span class="hp-ico ac">◆</span>
+        <div class="hp-track ac-track"><div id="ac-bar"></div></div>
+        <span id="ac-val">100</span>
+      </div>
     </div>
 
     <!-- 右下：弹药 -->
     <div id="ammo-wrap">
       <div id="wpn-name">M4A1</div>
-      <div id="ammo">30 / 120</div>
+      <div class="ammo-row"><b id="ammo">30</b><span class="ammo-slash">/</span><span id="reserve">120</span></div>
       <div id="reload-hint">换弹中…</div>
     </div>
 
     <!-- 击杀数 -->
-    <div id="kill-count">击杀 0</div>
+    <div id="kill-count"><span class="kc-label">击杀</span><b id="kc-num">0</b></div>
 
     <!-- 右侧：击杀播报滚动栏 -->
     <div id="killfeed"></div>

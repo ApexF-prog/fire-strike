@@ -95,6 +95,7 @@
     $('pause').style.display = 'none';
     lock();
     NS.UI.hideToast();
+    if (NS.UI.banner) NS.UI.banner('战斗开始', (NS.G.cfg && NS.G.cfg.name ? NS.G.cfg.name : '团队竞技') + ' · ' + (NS.MAPS[NS.G.mapId] ? NS.MAPS[NS.G.mapId].name : ''), '', 2600);
   }
   function showPause() {
     if (state !== 'playing') return;
@@ -230,33 +231,74 @@
     const ctx = mc.getContext('2d');
     const S = mc.width;
     const m = G.map, h = m.length, w = m[0].length;
-    const cell = S / Math.max(w, h);
-    // 静态墙体缓存：地图不变时只画一次，每帧只更新动态实体
+    // 静态墙体缓存（世界坐标，每格 6px）
+    const CS = 6;
     const key = G.mapId + ':' + h + ':' + w;
     if (!minimapCache || minimapCacheKey !== key) {
       minimapCache = document.createElement('canvas');
-      minimapCache.width = S; minimapCache.height = S;
-      const cctx = minimapCache.getContext('2d');
-      cctx.fillStyle = 'rgba(10,14,20,0.75)';
-      cctx.fillRect(0, 0, S, S);
+      minimapCache.width = w * CS; minimapCache.height = h * CS;
+      const c2 = minimapCache.getContext('2d');
+      c2.fillStyle = '#0a1018'; c2.fillRect(0, 0, w * CS, h * CS);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (m[y][x] > 0) { cctx.fillStyle = 'rgba(120,130,150,0.5)'; cctx.fillRect(x * cell, y * cell, cell, cell); }
+        if (m[y][x] > 0) { c2.fillStyle = '#4a6688'; c2.fillRect(x * CS, y * CS, CS, CS); c2.fillStyle = 'rgba(160,200,240,0.28)'; c2.fillRect(x * CS, y * CS, CS, 1); }
       }
+      // 街道网格
+      c2.strokeStyle = 'rgba(120,160,200,0.08)'; c2.lineWidth = 1;
+      for (let k = 0; k < w; k += 6) { c2.beginPath(); c2.moveTo(k * CS, 0); c2.lineTo(k * CS, h * CS); c2.stroke(); }
+      for (let k = 0; k < h; k += 6) { c2.beginPath(); c2.moveTo(0, k * CS); c2.lineTo(w * CS, k * CS); c2.stroke(); }
       minimapCacheKey = key;
     }
+    const P = G.player;
+    const sx = (P.x + 0.5) * CS, sy = (P.y + 0.5) * CS; // 玩家像素坐标
+    const zoom = 1.35; // 雷达放大倍数
+    ctx.save();
+    ctx.clearRect(0, 0, S, S);
+    ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#080d14'; ctx.fillRect(0, 0, S, S);
+    // 旋转雷达：玩家朝向始终朝上
+    ctx.translate(S / 2, S / 2);
+    ctx.rotate(-P.ang - Math.PI / 2);
+    ctx.scale(zoom * 2.2, zoom * 2.2);
+    ctx.translate(-sx, -sy);
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(minimapCache, 0, 0);
-    // 敌人
+    // 视野扇形
+    ctx.fillStyle = 'rgba(120,220,255,0.14)';
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.arc(sx, sy, 52, P.ang - 0.62, P.ang + 0.62); ctx.closePath(); ctx.fill();
+    // 实体点
+    const dotR = 2.6 / zoom;
     for (const b of G.bots) {
       if (b.dead) continue;
-      ctx.fillStyle = b.team === 'a' ? '#4da3ff' : '#ff5a4d';
-      if (b.kind === 'zombie') ctx.fillStyle = '#7ee04d';
-      ctx.beginPath(); ctx.arc(b.x * cell, b.y * cell, 2.2, 0, Math.PI * 2); ctx.fill();
+      const bx = (b.x + 0.5) * CS, by = (b.y + 0.5) * CS;
+      const d = Math.hypot(b.x - P.x, b.y - P.y);
+      if (b.kind === 'zombie') ctx.fillStyle = '#8cf24d';
+      else if (b.team === 'a') ctx.fillStyle = '#4da3ff';
+      else ctx.fillStyle = d < 22 ? '#ff5246' : 'rgba(255,82,70,0.0)';
+      if (b.team === 'b' && d >= 22) continue; // 雷达只显示附近敌人
+      ctx.beginPath(); ctx.arc(bx, by, dotR, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 0.5 / zoom; ctx.stroke();
     }
-    // 玩家
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(G.player.x * cell, G.player.y * cell, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // 中心玩家三角
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    // 雷达扫描线
+    const t = performance.now() / 1000;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); ctx.clip();
+    const grd = ctx.createConicGradient ? null : null;
+    ctx.strokeStyle = 'rgba(120,220,255,0.18)'; ctx.lineWidth = 2;
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath(); ctx.arc(S / 2, S / 2, 20 + k * 22, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
   }
 
+  let lastTimeStr = '';
   function updateHUD(G) {
     const P = G.player;
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
@@ -264,17 +306,32 @@
     $('hp-val').textContent = Math.max(0, Math.ceil(P.hp));
     const hb = $('hp-bar');
     hb.style.width = (hpRatio * 100) + '%';
-    hb.style.background = hpRatio < 0.3 ? 'linear-gradient(90deg,#b03030,#ff5a4d)' : 'linear-gradient(90deg,#2fae4f,#46e07a)';
+    hb.style.background = hpRatio < 0.3 ? 'linear-gradient(180deg,#ff8a7a,#d63a2c 55%,#8c1c14)' : (hpRatio < 0.6 ? 'linear-gradient(180deg,#ffd66e,#e09a28 55%,#9a6412)' : 'linear-gradient(180deg,#7bf08a,#2fb24c 55%,#1a7a34)');
+    const hw = $('hp-wrap');
+    if (hw) hw.classList.toggle('low', hpRatio < 0.3);
+    // 护甲
+    const ac = Math.max(0, Math.ceil(P.armor || 0));
+    const acv = $('ac-val'); if (acv) acv.textContent = ac;
+    const acb = $('ac-bar'); if (acb) acb.style.width = Math.max(0, Math.min(100, ac)) + '%';
+    // 低血量红边
     const lv = $('low-hp-vignette');
-    if (lv) lv.style.opacity = hpRatio < 0.3 ? 0.55 : 0;
-    $('ammo').textContent = P.ammo + ' / ' + P.reserve;
+    if (lv) { lv.style.opacity = hpRatio < 0.3 ? 0.62 : 0; lv.classList.toggle('on', hpRatio < 0.3); }
+    // 弹药
+    const e = NS.Modes.__eff(w);
+    const ammoEl = $('ammo');
+    ammoEl.textContent = P.ammo;
+    ammoEl.classList.toggle('low', w.mag > 0 && P.ammo <= Math.max(1, Math.ceil(e.mag * 0.2)));
+    $('reserve').textContent = P.reserve;
     $('wpn-name').textContent = w.name;
     $('wpn-name').style.color = NS.RARITY[w.rarity].color;
+    $('wpn-name').style.borderRightColor = NS.RARITY[w.rarity].color;
     $('score-a').textContent = G.score.a;
     $('score-b').textContent = G.score.b;
-    $('time').textContent = Math.max(0, Math.ceil(G.timeLeft));
-    $('kill-count').textContent = '击杀 ' + P.kills;
-    // 动态准星：静止最小，移动/跳跃/连射按散布张开，开镜收拢（CF 式手感）
+    const tl = Math.max(0, Math.ceil(G.timeLeft));
+    const tstr = NS.pad(Math.floor(tl / 60)) + ':' + NS.pad(tl % 60);
+    if (tstr !== lastTimeStr) { $('time').textContent = tstr; lastTimeStr = tstr; }
+    const kcn = $('kc-num'); if (kcn) kcn.textContent = P.kills;
+    // 动态准星
     const ch = $('crosshair');
     ch.style.opacity = P.reloading ? '0.3' : '1';
     const bloomNow = NS.getBloom ? NS.getBloom() : 0;
@@ -291,11 +348,14 @@
       const total = P.reloadTotal || P.reloadT || 1;
       const pct = Math.max(0, Math.min(100, (1 - P.reloadT / total) * 100));
       rh.style.display = 'block';
-      rh.style.background = 'linear-gradient(90deg, var(--gold) ' + Math.round(pct) + '%, rgba(0,0,0,0.5) ' + Math.round(pct) + '%)';
+      rh.style.background = 'linear-gradient(90deg, #ffcb5a ' + Math.round(pct) + '%, rgba(30,30,30,0.85) ' + Math.round(pct) + '%)';
     } else rh.style.display = 'none';
     const hm = $('hitmarker');
-    if (G.hitmarker > 0) { hm.style.opacity = '1'; if (G.headshot) hm.classList.add('hs'); else hm.classList.remove('hs'); }
-    else { hm.style.opacity = '0'; hm.classList.remove('hs'); }
+    if (G.hitmarker > 0) {
+      hm.classList.add('on');
+      hm.classList.toggle('hs', !!G.headshot);
+      hm.classList.toggle('kill', !!G.killMark);
+    } else { hm.classList.remove('on'); hm.classList.remove('hs'); hm.classList.remove('kill'); }
     $('damage-flash').style.opacity = (G.damageFlash > 0 ? 0.5 : 0);
     // 受击方向指示
     const hd = $('hit-dir');
@@ -317,6 +377,7 @@
     fpsAcc += dt; fpsFrames++;
     if (fpsAcc >= 1) { const fl = $('fps-label'); if (fl) fl.textContent = 'FPS ' + Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
     if (state === 'playing') { update(dt); render(dt); }
+    if (window.__loopLimit && ++window.__loopFrames > window.__loopLimit) { document.title = 'DONE'; return; }
     requestAnimationFrame(loop);
   }
 
@@ -337,6 +398,12 @@
     $('hud').style.display = 'none';
     lastTime = performance.now();
     requestAnimationFrame(loop);
+    // 调试/截图入口：index.html#play-tdm 可直接进对局（跳过大厅）
+    if (location.hash && location.hash.indexOf('#play-') === 0) {
+      const mid = location.hash.slice(6);
+      window.__loopLimit = 40; window.__loopFrames = 0;
+      setTimeout(() => NS.startMatch(NS.MODES[mid] ? mid : 'tdm', 'dust'), 120);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

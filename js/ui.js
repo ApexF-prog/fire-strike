@@ -54,23 +54,31 @@
   /* ---------- 首页 ---------- */
   function renderHome() {
     const s = NS.save.stats;
+    const kd = s.deaths ? (s.kills / s.deaths).toFixed(2) : (s.kills ? s.kills.toFixed(2) : '0.00');
+    const qm = Object.values(NS.MODES).map(m => {
+      const tag = m.zombie ? '生存' : (m.team ? (m.bomb ? '爆破' : '对抗') : '混战');
+      return `<div class="qm qm-${m.id}" data-mode="${m.id}"><i>${m.icon}</i><b>${m.name}</b><span>${tag}</span></div>`;
+    }).join('');
     return `
       <div class="home">
         <div class="home-hero">
+          <div class="hero-badge">CROSSFIRE · 佣兵战场</div>
           <h1 class="logo">穿越火线 <span>CROSSFIRE</span></h1>
           <div class="logo-sub">佣兵集合 · 战火重燃</div>
-          <p class="tagline">第一人称射击 · 多模式 · 百种武器 · 英雄级技能</p>
+          <p class="tagline">第一人称射击 · 六大模式 · 百种武器 · 英雄级技能</p>
           <button class="big-btn" data-act="mode">开始游戏</button>
         </div>
+        <div class="quick-modes">${qm}</div>
         <div class="stat-grid">
           <div class="stat"><b>${s.kills}</b><span>总击杀</span></div>
+          <div class="stat"><b>${kd}</b><span>K/D</span></div>
           <div class="stat"><b>${s.wins}</b><span>胜场</span></div>
           <div class="stat"><b>${s.matches}</b><span>对局</span></div>
           <div class="stat"><b>${s.bestKills}</b><span>最高击杀</span></div>
         </div>
         <div class="home-actions">
           <button data-act="checkin">每日签到</button>
-          <button data-act="gacha">抽奖</button>
+          <button data-act="gacha">武器补给</button>
           <button data-act="arsenal">军械库</button>
           <button data-act="rank">排位</button>
         </div>
@@ -81,18 +89,25 @@
   }
   function bindHome(el) {
     el.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => UI.show(b.dataset.act)));
+    el.querySelectorAll('.qm[data-mode]').forEach(b => b.addEventListener('click', () => NS.startMatch(b.dataset.mode)));
     const vs = el.querySelector('#vol-slider');
     if (vs) vs.addEventListener('input', () => { NS.save.settings.vol = vs.value / 100; NS.saveSave(NS.save); NS.Audio.setVol(NS.save.settings.vol); });
   }
 
   /* ---------- 模式选择 ---------- */
   function renderMode() {
-    const cards = Object.values(NS.MODES).map(m => `
-      <div class="mode-card" data-mode="${m.id}">
+    const cards = Object.values(NS.MODES).map(m => {
+      const tag = m.zombie ? '生化生存' : (m.bomb ? '下包 / 拆包' : (m.team ? '团队对抗' : '个人混战'));
+      const goal = m.goal === 'kill' ? ('目标 ' + m.goalVal + ' 击杀') : (m.zombie ? '存活到时间结束' : '回合制');
+      return `
+      <div class="mode-card mode-${m.id}" data-mode="${m.id}">
         <div class="mode-icon">${m.icon}</div>
         <div class="mode-name">${m.name}</div>
         <div class="mode-desc">${m.desc}</div>
-      </div>`).join('');
+        <div class="mode-meta"><span>${tag}</span><span>${goal}</span></div>
+        <div class="mode-go">进入战场 ▸</div>
+      </div>`;
+    }).join('');
     return `<h2>选择模式</h2><div class="mode-grid">${cards}</div>`;
   }
   function bindMode(el) {
@@ -359,12 +374,17 @@
   UI.renderResult = function (res) {
     if (!res) return;
     const el = $('result');
+    const kd = res.deaths ? (res.kills / res.deaths).toFixed(2) : String(res.kills);
+    const modeName = NS.G && NS.MODES[NS.G.mode] ? NS.MODES[NS.G.mode].name : '对局';
     el.innerHTML = `
       <div class="result-card ${res.won ? 'win' : 'lose'}">
-        <div class="r-title">${res.won ? '🏆 胜利！' : '💀 战败'}</div>
+        <div class="r-ribbon">${modeName} · 战斗结算</div>
+        <div class="r-title">${res.won ? '胜 利' : '战 败'}</div>
+        <div class="r-sub">${res.won ? 'MISSION COMPLETE · 佣兵凯旋' : 'MISSION FAILED · 整备再战'}</div>
         <div class="r-stats">
           <div class="stat"><b>${res.kills}</b><span>击杀</span></div>
           <div class="stat"><b>${res.deaths}</b><span>死亡</span></div>
+          <div class="stat"><b>${kd}</b><span>K/D</span></div>
           <div class="stat"><b>${res.gp}</b><span>金币</span></div>
           <div class="stat"><b>${res.diamond}</b><span>钻石</span></div>
         </div>
@@ -374,14 +394,28 @@
   };
 
   /* ---------- 击杀播报 ---------- */
-  UI.killfeed = function (killer, victim, weapon) {
+  UI.killfeed = function (killer, victim, weapon, opt) {
     const el = $('killfeed'); if (!el) return;
+    opt = opt || {};
     const d = document.createElement('div');
-    d.className = 'kf';
-    d.innerHTML = `<span class="k">${killer}</span> <span class="wpn">${weapon || '—'}</span> <span class="v">${victim}</span>`;
+    d.className = 'kf' + (opt.ally ? ' ally' : '');
+    const isMe = killer === '你';
+    d.innerHTML = `<span class="k">${killer}</span>${opt.hs ? '<span class="hs">爆头</span>' : ''}<span class="wpn">${weapon || '—'}</span><span class="v">${victim}</span>`;
+    if (isMe) d.style.borderRightColor = '#ffd166';
     el.appendChild(d);
-    while (el.children.length > 5) el.removeChild(el.firstChild);
-    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 3200);
+    while (el.children.length > 6) el.removeChild(el.firstChild);
+    setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 4200);
+  };
+
+  /* ---------- 回合横幅 ---------- */
+  let bannerT = null;
+  UI.banner = function (main, sub, cls, dur) {
+    const el = $('banner'); if (!el) return;
+    el.querySelector('.b-main').textContent = main || '';
+    el.querySelector('.b-sub').textContent = sub || '';
+    el.className = 'show ' + (cls || '');
+    clearTimeout(bannerT);
+    bannerT = setTimeout(() => { el.className = cls || ''; }, dur || 1800);
   };
 
   /* ---------- 连杀提示 ---------- */
@@ -389,11 +423,11 @@
   UI.streak = function (n) {
     const el = $('streak'); if (!el) return;
     if (n < 2) return;
-    const map = { 2: '双杀', 3: '三杀', 4: '高手在此', 5: '杀敌如麻' };
-    el.textContent = `${n} 连杀 · ${map[n] || '势不可挡'}`;
+    const map = { 2: '双杀', 3: '三杀', 4: '四杀', 5: '五杀', 6: '六杀', 7: '杀敌如麻', 8: '势不可挡', 9: '无人能挡', 10: '超神' };
+    el.textContent = `${n} 连杀 · ${map[n] || '战神降临'}`;
     el.classList.add('show');
     clearTimeout(streakT);
-    streakT = setTimeout(() => el.classList.remove('show'), 1400);
+    streakT = setTimeout(() => el.classList.remove('show'), 1700);
   };
 
   /* ---------- Tab 战绩面板 ---------- */

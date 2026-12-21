@@ -30,6 +30,24 @@
     return { a, b };
   }
   function pickSpawn(arr) { return NS.pick(arr.length ? arr : [{ x: 2.5, y: 2.5 }]); }
+  // 出生点优选：在候选点中挑选周围开阔（3x3 空地最多）的位置，并朝向地图中心
+  function pickOpenSpawn(map, arr, toward) {
+    if (!arr || !arr.length) return { x: 2.5, y: 2.5, ang: 0 };
+    let best = arr[0], bestScore = -1;
+    for (let i = 0; i < 26; i++) {
+      const s = NS.pick(arr);
+      const cx = Math.floor(s.x), cy = Math.floor(s.y);
+      let open = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const row = map[cy + dy];
+        if (row && row[cx + dx] === 0) open++;
+      }
+      if (open > bestScore) { bestScore = open; best = s; if (open === 9) break; }
+    }
+    const out = { x: best.x, y: best.y, ang: 0 };
+    if (toward) out.ang = Math.atan2(toward.y - best.y, toward.x - best.x);
+    return out;
+  }
 
   /* 开局 */
   Modes.setup = function (modeId, mapId) {
@@ -43,19 +61,20 @@
     const spawns = findSpawns(map);
     const meleeOnly = !!cfg.meleeOnly;
 
-    const pSpawn = pickSpawn(spawns.a);
+    const mapMid = { x: map[0].length / 2, y: map.length / 2 };
+    const pSpawn = pickOpenSpawn(map, spawns.a, mapMid);
     const G = {
       mode: modeId, cfg, mapId, map, spawns, props, allowRespawn: true,
       player: {
-        x: pSpawn.x, y: pSpawn.y, ang: 0, pitch: 0,
-        hp: 100, maxHp: 100, armor: 0, team: 'a',
+        x: pSpawn.x, y: pSpawn.y, ang: pSpawn.ang || 0, pitch: 0,
+        hp: 100, maxHp: 100, armor: 100, team: 'a',
         weapon: meleeOnly ? 'knife' : (NS.save.loadout.primary || 'm4a1'),
         ammo: 30, reserve: 120, reloading: false, reloadT: 0, fireCd: 0, switchCd: 0,
         dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
         velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: NS.save.settings.fov || 66,
         grenades: 2, aiming: false, lastWeapon: null, inspectT: 0, crouch: false, walk: false,
       },
-      bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.goalVal || 120,
+      bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.zombie ? (cfg.goalVal || 120) : (cfg.goal === 'kill' ? 180 : 120),
       projectiles: [], bombPlanted: false, bombTimer: 0, bombX: 0, bombY: 0, plantProg: 0,
       hitmarker: 0, result: null, ended: false, endTimer: 0,
     };
@@ -112,10 +131,12 @@
         Eco_inc('kill', 1);
         const wk = NS.weapons[kw] || NS.weapons[G.player.weapon];
         if (wk && wk.skills && wk.skills.includes('vamp')) G.player.hp = Math.min(G.player.maxHp, G.player.hp + 15);
-        G.hitmarker = 0.12;
+        G.hitmarker = 0.16; G.killMark = true;
+        NS.Audio.killConfirm();
         G.player.streak = (G.player.streak || 0) + 1;
         G.player.streakTimer = 10;
         if (NS.UI && NS.UI.streak) NS.UI.streak(G.player.streak);
+        if (G.player.streak >= 2) NS.Audio.streakSfx(G.player.streak);
       } else if (killer && killer.team) {
         killer.kills++;
         G.score[killer.team === 'a' ? 'a' : 'b']++;
@@ -179,9 +200,11 @@
     P.fireCd = 60 / s.rpm;
     P.ammo--;
     P.flash = 0.06;
+    P.shotsFired = (P.shotsFired || 0) + 1;
     // 后坐力 + 弹道散布（CF 手感核心）
     if (NS.addRecoil) NS.addRecoil(w);
     if (NS.Render3D && NS.Render3D.tracer) NS.Render3D.tracer(P.x, P.y, P.ang, P.pitch);
+    if (NS.Render3D && NS.Render3D.impact && w.cat !== 'melee') NS.Render3D.impact(P.x, P.y, P.ang, P.pitch, s.range);
     NS.Audio.gunshot({ pitch: NS.rnd(-1, 1), kind: w.cat, dist: 0, vol: 0.8 });
     const burst = w.skills && w.skills.includes('burst') ? 3 : 1;
     for (let b = 0; b < burst; b++) shootOnce(G, P, w, s);
@@ -221,8 +244,9 @@
     }
     NS.Bots.applyDamage(hit, Math.round(dmg), P, G);
     if (w.skills && w.skills.includes('lifesteal')) P.hp = Math.min(P.maxHp, P.hp + Math.round(dmg * 0.08));
-    G.hitmarker = 0.08;
+    G.hitmarker = 0.08; G.killMark = false;
     G.headshot = isHead || isCrit; // 爆头/暴击时 HUD 命中标记变金色
+    NS.Audio.hitmark(isHead || isCrit);
     if (isHead) Eco_inc('headshot', 1);
     if (w.cat === 'melee' || w.cat === 'knife') Eco_inc('knifeKill', 0); // 击杀在 onKill 记
   }
@@ -311,7 +335,7 @@
     const G = NS.G; if (!G) return;
     const P = G.player;
     const cfgv = G.cfg;
-    if (G.hitmarker > 0) { G.hitmarker -= dt; if (G.hitmarker <= 0) G.headshot = false; }
+    if (G.hitmarker > 0) { G.hitmarker -= dt; if (G.hitmarker <= 0) { G.headshot = false; G.killMark = false; } }
     if (G.damageFlash > 0) G.damageFlash -= dt;
     if (G.hurtDirT > 0) G.hurtDirT -= dt;
     if (P.flash > 0) P.flash -= dt;
@@ -338,8 +362,8 @@
     if (P.dead) {
       P.respawnT -= dt;
       if (P.respawnT <= 0 && G.allowRespawn) {
-        const s = pickSpawn(G.spawns[P.infected ? 'b' : 'a']);
-        P.x = s.x; P.y = s.y; P.dead = false; P.hp = P.maxHp;
+        const s = pickOpenSpawn(G.map, G.spawns[P.infected ? 'b' : 'a'], { x: G.map[0].length / 2, y: G.map.length / 2 });
+        P.x = s.x; P.y = s.y; P.ang = s.ang || 0; P.dead = false; P.hp = P.maxHp; P.armor = 100;
         const w = NS.weapons[P.weapon]; const e = effStats(w);
         P.ammo = e.mag; P.reserve = e.mag * 4; P.reloading = false;
       }
