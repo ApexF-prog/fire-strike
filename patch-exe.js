@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const R = require('resedit');
 
-const BRAND = '穿越火线';
+const BRAND = '穿越火线1';
 const EN = 'CROSSFIRE';
 
 function patch(exePath, icoPath) {
@@ -66,7 +66,7 @@ function patch(exePath, icoPath) {
   console.log('  [ok] 已写入图标与版本信息 ->', exePath, '(' + (outBuf.length / 1024 / 1024).toFixed(1) + ' MB)');
 }
 
-const target = process.argv[2] || path.join(__dirname, 'release', '穿越火线-桌面版', '穿越火线.exe');
+const target = process.argv[2] || path.join(__dirname, 'release', '穿越火线1-桌面版', '穿越火线1.exe');
 const ico = process.argv[3] || path.join(__dirname, 'assets', 'icon.ico');
 console.log('patch-exe:', target);
 patch(target, ico);

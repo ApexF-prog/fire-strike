@@ -29,6 +29,7 @@
   let lastShots = 0;       // 已处理的玩家开火计数（用于触发抛壳）
   let shellGeo = null, shellMat = null, holeTex = null;
   let glowTex = null;
+  let softTex = null;
   let blobShadowTex = null;
   let recoil = 0, bobT = 0, reloadAnim = 0;
   let bombProp = null, bombLed = null;
@@ -127,6 +128,14 @@
       pmrem.dispose();
     } catch (e) { /* 环境贴图失败不影响游戏 */ }
     glowTex = makeGlow();
+    softTex = (function () {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.52)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      return new T.CanvasTexture(c);
+    })();
     blobShadowTex = makeBlobShadowTex();
     shellGeo = new T.CylinderGeometry(0.012, 0.012, 0.045, 6);
     shellMat = new T.MeshStandardMaterial({ color: 0xc9a246, metalness: 0.85, roughness: 0.32, emissive: new T.Color(0x3a2a08), emissiveIntensity: 0.4 });
@@ -307,8 +316,9 @@
     // 清理仍在飞行的投射物网格
     for (let i = scene.children.length - 1; i >= 0; i--) {
       const o = scene.children[i];
-      if (o.userData && (o.userData.isProjectile || o.userData.isPickup)) {
+      if (o.userData && (o.userData.isProjectile || o.userData.isPickup || o.userData.isSmoke)) {
         scene.remove(o);
+        if (o.userData.isSmoke) { o.traverse(ch => { if (ch.material) ch.material.dispose(); }); }
         if (o.material) o.material.dispose();
         if (o.geometry) o.geometry.dispose();
       }
@@ -318,18 +328,59 @@
   };
 
   /* ---------- 角色实例 ---------- */
-  // 头顶阵营标记：蓝队/红队发光菱形（CF 式敌我辨识）
-  function addTeamMarker(root, team, kind) {
-    const col = kind === 'zombie' ? 0xff2211 : (team === 'a' ? 0x4da3ff : 0xff4d4d);
-    const box = new T.Box3().setFromObject(root);
-    const h = box.max.y + 0.22;
-    const geo = new T.OctahedronGeometry(0.085);
-    const mat = new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
+  // 头顶阵营标记：蓝队/红队发光菱形（CF 式敌我辨识，加大 + 始终置顶可见）
+  function addTeamMarker(root, team, kind, height) {
+    const col = kind === 'zombie' ? 0xff2211 : (team === 'a' ? 0x3f9bff : 0xff3f38);
+    let h = height ? height + 0.22 : 0;
+    if (!h) { root.updateMatrixWorld(true); const box = new T.Box3().setFromObject(root); h = box.max.y + 0.22; }
+    const geo = new T.OctahedronGeometry(0.125);
+    const mat = new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 1, depthTest: false, depthWrite: false, blending: T.AdditiveBlending });
     const m = new T.Mesh(geo, mat);
     m.position.set(0, h, 0);
+    m.scale.set(1, 1.4, 1);
+    m.renderOrder = 995;
     root.add(m);
     // 脚底接触阴影（blob shadow）：让角色"落地"，消除漂浮感
     addBlobShadow(root);
+    return m;
+  }
+  // Bot 枪口焰（附着在上身枪口位置）
+  function makeBotMuzzle() {
+    const mf = makeSprite(0xffc060, 0.95);
+    mf.scale.set(0.85, 0.85, 1);
+    mf.visible = false;
+    return mf;
+  }
+  // 头顶名牌 + 血条（Canvas 贴图 Sprite，始终可见）
+  function makeNameTag(bot, height) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 76;
+    const tex = new T.CanvasTexture(c);
+    const mat = new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+    const sp = new T.Sprite(mat);
+    sp.scale.set(1.75, 0.52, 1);
+    sp.position.set(0, height + 0.74, 0);
+    sp.renderOrder = 996;
+    sp.userData.canvas = c; sp.userData.tex = tex; sp.userData.lastKey = '';
+    drawNameTag(sp, bot);
+    return sp;
+  }
+  function drawNameTag(sp, bot) {
+    const key = (bot.name || '') + '|' + Math.ceil(bot.hp) + '|' + bot.team + '|' + bot.kind;
+    if (sp.userData.lastKey === key) return;
+    sp.userData.lastKey = key;
+    const c = sp.userData.canvas, g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    const ally = bot.team === 'a' && bot.kind !== 'zombie';
+    const col = bot.kind === 'zombie' ? '#8cf24d' : (ally ? '#7cc0ff' : '#ff6a5a');
+    g.font = 'bold 30px "Microsoft YaHei", Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,0.88)'; g.strokeText(bot.name || '敌人', 128, 24);
+    g.fillStyle = col; g.fillText(bot.name || '敌人', 128, 24);
+    const pct = Math.max(0, Math.min(1, (bot.hp || 0) / (bot.maxHp || 100)));
+    g.fillStyle = 'rgba(0,0,0,0.72)'; g.fillRect(26, 48, 204, 16);
+    g.fillStyle = bot.kind === 'zombie' ? '#7de04d' : (ally ? '#3d9bff' : '#ff3d33');
+    g.fillRect(29, 51, 198 * pct, 10);
+    g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 2; g.strokeRect(26, 48, 204, 16);
+    sp.userData.tex.needsUpdate = true;
   }
   // 圆形软阴影（径向渐变），解决人物与地面的接触感
   function addBlobShadow(root) {
@@ -341,27 +392,39 @@
       root.add(s);
     }
   }
+  // 克隆后的写实军人（已 stylize）→ 程序化骨架 + 阵营标记 + 名称血条 + 枪口焰
+  function finishGltfChar(clone, bot) {
+    const rigRoot = NS.Models3D.buildSoldierRig ? NS.Models3D.buildSoldierRig(clone) : null;
+    if (!rigRoot) {
+      clone.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      addTeamMarker(clone, bot.team, bot.kind);
+      const mf = makeBotMuzzle(); mf.position.set(-0.55, 1.32, 0); clone.add(mf);
+      scene.add(clone);
+      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team, muzzle: mf };
+    }
+    const rig = rigRoot.userData.rig, mt = rigRoot.userData.metrics;
+    addTeamMarker(rigRoot, bot.team, bot.kind, mt.height);
+    const nameTag = makeNameTag(bot, mt.height);
+    rigRoot.add(nameTag);
+    const mf = makeBotMuzzle();
+    mf.position.set(mt.tip.x - 0.1, mt.tip.y + 0.02, mt.tip.z);
+    rig.upper.add(mf);
+    scene.add(rigRoot);
+    return { root: rigRoot, isGltf: true, rigged: true, rig: rig, metrics: mt, kind: bot.kind, team: bot.team, muzzle: mf, nameTag: nameTag };
+  }
   function buildParts(bot) {
     const glb = NS.Models3D.soldierGltf;
     if (bot.kind === 'zombie' && glb) {
       // 僵尸 = 写实军人 GLB 的"感染化"变体（真人感，非卡通怪物）
       const clone = glb.clone(true);
       if (NS.Models3D.stylizeZombie) NS.Models3D.stylizeZombie(clone, bot.id || 'zombie');
-      clone.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      addTeamMarker(clone, bot.team, bot.kind);
-      const mf = makeSprite(0xffc060, 0.9); mf.position.set(0, 1.38, 0.62); mf.scale.set(0.5, 0.5, 1); mf.visible = false; clone.add(mf);
-      scene.add(clone);
-      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team, muzzle: mf };
+      return finishGltfChar(clone, bot);
     }
     if (glb) {
       // 士兵：写实军人 GLB + 个体差异化（体型/肤色/护目镜/头盔带/肩甲/背包/臂章）
       const clone = glb.clone(true);
       if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier', bot.team);
-      clone.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      addTeamMarker(clone, bot.team, bot.kind);
-      const mf = makeSprite(0xffc060, 0.9); mf.position.set(0, 1.38, 0.62); mf.scale.set(0.5, 0.5, 1); mf.visible = false; clone.add(mf);
-      scene.add(clone);
-      return { root: clone, isGltf: true, kind: bot.kind, team: bot.team, muzzle: mf };
+      return finishGltfChar(clone, bot);
     }
     // GLB 尚未加载完成时的临时几何体兜底
     if (bot.kind === 'zombie') {
@@ -603,19 +666,24 @@
     const P = G.player;
     camAng = P.ang;
 
-    // 相机（第一人称）
+    // 相机（第一人称）：蹲伏平滑过渡 + 跳跃 + 落地缓冲 + 受击/爆炸震屏
     const w0 = NS.weapons[P.weapon] || NS.weapons.m4a1;
-    const jump = P.onGround ? 0 : Math.sin(Math.max(0, (0.4 - (P.jumpT || 0))) / 0.8 * Math.PI) * 0.55;
-    const eyeH = P.crouch ? 1.05 : EYE;
-    const px = wx(P.x), pz = wz(P.y), py = eyeH + jump;
-    camera.position.set(px, py, pz);
+    const jump = P.onGround ? 0 : Math.sin(Math.max(0, (0.4 - (P.jumpT || 0))) / 0.8 * Math.PI) * 0.85;
+    const crouchH = (P.crouchH !== undefined) ? P.crouchH : (P.crouch ? 1 : 0);
+    const landDip = P.landT ? Math.sin(Math.min(1, P.landT / 0.22) * Math.PI) * 0.15 : 0;
+    const eyeH = EYE - 0.56 * crouchH - landDip;
+    const px = wx(P.x), pz = wz(P.y);
+    let py = eyeH + jump;
+    const shk = (P.hurt > 0 ? (P.hurt / 0.16) * 0.055 : 0) + (G.shake || 0) * 0.09;
+    const shX = shk ? (Math.random() - 0.5) * shk : 0, shY = shk ? (Math.random() - 0.5) * shk : 0, shZ = shk ? (Math.random() - 0.5) * shk : 0;
+    camera.position.set(px + shX * 0.7, py + shY, pz + shZ * 0.7);
     // 后坐力视觉上抬（镜头向上抖动）+ 横向抖动
     const recoilPitch = (P.recoilPitch || 0) * 0.5;   // 换算到度数
     const recoilYaw = (P.recoilYaw || 0);
     const pitchRad = ((P.pitch || 0) + recoilPitch) * Math.PI / 180;
     const Rr = 20;
     const angWithRecoil = P.ang + recoilYaw * 0.01;
-    camera.lookAt(px + Math.cos(angWithRecoil) * Rr, py + Math.tan(pitchRad) * Rr, pz + Math.sin(angWithRecoil) * Rr);
+    camera.lookAt(px + Math.cos(angWithRecoil) * Rr + shX * 1.3, py + Math.tan(pitchRad) * Rr + shY * 1.3, pz + Math.sin(angWithRecoil) * Rr + shZ * 1.3);
     // 枪模转向滞后（sway）：镜头转动时枪身稍慢半拍，增加重量感
     {
       const dA = NS.angNorm(P.ang - prevAng), dP = ((P.pitch || 0) - prevPitch) / 57.3;
@@ -627,7 +695,7 @@
     // 开镜 FOV（文档 2.3.3：默认75，步枪开镜50，狙击25，冲锋枪55）
     let fov = (P.fov && P.fov !== 66) ? P.fov : 75;
     if (P.aiming) {
-      if (w0.cat === 'sniper') fov = 25;
+      if (w0.cat === 'sniper') fov = (P.zoomLvl >= 2) ? 17 : 38; // 狙击镜两级：×2 / ×4
       else if (w0.cat === 'rifle' || w0.cat === 'mg') fov = 50;
       else fov = 55;
     }
@@ -638,6 +706,7 @@
 
     // 角色同步 + 动画
     for (const bot of G.bots) {
+      if (bot._bloodT > 0) bot._bloodT -= dt;
       const c = charFor(bot);
       const m = c.model, parts = c.parts;
       const bwx = wx(bot.x), bwz = wz(bot.y);
@@ -653,29 +722,58 @@
           m.rotation.z = 0.25 * ee * (bot.id.charCodeAt(bot.id.length - 1) % 2 ? 1 : -1);
           m.position.y = 0.14 * ee;
           if (parts.muzzle) parts.muzzle.visible = false;
+          if (parts.nameTag) parts.nameTag.visible = false;
         } else {
           m.visible = false;
         }
         continue;
       }
       m.visible = true;
-      // 僵尸（GLB 感染化）：驼背前倾姿态，更具压迫感
-      const zLean = (bot.kind === 'zombie') ? 0.45 : 0;
-      m.rotation.y = -Math.PI / 2 + bot.ang + (bot.kind === 'zombie' ? 0 : 0);
-
-      // 移动检测 → 动画
-      const moved = Math.hypot(bot.x - c.lastX, bot.y - c.lastY);
-      if (parts.isGltf) {
-        // GLB 写实模型：步态起伏 + 侧倾摇摆 + 前倾；开火后坐；受击侧闪
+      const isZ = bot.kind === 'zombie';
+      // 移动速度（单位/秒）→ 驱动步态
+      const spd = Math.hypot(bot.x - c.lastX, bot.y - c.lastY) / Math.max(0.001, dt);
+      const moving = spd > 0.3;
+      const moved = spd * dt;
+      if (parts.rigged) {
+        // 写实军人程序化骨架（枪口/正面朝 -X → 旋转 Math.PI - ang 才与 bot.ang 同向）
+        const rig = parts.rig, mt = parts.metrics;
+        m.rotation.set(0, Math.PI - bot.ang, 0);
+        m.position.y = 0; m.position.x = bwx; m.position.z = bwz;
+        // 蹲伏 / 跳跃 / 落地缓冲
+        c.crouchAmt = (c.crouchAmt || 0) + ((bot.crouch ? 1 : 0) - (c.crouchAmt || 0)) * Math.min(1, dt * 11);
+        const cr = c.crouchAmt;
+        const jt = bot.jumpT > 0 ? Math.max(0, bot.jumpT) : 0;
+        const jumpY = jt > 0 ? Math.sin((0.42 - jt) / 0.42 * Math.PI) * 0.62 : 0;
+        // 步态相位：移动越快步频越快
+        if (moving) c.phase += dt * (isZ ? 6.5 : 4.2 + Math.min(7.5, spd * 2.0));
+        const ampT = moving ? (isZ ? 0.42 : (cr > 0.5 ? 0.32 : 0.62)) : 0;
+        c.legAmp = (c.legAmp || 0) + (ampT - (c.legAmp || 0)) * Math.min(1, dt * 11);
+        const k = c.legAmp / 0.62;
+        const sp = Math.sin(c.phase);
+        // 腿：绕 Z 轴前后摆动（负角向前踢）
+        rig.legL.rotation.set(0, 0, -sp * c.legAmp + cr * 0.52 - (jt > 0 ? 0.35 : 0));
+        rig.legR.rotation.set(0, 0, sp * c.legAmp - cr * 0.42 - (jt > 0 ? 0.2 : 0));
+        // 上身：前倾 + 行进扭转 + 开火后坐 + 受击侧闪 + 蹲伏压低
+        const kick = bot.flash > 0 ? 0.075 : 0;
+        const hitWob = bot.hurt > 0 ? Math.sin(performance.now() * 0.035) * 0.14 : 0;
+        const leanBase = (isZ ? 0.4 : 0.085) + (moving ? 0.05 + Math.abs(sp) * 0.03 : 0) + cr * 0.26 - kick + hitWob * 0.6;
+        rig.upper.rotation.set(0, Math.sin(c.phase) * 0.16 * k + (isZ ? Math.sin(performance.now() * 0.006 + c.phase) * 0.14 : 0) + hitWob, leanBase);
+        rig.upper.position.y = mt.hipY + Math.abs(sp) * 0.032 * k - cr * 0.05;
+        // 头部：保持目视前方 + 待机轻微张望
+        rig.head.rotation.set(0, isZ ? Math.sin(performance.now() * 0.004 + c.phase) * 0.35 : Math.sin(performance.now() * 0.0011 + c.phase * 0.7) * (moving ? 0.06 : 0.2), -(cr * 0.2) - (isZ ? 0.18 : 0) - hitWob * 0.5);
+        // 整体：蹲伏下沉 + 跳跃升空
+        m.position.y = -cr * 0.33 + jumpY;
+      } else if (parts.isGltf) {
+        m.rotation.y = Math.PI - bot.ang;
         if (moved > 0.0005) {
-          c.phase += dt * (bot.kind === 'zombie' ? 11 : 9);
+          c.phase += dt * (isZ ? 11 : 9);
           m.position.y = Math.abs(Math.sin(c.phase)) * 0.06;
-          c.sway = Math.sin(c.phase) * (bot.kind === 'zombie' ? 0.07 : 0.045);
-          c.lean = (bot.kind === 'zombie') ? zLean : 0.09;
+          c.sway = Math.sin(c.phase) * (isZ ? 0.07 : 0.045);
+          c.lean = isZ ? 0.45 : 0.09;
         } else {
           m.position.y *= 0.82;
           c.sway = (c.sway || 0) * 0.85;
-          c.lean = (c.lean || 0) * 0.88 + (bot.kind === 'zombie' ? zLean * 0.12 : 0.01);
+          c.lean = (c.lean || 0) * 0.88 + (isZ ? 0.054 : 0.01);
         }
         const kick = bot.flash > 0 ? 0.06 : 0;
         const flinch = bot.hurt > 0 ? (Math.random() - 0.5) * 0.22 : 0;
@@ -683,17 +781,18 @@
         m.rotation.z = (c.sway || 0) + flinch;
         m.position.y += bot.hurt > 0 ? -0.03 : 0;
       } else {
+        m.rotation.y = -Math.PI / 2 + bot.ang;
         if (moved > 0.0005) {
-          c.phase += dt * (bot.kind === 'zombie' ? 10 : 8);
+          c.phase += dt * (isZ ? 10 : 8);
           parts.legL.rotation.x = Math.sin(c.phase) * 0.55;
           parts.legR.rotation.x = -Math.sin(c.phase) * 0.55;
-          if (bot.kind !== 'zombie') { parts.armL.rotation.x = -1.0 + Math.sin(c.phase) * 0.25; parts.armR.rotation.x = -1.0 - Math.sin(c.phase) * 0.25; }
+          if (!isZ) { parts.armL.rotation.x = -1.0 + Math.sin(c.phase) * 0.25; parts.armR.rotation.x = -1.0 - Math.sin(c.phase) * 0.25; }
         } else {
           parts.legL.rotation.x *= 0.85; parts.legR.rotation.x *= 0.85;
-          if (bot.kind !== 'zombie') { parts.armL.rotation.x = -1.0; parts.armR.rotation.x = -1.0; }
+          if (!isZ) { parts.armL.rotation.x = -1.0; parts.armR.rotation.x = -1.0; }
         }
         // 僵尸攻击挥臂
-        if (bot.kind === 'zombie' && bot.flash > 0) {
+        if (isZ && bot.flash > 0) {
           parts.armL.rotation.x = -1.5 + Math.sin(performance.now() * 0.05) * 0.3;
           parts.armR.rotation.x = -1.5 - Math.sin(performance.now() * 0.05) * 0.3;
         }
@@ -702,11 +801,12 @@
       if (parts.muzzle) {
         if (bot.flash > 0 && bot.kind === 'soldier') {
           parts.muzzle.visible = true;
-          const ms = 0.4 + Math.random() * 0.35;
+          const ms = 0.95 + Math.random() * 0.7;
           parts.muzzle.scale.set(ms, ms, 1);
-          parts.muzzle.material.opacity = 0.7 + Math.random() * 0.3;
+          parts.muzzle.material.opacity = 0.85 + Math.random() * 0.15;
         } else parts.muzzle.visible = false;
       }
+      if (parts.nameTag) { parts.nameTag.visible = true; drawNameTag(parts.nameTag, bot); }
       if (bot.flash > 0 && bot.kind === 'soldier' && parts.gun) {
         parts.gun.visible = true;
       }
@@ -761,14 +861,60 @@
       pk._mesh.visible = pk.ttl > 4 || Math.sin(performance.now() / 110) > 0;
     }
 
-    // 投射物（手雷）视觉
+    // 投射物（手雷）视觉：按类型着色 + 拖尾光晕 + 弹跳
+    const prCols = { he: 0x4a6a3a, fire: 0xff5a20, flash: 0xeaf0ff, smoke: 0x9aa2ac };
     for (const pr of G.projectiles || []) {
       if (!pr._mesh) {
-        pr._mesh = new T.Mesh(new T.SphereGeometry(0.1, 8, 8), new T.MeshBasicMaterial({ color: 0x3a4a3a }));
+        const kind = pr.kind || 'he';
+        const mat = kind === 'he' ? new T.MeshStandardMaterial({ color: 0x3a4a3a, roughness: 0.5, metalness: 0.45 }) : new T.MeshBasicMaterial({ color: prCols[kind] || 0x3a4a3a });
+        pr._mesh = new T.Mesh(new T.SphereGeometry(kind === 'he' ? 0.13 : 0.15, 10, 10), mat);
+        const halo = makeSprite(prCols[kind] || 0xffb050, 0.75); halo.scale.set(0.75, 0.75, 1); pr._mesh.add(halo);
         pr._mesh.userData.isProjectile = true;
         scene.add(pr._mesh);
       }
-      pr._mesh.position.set(wx(pr.x), 0.9, wz(pr.y));
+      const bounce = 0.95 + Math.abs(Math.sin(performance.now() / 85 + (pr.x + pr.y))) * 0.22;
+      pr._mesh.position.set(wx(pr.x), bounce, wz(pr.y));
+      pr._mesh.rotation.x += dt * 9; pr._mesh.rotation.z += dt * 6;
+    }
+
+    // 烟雾弹：浓密烟团（多团软粒子，逐渐膨胀并消散）
+    for (const sm of G.smokes || []) {
+      if (!sm._mesh) {
+        const grp = new T.Group();
+        sm._puffs = [];
+        for (let i = 0; i < 20; i++) {
+          const mt = new T.SpriteMaterial({ map: softTex, color: 0x8a919b, transparent: true, opacity: 0, depthWrite: false });
+          const sp2 = new T.Sprite(mt);
+          const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * sm.r * 0.78;
+          sp2.position.set(Math.cos(a) * rr, 0.45 + Math.random() * 2.0, Math.sin(a) * rr);
+          const sc = 1.7 + Math.random() * 1.8;
+          sp2.scale.set(sc, sc, 1);
+          grp.add(sp2); sm._puffs.push({ sp: sp2, ph: Math.random() * 6.28, baseY: sp2.position.y, sc: sc });
+        }
+        grp.userData.isSmoke = true;
+        scene.add(grp);
+        sm._mesh = grp;
+      }
+      const appear = Math.min(1, (sm.max - sm.ttl) / 0.5);
+      const fade = Math.min(1, sm.ttl / 2.4);
+      const tt = performance.now() / 1000;
+      sm._mesh.position.set(wx(sm.x), 0, wz(sm.y));
+      for (const pf of sm._puffs) {
+        pf.sp.material.opacity = 0.58 * appear * fade;
+        const kk = 0.7 + 0.3 * appear + 0.045 * Math.sin(tt * 1.3 + pf.ph);
+        pf.sp.scale.set(pf.sc * kk, pf.sc * kk, 1);
+        pf.sp.position.y = pf.baseY + Math.sin(tt * 0.8 + pf.ph) * 0.12;
+      }
+    }
+    // 燃烧弹：持续窜起的火焰与黑烟
+    for (const fz of G.fireZones || []) {
+      fz._t = (fz._t === undefined ? 0 : fz._t) - dt;
+      if (fz._t <= 0) {
+        fz._t = 0.065;
+        const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * fz.r * 0.9;
+        spawn('fire', wx(fz.x) + Math.cos(a) * rr, 0.12 + Math.random() * 0.22, wz(fz.y) + Math.sin(a) * rr, 1);
+        if (Math.random() < 0.3) spawn('smoke', wx(fz.x) + Math.cos(a) * rr, 0.8, wz(fz.y) + Math.sin(a) * rr, 1);
+      }
     }
 
     // 爆炸特效监听（在 modes explode 后由 main 触发，这里只做粒子更新）
@@ -867,6 +1013,42 @@
   R.removeProjectile = function (pr) {
     if (pr && pr._mesh) { scene.remove(pr._mesh); if (pr._mesh.material) pr._mesh.material.dispose(); if (pr._mesh.geometry) pr._mesh.geometry.dispose(); pr._mesh = null; }
   };
+  // 烟雾/火焰结束清理
+  R.smokeEnd = function (sm) { if (sm && sm._mesh) { scene.remove(sm._mesh); sm._mesh.traverse(ch => { if (ch.material) ch.material.dispose(); }); sm._mesh = null; } };
+  R.fireEnd = function (fz) { };
+  // 闪光弹爆闪
+  R.flashBang = function (x, y) {
+    if (!scene || !glowTex) return;
+    const sp = makeSprite(0xffffff, 1);
+    sp.position.set(wx(x), 1.6, wz(y)); sp.scale.set(9, 9, 1);
+    scene.add(sp);
+    particles.push({ sprite: sp, type: 'fire', vx: 0, vy: 0, vz: 0, life: 0, max: 0.28 });
+  };
+  // Bot 开火：枪口闪光 + 曳光弹丸 + 直线弹道（玩家被打时能清楚看到来源）
+  R.botTracer = function (bx, by, bang, tx, ty) {
+    if (!scene || !glowTex || !worldGroup) return;
+    const sx = wx(bx) + Math.cos(bang) * 0.6, sz = wz(by) + Math.sin(bang) * 0.6, sy = 1.32;
+    const ex = wx(tx) + (Math.random() - 0.5) * 0.4, ez = wz(ty) + (Math.random() - 0.5) * 0.4, ey = 1.05 + (Math.random() - 0.5) * 0.35;
+    const dx = ex - sx, dy = ey - sy, dz = ez - sz;
+    const len = Math.hypot(dx, dy, dz); if (len < 0.2) return;
+    // 枪口焰（大号橙色光团）
+    const fm = new T.SpriteMaterial({ map: glowTex, color: 0xffb050, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending });
+    const fs = new T.Sprite(fm); fs.scale.set(1.15, 1.15, 1); fs.position.set(sx, sy, sz); scene.add(fs);
+    tracers.push({ s: fs, fixed: true, _s0: 1.15, vx: 0, vy: 0, vz: 0, life: 0, max: 0.09 });
+    // 直线弹道（细长条，止于目标前 1.2m 避免挡镜头，快速渐隐）
+    const lx = dx / len, ly = dy / len, lz = dz / len;
+    const cut = Math.max(0.4, len - 2.2);
+    const line = new T.Mesh(new T.BoxGeometry(0.012, 0.012, cut), new T.MeshBasicMaterial({ color: 0xffc870, transparent: true, opacity: 0.42, depthWrite: false, blending: T.AdditiveBlending }));
+    line.position.set(sx + lx * cut / 2, sy + ly * cut / 2, sz + lz * cut / 2);
+    line.lookAt(sx + lx * cut, sy + ly * cut, sz + lz * cut);
+    scene.add(line);
+    tracers.push({ s: line, line: true, _op0: 0.42, vx: 0, vy: 0, vz: 0, life: 0, max: 0.11 });
+    // 飞行弹丸（只飞到目标前 1m）
+    const pm = new T.SpriteMaterial({ map: glowTex, color: 0xffe0a0, transparent: true, opacity: 1, depthWrite: false, blending: T.AdditiveBlending });
+    const ps = new T.Sprite(pm); ps.scale.set(0.55, 0.11, 1); ps.position.set(sx, sy, sz); scene.add(ps);
+    const spd = 85;
+    tracers.push({ s: ps, vx: lx * spd, vy: ly * spd, vz: lz * spd, life: 0, max: Math.min(0.28, Math.max(0.06, cut / spd)) });
+  };
   // 曳光弹：从玩家枪口沿朝向发射发光弹道
   R.tracer = function (x, y, ang, pitch) {
     if (!scene || !glowTex) return;
@@ -883,13 +1065,15 @@
     for (let i = tracers.length - 1; i >= 0; i--) {
       const t = tracers[i];
       t.life += dt;
-      if (t.life >= t.max) { scene.remove(t.s); t.s.material.dispose(); tracers.splice(i, 1); continue; }
-      t.s.position.x += t.vx * dt;
-      t.s.position.y += t.vy * dt;
-      t.s.position.z += t.vz * dt;
-      t.s.material.opacity = 0.95 * (1 - t.life / t.max);
-      const s = 0.5 * (1 - t.life / t.max) + 0.15;
-      t.s.scale.set(s * 4, 0.06, 1);
+      if (t.life >= t.max) { scene.remove(t.s); t.s.material.dispose(); if (t.s.geometry) t.s.geometry.dispose(); tracers.splice(i, 1); continue; }
+      const f = 1 - t.life / t.max;
+      if (t.line) { t.s.material.opacity = (t._op0 || 0.55) * f; continue; }
+      if (t.vx || t.vy || t.vz) {
+        t.s.position.x += t.vx * dt; t.s.position.y += t.vy * dt; t.s.position.z += t.vz * dt;
+      }
+      t.s.material.opacity = 0.95 * f;
+      if (!t.fixed) { const s = 0.5 * f + 0.15; t.s.scale.set(s * 5, 0.085, 1); }
+      else { const k = 0.6 + 0.8 * f; t.s.scale.set(t._s0 * k, t._s0 * k, 1); }
     }
   }
 

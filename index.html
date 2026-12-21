@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>穿越火线 CROSSFIRE</title>
+  <title>穿越火线1</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -15,7 +15,8 @@
     <div id="vignette"></div>
     <div id="low-hp-vignette"></div>
     <div id="damage-flash"></div>
-    <div id="hit-dir"><span class="dir-t"></span><span class="dir-b"></span><span class="dir-l"></span><span class="dir-r"></span></div>
+    <div id="hit-dir"><i class="hd-arc"></i></div>
+    <div id="flash-blind"></div>
 
     <!-- 准星 + 命中标记 -->
     <div id="crosshair"><span class="ct"></span><span class="cb"></span><span class="cl"></span><span class="cr"></span><i class="dot"></i></div>
@@ -112,7 +113,7 @@
   <!-- ============ 大厅（穿越火线端游式布局） ============ -->
   <div id="lobby" style="display:none">
     <header id="cf-top">
-      <div class="cf-brand"><span class="cf-logo">CF</span><span class="cf-name">穿越火线<em>CROSSFIRE</em></span></div>
+      <div class="cf-brand"><span class="cf-logo">CF</span><span class="cf-name">穿越火线<em>1</em></span></div>
       <nav id="cf-nav">
         <button data-nav="home" class="on">大厅</button>
         <button data-nav="arsenal">个人仓库</button>
@@ -165,7 +166,7 @@
   <!-- 进入战场加载界面 -->
   <div id="loading" style="display:none">
     <div class="ld-inner">
-      <div class="ld-brand"><i class="brand-mark"></i>穿越火线 <span>CROSSFIRE</span></div>
+      <div class="ld-brand"><i class="brand-mark"></i>穿越火线 <span>1 · CROSSFIRE</span></div>
       <div class="ld-mode" id="ld-mode">团队竞技</div>
       <div class="ld-map" id="ld-map">沙漠小镇</div>
       <div class="ld-bar"><i id="ld-fill"></i></div>

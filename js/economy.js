@@ -142,7 +142,12 @@
   };
 
   /* ---------- 仓库 / 装备 ---------- */
-  Eco.hasWeapon = function (id) { return !!NS.save.weapons[id]; };
+  Eco.hasWeapon = function (id) {
+    // 投掷物为制式携带装备（高爆/燃烧/闪光/烟雾），默认全部可用，不再出现「投掷武器为空」
+    const w = NS.weapons[id];
+    if (w && w.cat === 'grenade') return true;
+    return !!NS.save.weapons[id];
+  };
   Eco.ownedList = function () { return NS.weaponList.filter(w => NS.save.weapons[w.id]); };
   Eco.ensureStarter = function () {
     if (!NS.save.weapons.m4a1) NS.save.weapons.m4a1 = { owned: 1 };
@@ -162,6 +167,8 @@
     if (granted && lo.primary === 'm4a1' && lo.secondary === 'glock' && lo.melee === 'knife') {
       lo.primary = 'hero_m4thunder'; lo.secondary = 'hero_cop357'; lo.melee = 'hero_dragonsaber';
     }
+    // 背包投掷位默认配置：高爆手雷 / 闪光弹 / 烟雾弹 各 1 枚
+    if (!NS.save.nades || !NS.save.nades.length) NS.save.nades = ['gr_0', 'gr_2', 'gr_3'];
     // 英雄级角色 / 全部服饰装饰默认开通（开局即可在大厅、仓库与装饰页装备）
     if (!NS.save.characters) NS.save.characters = {};
     if (!NS.save.decos) NS.save.decos = {};

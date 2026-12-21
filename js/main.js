@@ -53,7 +53,13 @@
       // 未锁定则先锁定；但若锁定失败也要能开火（关键修复）
       if (!locked) { lock(); }
       e.preventDefault();
-      if (e.button === 2) { NS.Modes.aim(true); return; }
+      if (e.button === 2) {
+        const G0 = NS.G;
+        const pw = G0 ? NS.weapons[G0.player.weapon] : null;
+        if (pw && pw.cat === 'sniper') NS.Modes.cycleZoom();
+        else NS.Modes.aim(true);
+        return;
+      }
       if (e.button === 0) {
         mouseDown = true;
         const G = NS.G; if (!G) return;
@@ -62,7 +68,20 @@
         if (w && !w.auto) NS.Modes.fire();
       }
     });
-    window.addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; if (e.button === 2) NS.Modes.aim(false); });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) mouseDown = false;
+      if (e.button === 2) {
+        const G0 = NS.G;
+        const pw = G0 ? NS.weapons[G0.player.weapon] : null;
+        if (!pw || pw.cat !== 'sniper') NS.Modes.aim(false); // 狙击：松开右键不关镜，由循环变焦控制
+      }
+    });
+    // 滚轮切枪（上/下循环切换 主武器→副武器→近战→投掷物）
+    canvas.addEventListener('wheel', (e) => {
+      if (state !== 'playing') return;
+      e.preventDefault();
+      NS.Modes.cycleWeapon(e.deltaY > 0 ? 1 : -1);
+    }, { passive: false });
     // 阻止浏览器默认右键菜单（游戏内右键是开镜）
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
@@ -71,9 +90,14 @@
       const G = NS.G; if (!G) return;
       // 狙击枪开镜灵敏度单独降低（文档 1.3.2）
       const w = NS.weapons[G.player.weapon];
-      const aimMul = G.player.aiming ? (w && w.cat === 'sniper' ? 0.25 : 0.45) : 1;
+      let aimMul = 1;
+      if (G.player.aiming) {
+        if (w && w.cat === 'sniper') aimMul = (G.player.zoomLvl >= 2) ? 0.16 : 0.34;
+        else aimMul = 0.45;
+      }
+      // 水平：0.0022 弧度/像素；垂直：同为 0.126°/像素（与水平手感 1:1，可上下自由瞄准）
       G.player.ang = NS.angNorm(G.player.ang + e.movementX * 0.0022 * sens * aimMul);
-      G.player.pitch = NS.clamp(G.player.pitch - e.movementY * 0.0016 * sens * aimMul, -85, 85);
+      G.player.pitch = NS.clamp(G.player.pitch - e.movementY * (0.0022 * 57.2958) * sens * aimMul, -85, 85);
     });
     canvas.addEventListener('click', () => { if (state === 'playing' && !locked) lock(); });
   }
@@ -103,11 +127,11 @@
       $('ld-map').textContent = (NS.MAPS[mapId] || {}).name || '战场';
       const tips = [
         '按住 Shift 静步移动，脚步声更小；Ctrl 蹲伏射击更稳',
-        '右键开镜：狙击枪开镜后按 10 倍视野精确瞄准',
+        '右键开镜：狙击枪点一下开镜（×2）、再点放大（×4）、再点关镜',
         '瞄准头部造成爆头伤害，命中标记会变金色',
         '击杀敌人有概率掉落弹药箱 / 医疗包 / 防弹衣，靠近自动拾取',
         '爆破模式：作为潜伏者前往 A/B 包点，按住 E 安放 C4',
-        '按 F 检视武器 · 按 Tab 查看实时战绩 · 按 Q 快速切枪',
+        '按 F 检视武器 · 按住 Tab 查看实时战绩 · 按 Q 快速切枪 · 滚轮切换武器',
         '连杀可触发双杀 / 三杀 / 五杀播报，保持连杀不断',
       ];
       $('ld-tip').textContent = '提示：' + tips[Math.floor(Math.random() * tips.length)];
@@ -205,6 +229,9 @@
       const walking = !!(keys['ShiftLeft'] || keys['ShiftRight']);
       P.crouch = crouching;
       P.walk = walking;
+      // 蹲伏/起立平滑过渡（0=站立 1=全蹲），镜头高度由 Render3D 平滑插值
+      const ctgt = crouching ? 1 : 0;
+      P.crouchH = (P.crouchH || 0) + (ctgt - (P.crouchH || 0)) * Math.min(1, dt * 13);
       if (crouching) speed *= 0.5;        // 蹲伏移速 50%
       else if (walking) speed *= 0.6;       // 静步移速 60%
       let mx = 0, my = 0;
@@ -228,12 +255,17 @@
         // 脚步声：静步微弱/无声，跑步清晰
         if (!walking && !crouching && Math.random() < dt * 6) NS.Audio.footstep();
       }
-      // 跳跃（空格）
+      // 跳跃（空格）：起跳初速 + 重力，落地带缓冲下沉
       if (keys['Space'] && P.onGround) {
-        P.onGround = false; P.jumpT = 0.42; NS.Audio.jump();
-        if (crouching) P.crouch = false; // 蹲跳立即站起（文档 2.4.1）
+        P.onGround = false; P.jumpT = 0.42; P.vy = 4.55; NS.Audio.jump();
+        P.jumpHold = true;
+        if (crouching) { P.crouch = false; P.crouchH = Math.min(P.crouchH || 0, 0.35); } // 蹲跳立即起跳
       }
-      if (!P.onGround) { P.jumpT = (P.jumpT || 0) - dt; if (P.jumpT <= -0.43) { P.onGround = true; } }
+      if (!P.onGround) {
+        P.jumpT = (P.jumpT || 0) - dt;
+        if (P.jumpT <= -0.43) { P.onGround = true; P.jumpT = 0; P.landT = 0.22; NS.Audio.footstep(); }
+      }
+      if (P.landT > 0) P.landT = Math.max(0, P.landT - dt);
     }
     // 连发（自动武器按住左键）
     if (mouseDown) {
@@ -460,6 +492,7 @@
       if (scoped) {
         const scA = $('sc-ammo'); if (scA) scA.textContent = P.ammo;
         const scW = $('sc-wpn'); if (scW) scW.textContent = w.name;
+        const scM = $('sc-mag'); if (scM) scM.textContent = (P.zoomLvl >= 2 ? '×4' : '×2');
       }
     }
     const rdEl = $('reddot');
@@ -480,12 +513,23 @@
       hm.classList.toggle('hs', !!G.headshot);
       hm.classList.toggle('kill', !!G.killMark);
     } else { hm.classList.remove('on'); hm.classList.remove('hs'); hm.classList.remove('kill'); }
-    $('damage-flash').style.opacity = (G.damageFlash > 0 ? 0.5 : 0);
-    // 受击方向指示
+    $('damage-flash').style.opacity = (G.damageFlash > 0 ? Math.min(0.95, 0.45 + G.damageFlash * 1.1) : 0);
+    // 受击反馈：血条/数字闪红
+    if (hw) hw.classList.toggle('hurt', P.hurt > 0);
+    // 受击方向指示：屏幕边缘红色弧形箭头，按攻击者方位角实时旋转
     const hd = $('hit-dir');
-    if (hd) for (const d of ['t', 'b', 'l', 'r']) {
-      const seg = hd.querySelector('.dir-' + d);
-      if (seg) seg.style.opacity = (G.hurtDirT > 0 && G.hurtDir === d) ? String(Math.min(1, G.hurtDirT * 2)) : '0';
+    if (hd) {
+      const arc = hd.querySelector('.hd-arc');
+      if (G.hurtDirT > 0) {
+        hd.style.transform = 'rotate(' + Math.round((G.hurtAng || 0) * 57.2958) + 'deg)';
+        if (arc) arc.style.opacity = String(Math.min(1, G.hurtDirT * 2.4));
+      } else if (arc) arc.style.opacity = '0';
+    }
+    // 闪光弹致盲白屏
+    const fb = $('flash-blind');
+    if (fb) {
+      const bt = G.blindT || 0;
+      fb.style.opacity = bt > 0 ? String(Math.min(1, bt / 1.4) * 0.97) : '0';
     }
     // 武器快捷栏
     const wb = $('weapon-bar');
@@ -506,8 +550,11 @@
       const gEl = wb.querySelector('.wb-slot[data-slot="grenade"]');
       if (gEl) {
         gEl.classList.toggle('active', !!(w && w.throw));
-        const sp = gEl.querySelector('span'); if (sp) sp.textContent = '高爆手雷 ×' + P.grenades;
-        gEl.style.setProperty('--slot-col', '#ffb648');
+        const nl = P.nadeList || [];
+        const cur = w && w.throw ? w : (nl.length ? NS.weapons[nl[0]] : null);
+        const sp = gEl.querySelector('span');
+        if (sp) sp.textContent = cur ? (cur.name + ' ×' + nl.length) : '无投掷物';
+        gEl.style.setProperty('--slot-col', cur ? NS.RARITY[cur.rarity].color : '#6b7280');
       }
     }
     // 生化模式提示
@@ -555,11 +602,26 @@
           if (parts[1] && NS.weapons[parts[1]]) {
             const wid = parts[1], w = NS.weapons[wid], e2 = NS.Modes.__eff(w);
             G.player.weapon = wid; G.player.ammo = e2.mag; G.player.reserve = e2.mag * 4;
-            if (parts[2] === 'ads') G.player.aiming = true;
+            if (parts[2] === 'ads') { G.player.aiming = true; if (w.cat === 'sniper') G.player.zoomLvl = 1; }
           }
+          // 调试：第 5 段 sb=显示战绩面板；god=锁血；blind=闪光致盲；hurt=受击方向
+          if (parts[4] === 'sb') setTimeout(() => { if (NS.G) NS.UI.toggleScoreboard(NS.G); }, 420);
+          if (parts[4] === 'god') { G.player.maxHp = 9999; G.player.hp = 9999; }
+          if (parts[4] === 'blind') { G.blindT = 9; G.player.hp = 60; G.player.hurt = 0.16; G.damageFlash = 0.34; G.hurtAng = -1.1; G.hurtDirT = 0.75; }
         };
         NS.startMatch(NS.MODES[mid] ? mid : 'tdm', parts[3] && NS.MAPS[parts[3]] ? parts[3] : 'dust');
       }, 120);
+    }
+    // 调试/截图入口：index.html#wh 直接打开个人仓库（#wh-throw 切到投掷武器页，#wh-all 全部）
+    if (location.hash && location.hash.indexOf('#wh') === 0) {
+      const sub = location.hash.slice(3).replace(/^-/, '');
+      setTimeout(() => {
+        NS.UI.show('arsenal');
+        if (sub) setTimeout(() => {
+          const b = document.querySelector('#screen .wh-ctabs [data-ctab="' + sub + '"]');
+          if (b) b.click();
+        }, 80);
+      }, 160);
     }
   }
 

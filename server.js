@@ -26,5 +26,5 @@ http.createServer((req, res) => {
     res.end(data);
   });
 }).listen(PORT, () => {
-  console.log('穿越火线已启动：http://127.0.0.1:' + PORT + '/');
+  console.log('穿越火线1 已启动：http://127.0.0.1:' + PORT + '/');
 });

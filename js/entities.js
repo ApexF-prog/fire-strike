@@ -15,7 +15,8 @@
       kind: 'soldier', weapon: 'rifle_1', name: NS.pick(BOT_NAMES),
       state: 'wander', target: null, cooldown: 0, reloadT: 0, ammo: 30,
       speed: 3.2, respawnT: 0, flash: 0, hurt: 0, dead: false, infected: false,
-      kills: 0, deathAnim: 0,
+      kills: 0, deaths: 0, headshots: 0, dmgDealt: 0, deathAnim: 0,
+      stunT: 0, crouchT: 0, crouch: false, jumpT: 0, aiT: 0, strafeT: 0,
     }, o);
   };
 
@@ -53,7 +54,7 @@
     const d = Math.hypot(dx, dy);
     if (d < 0.01) return;
     dx /= d; dy /= d;
-    const step = bot.speed * dt;
+    const step = bot.speed * dt * (bot.crouch ? 0.55 : 1);
     // 直接尝试
     if (NS.Engine.canMove(bot.x + dx * step, bot.y + dy * step)) {
       bot.x += dx * step; bot.y += dy * step;
@@ -71,6 +72,7 @@
 
   /* 开火：bot → 目标命中判定 */
   function botFire(bot, target, G) {
+    if (bot.stunT > 0) return; // 被闪光弹致盲
     const w = NS.weapons[bot.weapon] || NS.weapons.rifle_1;
     if (bot.reloadT > 0) return;
     if (bot.ammo <= 0) { bot.reloadT = w.reload; bot.ammo = w.mag; NS.Audio.reload(); return; }
@@ -79,13 +81,17 @@
     bot.flash = 0.06;
     const d = NS.dist(bot.x, bot.y, target.x, target.y);
     NS.Audio.gunshot({ pitch: NS.rnd(-2, 2), kind: w.cat, dist: d, vol: 0.5 });
-    // 命中概率随距离/弹道扩散衰减
-    const acc = NS.clamp(0.9 - (d / w.range) * 0.55 - w.spread * 4, 0.15, 0.92);
+    // 曳光弹道 + 枪口焰：从 Bot 枪口射向目标（玩家可见「谁在打我」）
+    if (NS.Render3D && NS.Render3D.botTracer) NS.Render3D.botTracer(bot.x, bot.y, bot.ang, target.x, target.y, bot);
+    // 命中概率随距离/弹道扩散衰减；烟雾遮挡时命中率大幅降低
+    let acc = NS.clamp(0.9 - (d / w.range) * 0.55 - w.spread * 4, 0.15, 0.92);
+    if (NS.Modes && NS.Modes.__smokeBlocks && NS.Modes.__smokeBlocks(G, bot.x, bot.y, target.x, target.y)) acc *= 0.22;
     for (let p = 0; p < w.pellets; p++) {
       if (Math.random() < acc) {
         let dmg = w.dmg;
-        if (Math.random() < 0.15) dmg *= 1.8; // bot 偶发爆头
+        if (Math.random() < 0.15) { dmg *= 1.8; bot._hsPending = true; } // bot 偶发爆头
         applyDamage(target, dmg, bot, G);
+        bot._hsPending = false;
       }
     }
   }
@@ -101,7 +107,11 @@
     }
     target.hp -= dmg;
     target.hurt = 0.1 * (target === G.player ? 1 : 1.6); // bot 受击硬直略长，便于观察受击反馈
-    if (target !== G.player && src) target.lastHitBy = src;
+    if (target !== G.player && src) {
+      target.lastHitBy = src;
+      src.dmgDealt = (src.dmgDealt || 0) + Math.round(dmg);
+      if (src !== G.player && src._hsPending) src.headshots = (src.headshots || 0) + 1;
+    }
     if (NS.Render3D) NS.Render3D.hit(target.x, target.y);
     if (target === G.player) { NS.Audio.hurt(); if (G.onPlayerHurt) G.onPlayerHurt(src); }
     if (target.hp <= 0) {
@@ -114,6 +124,8 @@
   Bots.kill = function (bot, killer, G) {
     bot.dead = true;
     bot.deathAnim = 0.6;
+    bot.deaths = (bot.deaths || 0) + 1;
+    bot.crouch = false; bot.crouchT = 0; bot.jumpT = 0; bot.stunT = 0;
     bot.respawnT = 2.5; // 死亡后延迟 2.5 秒重生：重生后 respawnT 残留负值会让下次死亡瞬间复活
     bot.hp = 0;
     const kw = killer && (killer === G.player ? G.player.weapon : killer.weapon);
@@ -138,6 +150,9 @@
       if (bot.hurt > 0) bot.hurt -= dt;
       if (bot.cooldown > 0) bot.cooldown -= dt;
       if (bot.reloadT > 0) { bot.reloadT -= dt; }
+      if (bot.stunT > 0) bot.stunT -= dt;
+      if (bot.crouchT > 0) { bot.crouchT -= dt; if (bot.crouchT <= 0) bot.crouch = false; }
+      if (bot.jumpT > 0) bot.jumpT -= dt;
       if (bot.dead) {
         if (bot.deathAnim > 0) bot.deathAnim -= dt;
         bot.respawnT -= dt;
@@ -212,8 +227,15 @@
       const d = NS.dist(bot.x, bot.y, t.x, t.y);
       const w = NS.weapons[bot.weapon] || NS.weapons.rifle_1;
       const los = NS.Engine.lineClear(bot.x, bot.y, t.x, t.y);
-      if (d < w.range && los) {
+      if (d < w.range && los && !(bot.stunT > 0)) {
         bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
+        // 战斗走位增强：偶尔蹲下压枪 / 起跳探头（不再站桩僵硬）
+        bot.aiT = (bot.aiT || 0) - dt;
+        if (bot.aiT <= 0) {
+          bot.aiT = 1.1 + Math.random() * 2.2;
+          if (Math.random() < 0.34) { bot.crouch = true; bot.crouchT = 0.9 + Math.random() * 0.9; }
+          if (Math.random() < 0.22 && bot.jumpT <= 0) bot.jumpT = 0.42;
+        }
         // 交战中横向走位（不站桩，贴近真人手感）
         bot.strafeT = (bot.strafeT || 0) - dt;
         if (bot.strafeT <= 0) {
@@ -255,6 +277,20 @@
         }
       }
     }
+  };
+
+  /* 烟雾遮挡（供 modes.js / 渲染层复用） */
+  NS.Bots.smokeBlocked = function (G, x1, y1, x2, y2) {
+    const smokes = G && G.smokes; if (!smokes || !smokes.length) return false;
+    const dx = x2 - x1, dy = y2 - y1; const len2 = dx * dx + dy * dy || 1e-6;
+    for (const sm of smokes) {
+      if (sm.ttl < 0.4) continue;
+      let t = ((sm.x - x1) * dx + (sm.y - y1) * dy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const cx = x1 + dx * t, cy = y1 + dy * t;
+      if (Math.hypot(sm.x - cx, sm.y - cy) < sm.r * 0.85) return true;
+    }
+    return false;
   };
 
   /* 渲染用精灵列表 */

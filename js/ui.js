@@ -933,8 +933,23 @@
   function whEquip(id) {
     const w = NS.weapons[id]; if (!w) return;
     if (!NS.Eco.hasWeapon(id)) { UI.toast('该武器尚未拥有，去商城或抽奖获取吧'); return; }
-    const slot = w.cat === 'melee' ? 'melee' : w.cat === 'pistol' ? 'secondary' : (w.cat === 'grenade' ? null : 'primary');
-    if (!slot) { UI.toast('投掷武器请在背包投掷位配置'); return; }
+    if (w.cat === 'grenade') {
+      const b = whBagSlots(whBag);
+      const nl = (b.nades || []).slice(0, 3);
+      while (nl.length < 3) nl.push(null);
+      let idx = nl.indexOf(id);
+      if (idx < 0) idx = nl.indexOf(null);
+      if (idx < 0) idx = 0;
+      nl[idx] = id;
+      b.nades = nl;
+      if (whBag === 1) NS.save.nades = nl;
+      NS.saveSave(NS.save);
+      UI.toast('已装备 ' + w.name + ' 到 ' + whBag + ' 号背包投掷位');
+      whPaintLeft(); whRenderGrid();
+      const mx0 = $('wh-modal'); if (mx0 && mx0.style.display !== 'none') whCloseView();
+      return;
+    }
+    const slot = w.cat === 'melee' ? 'melee' : w.cat === 'pistol' ? 'secondary' : 'primary';
     if (whBag === 1) NS.Eco.setLoadout(slot, id);
     else { whBagSlots(whBag)[slot] = id; NS.saveSave(NS.save); }
     UI.toast('已装备 ' + w.name + ' 到 ' + whBag + ' 号背包');
@@ -1039,14 +1054,18 @@
     const m = NS.Models3D.buildGun(w);
     const box = new T.Box3().setFromObject(m);
     const size = box.getSize(new T.Vector3());
-    const max = Math.max(size.x, size.y, size.z) || 1;
-    const fit = w.cat === 'melee' ? 1.62 : (w.cat === 'grenade' ? 1.45 : (w.cat === 'pistol' ? 2.2 : 3.0));
-    const s = fit / max;
+    const ry = w.cat === 'melee' ? 0.16 : (w.cat === 'grenade' ? 0.30 : (w.cat === 'pistol' ? 0.40 : 0.52));
+    const rz = w.cat === 'melee' ? 0.20 : 0.05;
+    // 按相机视野把旋转后的投影尺寸居中放大：长枪尽量占满卡片，手枪/匕首/手雷不被上下裁切
+    const visH = 2 * 3.45 * Math.tan(15 * Math.PI / 180), visW = visH * (340 / 140);
+    const projW = Math.abs(size.x * Math.cos(ry)) + Math.abs(size.z * Math.sin(ry));
+    const projH = size.y + projW * 0.16;
+    const s = Math.min(visW * 0.9 / Math.max(projW, 1e-4), visH * 0.78 / Math.max(projH, 1e-4));
     m.scale.setScalar(s);
     const c = box.getCenter(new T.Vector3());
     m.position.set(-c.x * s, -c.y * s, -c.z * s);
-    m.rotation.y = w.cat === 'melee' ? 0.16 : (w.cat === 'grenade' ? 0.30 : (w.cat === 'pistol' ? 0.40 : 0.52));
-    m.rotation.z = w.cat === 'melee' ? 0.20 : 0.05;
+    m.rotation.y = ry;
+    m.rotation.z = rz;
     th.scene.add(m);
     th.renderer.render(th.scene, th.cam);
     const url = th.c.toDataURL('image/png');
@@ -1407,30 +1426,52 @@
     streakT = setTimeout(() => el.classList.remove('show'), 1700);
   };
 
-  /* ---------- Tab 战绩面板 ---------- */
+  /* ---------- Tab 战绩面板（CF 端游风格：双方队伍 / 击杀 / 死亡 / 爆头 / 伤害） ---------- */
+  function sbRows(arr, nameA) {
+    const maxK = Math.max(1, ...arr.map(r => r.k));
+    return arr.map(function (r, i) {
+      const rank = i + 1;
+      const cls = (r.me ? 'self ' : '') + (rank <= 3 ? 'top' + rank : '');
+      return `<div class="sb-row ${cls}">
+        <span class="sb-rank">${r.me ? '<i class="sb-star">★</i>' : rank}</span>
+        <span class="sb-name">${r.name}${r.me ? '<em>你</em>' : ''}</span>
+        <span class="sb-k">${r.k}</span>
+        <span class="sb-d">${r.d}</span>
+        <span class="sb-hs">${r.hs || 0}</span>
+        <span class="sb-dmg">${r.dmg || 0}</span>
+      </div>`;
+    }).join('') || '<div class="sb-empty">暂无队员</div>';
+  }
   UI.toggleScoreboard = function (G) {
     const el = $('scoreboard-panel'); if (!el || !G) return;
+    const P = G.player;
     const bombOn = !!G.cfg.bomb;
     const nameA = bombOn ? '潜伏者' : '佣兵', nameB = bombOn ? '佣兵' : '潜伏者';
-    const row = (name, k, d, cls) => `<div class="sb-row ${cls || ''}"><span>${name}</span><span>${k}</span><span>${d}</span></div>`;
-    const head = `<div class="sb-row sb-head"><span>玩家</span><span>击杀</span><span>死亡</span></div>`;
+    const head = `<div class="sb-row sb-head"><span class="sb-rank">#</span><span class="sb-name">玩家</span><span class="sb-k">击杀</span><span class="sb-d">死亡</span><span class="sb-hs">爆头</span><span class="sb-dmg">伤害</span></div>`;
+    const meRow = { name: '你', k: P.kills || 0, d: P.deaths || 0, hs: P.headshots || 0, dmg: P.damageDealt || 0, me: true };
     let body = '';
     if (G.cfg.team) {
       const teamRows = (team) => {
-        const arr = G.bots.filter(b => b.team === team).map(b => ({ name: (b.kind === 'zombie' ? '☠ ' : '') + (b.name || '敌人'), k: b.kills || 0, d: b.deaths || 0, me: false }));
-        if (G.player.team === team) arr.push({ name: '★ 你', k: G.player.kills, d: G.player.deaths, me: true });
-        arr.sort((a, b) => b.k - a.k);
-        return arr.map(r => row(r.name, r.k, r.d, r.me ? 'self' : '')).join('');
+        const arr = G.bots.filter(b => b.team === team && b.kind !== 'zombie').map(b => ({ name: (b.kind === 'zombie' ? '☠ ' : '') + (b.name || '敌人'), k: b.kills || 0, d: b.deaths || 0, hs: b.headshots || 0, dmg: b.dmgDealt || 0, me: false }));
+        if (P.team === team) arr.push(meRow);
+        arr.sort((a, b) => (b.k - a.k) || (b.dmg - a.dmg));
+        return sbRows(arr, nameA);
       };
-      body = `<div class="sb-team sb-team-a"><div class="sb-team-title ta">${nameA} · ${G.score.a}</div>${head}${teamRows('a')}</div>`
-        + `<div class="sb-team sb-team-b"><div class="sb-team-title tb">${nameB} · ${G.score.b}</div>${head}${teamRows('b')}</div>`;
+      body = `<div class="sb-cols">
+        <div class="sb-team sb-team-a"><div class="sb-team-title ta"><span>${nameA}</span><b>${G.score.a}</b></div>${head}${teamRows('a')}</div>
+        <div class="sb-team sb-team-b"><div class="sb-team-title tb"><span>${nameB}</span><b>${G.score.b}</b></div>${head}${teamRows('b')}</div>
+      </div>`;
     } else {
-      const arr = G.bots.map(b => ({ name: b.name || '对手', k: b.kills || 0, d: b.deaths || 0, me: false }));
-      arr.push({ name: '★ 你', k: G.player.kills, d: G.player.deaths, me: true });
-      arr.sort((a, b) => b.k - a.k);
-      body = `<div class="sb-team"><div class="sb-team-title ta">个人竞技 · 混战</div>${head}${arr.map(r => row(r.name, r.k, r.d, r.me ? 'self' : '')).join('')}</div>`;
+      const arr = G.bots.filter(b => b.kind !== 'zombie' || b.team === 'b').map(b => ({ name: (b.kind === 'zombie' ? '☠ ' : '') + (b.name || '对手'), k: b.kills || 0, d: b.deaths || 0, hs: b.headshots || 0, dmg: b.dmgDealt || 0, me: false }));
+      arr.push(meRow);
+      arr.sort((a, b) => (b.k - a.k) || (b.dmg - a.dmg));
+      body = `<div class="sb-team sb-single"><div class="sb-team-title ta"><span>${G.cfg.zombie ? '生化模式' : '个人竞技'} · 全员混战</span><b>${P.kills || 0}/${G.cfg.goalVal || 30}</b></div>${head}${sbRows(arr, nameA)}</div>`;
     }
-    el.innerHTML = `<div class="sb-title">战 绩 面 板</div><div class="sb-mode">${NS.MODES[G.mode] ? NS.MODES[G.mode].name : '对局'} · ${NS.MAPS[G.mapId] ? NS.MAPS[G.mapId].name : ''}</div>${body}`;
+    const modeName = NS.MODES[G.mode] ? NS.MODES[G.mode].name : '对局';
+    const mapName = NS.MAPS[G.mapId] ? NS.MAPS[G.mapId].name : '';
+    const timeStr = G.timeLeft > 0 ? NS.pad(Math.floor(G.timeLeft / 60)) + ':' + NS.pad(Math.floor(G.timeLeft % 60)) : '--:--';
+    el.innerHTML = `<div class="sb-top"><span class="sb-title">战 绩 面 板</span><span class="sb-meta">${modeName} · ${mapName} · <b>${timeStr}</b></span></div>
+      <div class="sb-hint">按住 <kbd>Tab</kbd> 查看 · 松开关闭</div>${body}`;
     el.style.display = 'block';
   };
   UI.hideScoreboard = function () {

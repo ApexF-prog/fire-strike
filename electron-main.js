@@ -1,5 +1,5 @@
 /* ============================================================
- * 穿越火线 CROSSFIRE — Electron 主进程
+ * 穿越火线1 CROSSFIRE — Electron 主进程
  * 像 CF 端游一样：独立窗口、全屏、无浏览器 UI、沉浸式
  * ============================================================ */
 'use strict';
@@ -25,7 +25,7 @@ function createWindow() {
     autoHideMenuBar: true,          // 隐藏菜单栏（像游戏客户端）
     fullscreenable: true,
     useContentSize: true,
-    title: '穿越火线 CROSSFIRE',
+    title: '穿越火线1 CROSSFIRE',
     icon: appIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'electron-preload.js'),

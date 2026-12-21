@@ -1,6 +1,6 @@
-# 穿越火线 — 创建桌面快捷方式
+﻿# 穿越火线1 — 创建桌面快捷方式
 $ErrorActionPreference = 'Stop'
-$brand = '穿越火线'
+$brand = '穿越火线1'
 $exe = Join-Path $env:USERPROFILE "Desktop\开发游戏\FireStrike\release\$brand-桌面版\$brand.exe"
 $ico = Join-Path $env:USERPROFILE 'Desktop\开发游戏\FireStrike\assets\icon.ico'
 $desktop = [Environment]::GetFolderPath('Desktop')
@@ -8,8 +8,7 @@ $link = Join-Path $desktop "$brand.lnk"
 
 if (-not (Test-Path $exe)) { throw "找不到游戏主程序: $exe" }
 
-$old = Join-Path $desktop '火线突击.lnk'
-if (Test-Path $old) { Remove-Item $old -Force -ErrorAction SilentlyContinue }
+# 保留桌面上原有的「穿越火线.lnk」（那是旧版游戏），不再删除
 
 $ws = New-Object -ComObject WScript.Shell
 $sc = $ws.CreateShortcut($link)

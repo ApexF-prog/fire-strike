@@ -241,37 +241,240 @@
     o.connect(g); g.connect(A.sfxGain); o.start(t0); o.stop(t0 + dur + 0.02);
   };
 
-  /* 背景音乐：程序化循环（战斗主题） */
+  /* 背景音乐：原创 CF 风格合成配乐（WebAudio 精确调度，不使用任何受版权保护的原曲）
+   *  lobby  — 史诗大厅主题：慢速战鼓 + 铺底合成弦乐 + 拨弦琶音 + 英雄旋律（D 小调）
+   *  battle — 战斗主题：132BPM 驱动鼓组 + 16 分贝斯 + 金属和弦切音 + 电子主音
+   * ============================================================ */
   A.playMusic = function (mood) {
     A.stopMusic();
     if (!A.ctx || !A.enabled) return;
     const ctx = A.ctx;
-    const g = ctx.createGain(); g.gain.value = 0.12; g.connect(A.master);
-    A._music = { gain: g, timer: null, mood: mood };
-    const bass = [55, 55, 65.4, 49, 55, 55, 73.4, 82.4];
-    const lead = mood === 'lobby' ? [220, 262, 330, 294] : [174, 220, 262, 196, 174, 262, 330, 294];
-    let bi = 0, li = 0;
-    function loop() {
-      if (!A._music) return;
-      const t0 = ctx.currentTime;
-      // 低音
-      const b = ctx.createOscillator(); b.type = 'sawtooth'; b.frequency.value = bass[bi % bass.length];
-      const bp = ctx.createGain(); env(bp, t0, 0.01, 0.6, 0.42);
-      const blp = ctx.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 300;
-      b.connect(blp); blp.connect(bp); bp.connect(g); b.start(t0); b.stop(t0 + 0.45);
-      // 主旋律
-      if (li % 2 === 0) {
-        const l = ctx.createOscillator(); l.type = 'square'; l.frequency.value = lead[li % lead.length];
-        const lp = ctx.createGain(); env(lp, t0, 0.02, 0.22, 0.4);
-        const llp = ctx.createBiquadFilter(); llp.type = 'lowpass'; llp.frequency.value = 1800;
-        l.connect(llp); llp.connect(lp); lp.connect(g); l.start(t0); l.stop(t0 + 0.42);
-      }
-      bi++; li++;
-      A._music.timer = setTimeout(loop, 460);
+    const out = ctx.createGain();
+    out.gain.value = 0.0001;
+    out.connect(A.master);
+    const isBattle = mood === 'battle';
+    out.gain.linearRampToValueAtTime(isBattle ? 0.22 : 0.18, ctx.currentTime + 1.2);
+    // 并联延迟：制造空间与余韵
+    const delay = ctx.createDelay(1.5); delay.delayTime.value = isBattle ? 0.21 : 0.31;
+    const fb = ctx.createGain(); fb.gain.value = isBattle ? 0.26 : 0.36;
+    const wet = ctx.createGain(); wet.gain.value = 0.3;
+    delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(out);
+    const st = { gain: out, delay: delay, timer: null, mood: mood, next: 0, step: 0 };
+    A._music = st;
+
+    const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+    const noise = (function () {
+      const b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return b;
+    })();
+    function noiseSrc(t, dur) { const s2 = ctx.createBufferSource(); s2.buffer = noise; s2.loop = true; s2.start(t); s2.stop(t + dur); return s2; }
+    function fade(g, t, a, peak, hold, rel) {
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + a);
+      if (hold > 0) g.gain.setValueAtTime(peak, t + a + hold);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + a + hold + rel);
     }
-    loop();
+    function kick(t, v) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+      const g = ctx.createGain(); fade(g, t, 0.004, v, 0, 0.24);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.3);
+    }
+    function snare(t, v) {
+      const s2 = noiseSrc(t, 0.22); const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 0.7;
+      const g = ctx.createGain(); fade(g, t, 0.002, v, 0, 0.16);
+      s2.connect(bp); bp.connect(g); g.connect(out);
+      const o = ctx.createOscillator(); o.type = 'triangle';
+      o.frequency.setValueAtTime(195, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.07);
+      const g2 = ctx.createGain(); fade(g2, t, 0.002, v * 0.6, 0, 0.08);
+      o.connect(g2); g2.connect(out); o.start(t); o.stop(t + 0.12);
+    }
+    function hat(t, v, open) {
+      const s2 = noiseSrc(t, open ? 0.16 : 0.05); const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7600;
+      const g = ctx.createGain(); fade(g, t, 0.002, v, 0, open ? 0.14 : 0.035);
+      s2.connect(hp); hp.connect(g); g.connect(out);
+    }
+    function crash(t, v) {
+      const s2 = noiseSrc(t, 1.2); const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5000;
+      const g = ctx.createGain(); fade(g, t, 0.005, v, 0, 1.1);
+      s2.connect(hp); hp.connect(g); g.connect(out);
+    }
+    function tom(t, f, v) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.16);
+      const g = ctx.createGain(); fade(g, t, 0.004, v, 0, 0.2);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.26);
+    }
+    function bass(t, f, dur, v) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      const o2 = ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = f * 0.5;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(isBattle ? 900 : 520, t);
+      lp.frequency.exponentialRampToValueAtTime(isBattle ? 260 : 180, t + dur); lp.Q.value = 3;
+      const g = ctx.createGain(); fade(g, t, 0.008, v, Math.max(0, dur - 0.06), 0.06);
+      o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(out);
+      o.start(t); o2.start(t); o.stop(t + dur + 0.1); o2.stop(t + dur + 0.1);
+    }
+    function pad(t, freqs, dur, v) {
+      for (let i = 0; i < freqs.length; i++) {
+        for (const det of [-6, 6]) {
+          const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freqs[i]; o.detune.value = det;
+          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isBattle ? 1500 : 1100; lp.Q.value = 0.6;
+          const g = ctx.createGain(); fade(g, t, isBattle ? 0.05 : 0.35, v, Math.max(0, dur - 0.5), 0.6);
+          o.connect(lp); lp.connect(g); g.connect(out); g.connect(delay);
+          o.start(t); o.stop(t + dur + 0.8);
+        }
+      }
+    }
+    function pluck(t, f, dur, v, type, dark) {
+      const o = ctx.createOscillator(); o.type = type || 'square'; o.frequency.value = f;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(dark ? 1400 : 3200, t); lp.frequency.exponentialRampToValueAtTime(dark ? 420 : 900, t + dur);
+      const g = ctx.createGain(); fade(g, t, 0.004, v, Math.max(0, dur * 0.25), dur * 0.75 + 0.06);
+      o.connect(lp); lp.connect(g); g.connect(out); g.connect(delay);
+      o.start(t); o.stop(t + dur + 0.15);
+    }
+    function lead(t, f, dur, v) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      const o2 = ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = f * 1.005;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isBattle ? 2600 : 2000; lp.Q.value = 1.2;
+      const g = ctx.createGain(); fade(g, t, 0.02, v, Math.max(0, dur - 0.1), 0.12);
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 5.4; const lg = ctx.createGain(); lg.gain.value = f * 0.006;
+      lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(t + dur + 0.2);
+      o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(out); g.connect(delay);
+      o.start(t); o2.start(t); o.stop(t + dur + 0.2); o2.stop(t + dur + 0.2);
+    }
+    function stab(t, freqs, dur, v) {
+      for (const f of freqs) {
+        const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(2600, t); lp.frequency.exponentialRampToValueAtTime(700, t + dur);
+        const g = ctx.createGain(); fade(g, t, 0.006, v, 0, dur + 0.05);
+        o.connect(lp); lp.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.12);
+      }
+    }
+
+    // ---------- 乐谱 ----------
+    const Dm = { root: 38, notes: [50, 57, 62, 65] };
+    const Bb = { root: 34, notes: [46, 53, 58, 62] };
+    const F  = { root: 41, notes: [53, 60, 65, 69] };
+    const C  = { root: 36, notes: [48, 55, 60, 64] };
+    const Am = { root: 33, notes: [45, 52, 57, 61] };
+    const lobbyChords = [Dm, Dm, Bb, Bb, F, F, C, C];
+    const battleChords = [Dm, Dm, Bb, C, Dm, F, Bb, Am];
+    const lobbyLead = [
+      [0, 0, 69, 6], [0, 6, 65, 4], [0, 10, 64, 6],
+      [1, 0, 62, 8], [1, 8, 64, 4], [1, 12, 65, 4],
+      [2, 0, 69, 6], [2, 6, 72, 6], [2, 12, 70, 4],
+      [3, 0, 69, 10], [3, 12, 65, 4],
+      [4, 0, 72, 6], [4, 6, 69, 4], [4, 10, 67, 6],
+      [5, 0, 65, 8], [5, 8, 67, 4], [5, 12, 69, 4],
+      [6, 0, 72, 6], [6, 6, 74, 6], [6, 12, 72, 4],
+      [7, 0, 69, 12],
+    ];
+    const battleLead = [
+      [0, 0, 62, 3], [0, 3, 65, 3], [0, 6, 69, 4], [0, 10, 72, 3], [0, 13, 69, 3],
+      [1, 0, 67, 3], [1, 3, 65, 3], [1, 6, 62, 6],
+      [2, 0, 65, 3], [2, 3, 69, 3], [2, 6, 74, 4], [2, 10, 72, 3], [2, 13, 69, 3],
+      [3, 0, 67, 3], [3, 3, 64, 3], [3, 6, 67, 3], [3, 9, 72, 5],
+      [4, 0, 74, 3], [4, 3, 72, 3], [4, 6, 69, 4], [4, 10, 65, 3], [4, 13, 69, 3],
+      [5, 0, 72, 3], [5, 3, 69, 3], [5, 6, 65, 4], [5, 10, 67, 3], [5, 13, 69, 3],
+      [6, 0, 70, 3], [6, 3, 69, 3], [6, 6, 65, 4], [6, 10, 62, 5],
+      [7, 0, 64, 3], [7, 3, 67, 3], [7, 6, 69, 6],
+    ];
+    const bpm = isBattle ? 132 : 96;
+    const stepDur = 60 / bpm / 4;
+    const totalSteps = 16 * 8;
+    const leadScore = isBattle ? battleLead : lobbyLead;
+    const chords = isBattle ? battleChords : lobbyChords;
+    st.next = ctx.currentTime + 0.12;
+    st.step = 0;
+    function sched() {
+      if (A._music !== st) return;
+      const now = ctx.currentTime;
+      while (st.next < now + 0.2) {
+        const t = st.next, step = st.step;
+        const bar = Math.floor(step / 16) % 8, s2 = step % 16;
+        const ch = chords[bar];
+        if (s2 === 0) {
+          pad(t, ch.notes.map(midi), totalSteps / 8 * stepDur * 0.98, isBattle ? 0.022 : 0.03);
+          if (isBattle && bar % 4 === 0) crash(t, 0.12);
+          if (!isBattle && (bar === 0 || bar === 4)) { crash(t, 0.08); kick(t, 0.55); }
+        }
+        if (isBattle) {
+          if (s2 === 0 || s2 === 4 || s2 === 8 || s2 === 12) kick(t, 0.62);
+          if (s2 === 6 || s2 === 14) kick(t, 0.42);
+          if (s2 === 4 || s2 === 12) snare(t, 0.34);
+          if (s2 % 2 === 0) hat(t, s2 % 4 === 0 ? 0.12 : 0.08, false);
+          else if (s2 % 4 === 3) hat(t, 0.055, false);
+          if (s2 === 14 && bar % 2 === 1) hat(t, 0.11, true);
+          if (bar === 7 && s2 >= 12) tom(t, s2 === 12 ? 150 : s2 === 13 ? 125 : s2 === 14 ? 100 : 82, 0.4);
+          if (s2 % 2 === 0) bass(t, midi(ch.root + ((s2 === 6 || s2 === 14) ? 12 : (s2 === 10 ? 7 : 0))), stepDur * 1.7, 0.2);
+          if (s2 === 0 || s2 === 3 || s2 === 8 || s2 === 11) stab(t, ch.notes.map(n => midi(n + 12)), 0.16, 0.035);
+          for (const n of leadScore) if (n[0] === bar && n[1] === s2) lead(t, midi(n[2]), n[3] * stepDur * 0.92, 0.045);
+        } else {
+          if (s2 === 0) kick(t, 0.5);
+          if (s2 === 8) kick(t, 0.36);
+          if (s2 === 4 || s2 === 12) snare(t, 0.2);
+          if (s2 % 2 === 0) hat(t, 0.04, false);
+          if (bar === 7 && s2 >= 12) tom(t, s2 === 12 ? 130 : s2 === 13 ? 108 : s2 === 14 ? 92 : 78, 0.28);
+          if (s2 === 0 || s2 === 6 || s2 === 8 || s2 === 14) bass(t, midi(ch.root + (s2 === 14 ? 12 : 0)), stepDur * 3.4, 0.18);
+          const arpPat = [0, 1, 2, 3, 2, 1, 2, 3];
+          const an = ch.notes[arpPat[(s2 >> 1) % 8]] + 12;
+          if (s2 % 2 === 0) pluck(t, midi(an), stepDur * 2.2, 0.028, 'triangle', true);
+          for (const n of leadScore) if (n[0] === bar && n[1] === s2) lead(t, midi(n[2]), n[3] * stepDur * 0.9, 0.055);
+        }
+        st.step = (st.step + 1) % totalSteps;
+        st.next += stepDur;
+      }
+    }
+    st.timer = setInterval(sched, 30);
+    sched();
   };
-  A.stopMusic = function () { if (A._music) { clearTimeout(A._music.timer); try { A._music.gain.disconnect(); } catch (e) {} A._music = null; } };
+  A.stopMusic = function () {
+    const m = A._music; if (!m) return;
+    A._music = null;
+    clearInterval(m.timer); clearTimeout(m.timer);
+    try {
+      if (A.ctx) { m.gain.gain.cancelScheduledValues(A.ctx.currentTime); m.gain.gain.setTargetAtTime(0.0001, A.ctx.currentTime, 0.12); }
+    } catch (e) {}
+    setTimeout(function () { try { m.gain.disconnect(); if (m.delay) m.delay.disconnect(); } catch (e) {} }, 420);
+  };
+
+  /* 投掷物音效：闪光弹爆鸣 / 烟雾弹释放 / 燃烧弹铺开 */
+  A.flashBang = function (dist) {
+    if (!A.ctx || !A.enabled) return;
+    const ctx = A.ctx, t0 = ctx.currentTime;
+    const v = Math.max(0.1, 0.85 / (1 + (dist || 0) * 0.12));
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.5);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2400;
+    const g = ctx.createGain(); env(g, t0, 0.004, v, 0.42);
+    src.connect(hp); hp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.5);
+    // 耳鸣余音
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(3100, t0);
+    const g2 = ctx.createGain(); env(g2, t0 + 0.02, 0.03, v * 0.28, 1.1);
+    o.connect(g2); g2.connect(A.sfxGain); o.start(t0); o.stop(t0 + 1.2);
+  };
+  A.smokePop = function (dist) {
+    if (!A.ctx || !A.enabled) return;
+    const ctx = A.ctx, t0 = ctx.currentTime;
+    const v = Math.max(0.08, 0.55 / (1 + (dist || 0) * 0.15));
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.9);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(700, t0); bp.frequency.exponentialRampToValueAtTime(260, t0 + 0.8); bp.Q.value = 0.8;
+    const g = ctx.createGain(); env(g, t0, 0.05, v, 0.85);
+    src.connect(bp); bp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.95);
+  };
+  A.fireBurst = function () {
+    if (!A.ctx || !A.enabled) return;
+    const ctx = A.ctx, t0 = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.8);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 460; bp.Q.value = 0.5;
+    const g = ctx.createGain(); env(g, t0, 0.04, 0.34, 0.75);
+    src.connect(bp); bp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.85);
+  };
 
   /* 战场环境音：风声底噪 + 远处零星交火 / 爆炸（始终很轻，只做氛围） */
   A.ambientStart = function () {

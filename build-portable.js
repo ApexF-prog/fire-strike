@@ -1,9 +1,9 @@
 /* ============================================================
- * 穿越火线 CROSSFIRE — 免安装绿色版打包脚本（零网络依赖）
+ * 穿越火线1 CROSSFIRE — 免安装绿色版打包脚本（零网络依赖）
  * 原理：Electron 启动时自动加载 resources/app/ 作为应用入口。
  * 步骤：复制 electron/dist → 写入游戏代码 → 重命名 exe →
  *       写入自定义图标与版本信息（resedit）→ 生成启动说明。
- * 产出：release/穿越火线-桌面版/穿越火线.exe  （双击即玩）
+ * 产出：release/穿越火线1-桌面版/穿越火线1.exe  （双击即玩）
  * ============================================================ */
 'use strict';
 const fs = require('fs');
@@ -12,9 +12,9 @@ const { execFileSync } = require('child_process');
 
 const ROOT = __dirname;
 const DIST = path.join(ROOT, 'node_modules', 'electron', 'dist');
-const OUT = path.join(ROOT, 'release', '穿越火线-桌面版');
+const OUT = path.join(ROOT, 'release', '穿越火线1-桌面版');
 const APP = path.join(OUT, 'resources', 'app');
-const BRAND = '穿越火线';
+const BRAND = '穿越火线1';
 
 function rmrf(p) { if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true }); }
 function cp(src, dst) {
@@ -75,7 +75,7 @@ try {
 
 console.log('[6/6] 写启动说明...');
 const readme = [
-  BRAND + ' CROSSFIRE — 桌面版',
+  BRAND + ' · CROSSFIRE — 桌面版',
   '',
   '双击「' + BRAND + '.exe」即可开始游戏（无需浏览器、无需联网）。',
   '',

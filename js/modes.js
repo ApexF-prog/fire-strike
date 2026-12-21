@@ -74,18 +74,25 @@
         ammo: 30, reserve: 120, reloading: false, reloadT: 0, fireCd: 0, switchCd: 0,
         dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
         velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: NS.save.settings.fov || 66,
-        grenades: 2, aiming: false, lastWeapon: null, inspectT: 0, crouch: false, walk: false, hits: 0, headshots: 0, shotsFired: 0,
+        grenades: 0, nadeList: [], aiming: false, zoomLvl: 0, lastWeapon: null, inspectT: 0, crouch: false, crouchH: 0, landT: 0, walk: false, hits: 0, headshots: 0, shotsFired: 0, damageDealt: 0,
       },
       bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.zombie ? (cfg.goalVal || 120) : (cfg.goal === 'kill' ? 180 : (cfg.bomb ? 110 : 120)),
       projectiles: [], bombPlanted: false, bombTimer: 0, bombX: 0, bombY: 0, plantProg: 0, bombTotal: 35,
       bombSites: cfg.bomb ? NS.bombSites(map) : null, bombSite: null, nearSite: null, plantKey: false, defuseProg: 0, defuser: null, bombBeepT: 0,
       pickups: [],
       hitmarker: 0, result: null, ended: false, endTimer: 0,
+      blindT: 0, hurtAng: 0, hurtDirT: 0, damageFlash: 0, shake: 0, smokes: [], fireZones: [],
     };
     // 初始化玩家弹药（用技能修正后的有效弹匣，bigmag 扩容在开局即生效）
     const w = NS.weapons[G.player.weapon];
     const e0 = effStats(w);
     G.player.ammo = e0.mag; G.player.reserve = e0.mag * 4;
+    // 投掷物：读取背包投掷位配置（默认 高爆手雷 / 闪光弹 / 烟雾弹 各 1 枚），不再为空
+    const nadeDefault = ['gr_0', 'gr_2', 'gr_3'];
+    let nadeIds = (NS.save.nades && NS.save.nades.length ? NS.save.nades : nadeDefault).filter(id => id && NS.weapons[id] && NS.weapons[id].throw);
+    if (!nadeIds.length) nadeIds = nadeDefault.slice();
+    G.player.nadeList = nadeIds.slice();
+    G.player.grenades = G.player.nadeList.length;
 
     // 生成 bot
     const teamBots = cfg.team ? { a: 3, b: 4 } : { a: 0, b: 7 }; // ffa 全部敌对
@@ -160,14 +167,13 @@
       if (cfg.zombie) { /* 感染类击杀 */ }
     };
     G.onPlayerHurt = (src) => {
-      G.player.hurt = 0.12; G.damageFlash = 0.3;
-      // 受击方向：来源相对玩家朝向的角度差 → 上/下/左/右（用于边缘指示）
+      G.player.hurt = 0.16; G.damageFlash = 0.34;
+      // 受击方向：攻击者相对玩家朝向的方位角（屏幕空间，右正），驱动红色弧形箭头精确指向来源
       if (src && typeof src.x === 'number') {
-        const rel = Math.atan2(src.y - G.player.y, src.x - G.player.x) - G.player.ang;
-        const relN = NS.angNorm(rel);
+        const relN = NS.angNorm(Math.atan2(src.y - G.player.y, src.x - G.player.x) - G.player.ang);
+        G.hurtAng = relN; G.hurtDirT = 0.75;
         const a = Math.abs(relN);
         G.hurtDir = a < Math.PI / 4 ? 'r' : a > Math.PI * 3 / 4 ? 'l' : (relN > 0 ? 'b' : 't');
-        G.hurtDirT = 0.5;
       }
     };
     G.onPlayerDeath = (src) => {
@@ -201,13 +207,8 @@
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
     const s = effStats(w);
 
-    if (w.throw) { // 投掷
-      if (P.grenades <= 0) { NS.Audio.empty(); return; }
-      P.grenades--;
-      const dirX = Math.cos(P.ang), dirY = Math.sin(P.ang);
-      G.projectiles.push({ x: P.x + dirX * 0.5, y: P.y + dirY * 0.5, dirX, dirY, dist: 0, maxDist: s.range, dmg: w.dmg, fuse: 0.9, team: P.team });
-      P.fireCd = 0.8;
-      NS.Audio.click();
+    if (w.throw) { // 投掷（按武器类型生效：高爆 / 燃烧 / 闪光 / 烟雾）
+      playerThrow(G, P, w.id);
       return;
     }
     if (P.ammo <= 0) { NS.Audio.empty(); P.reloading = true; P.reloadT = s.reload; P.reloadTotal = s.reload; return; }
@@ -226,6 +227,20 @@
     for (let b = 0; b < burst; b++) shootOnce(G, P, w, s);
   }
 
+  // 烟雾遮挡：视线线段是否穿过烟团
+  function smokeBlocks(G, x1, y1, x2, y2) {
+    const smokes = G.smokes; if (!smokes || !smokes.length) return false;
+    const dx = x2 - x1, dy = y2 - y1; const len2 = dx * dx + dy * dy || 1e-6;
+    for (const sm of smokes) {
+      if (sm.ttl < 0.4) continue;
+      let t = ((sm.x - x1) * dx + (sm.y - y1) * dy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const cx = x1 + dx * t, cy = y1 + dy * t;
+      if (Math.hypot(sm.x - cx, sm.y - cy) < sm.r * 0.85) return true;
+    }
+    return false;
+  }
+  Modes.__smokeBlocks = smokeBlocks;
   function shootOnce(G, P, w, s) {
     // 命中判定：找最近且在弹道锥形内的敌人
     let hit = null, hd = 1e9;
@@ -247,6 +262,7 @@
       const cone = (w.cat === 'melee' ? 0.5 : (s.spread * 6 + bloomNow * 0.15) * spreadMul * aimMul + 0.02);
       if (diff > cone) continue;
       if (!NS.Engine.lineClear(P.x, P.y, bot.x, bot.y)) continue;
+      if (smokeBlocks(G, P.x, P.y, bot.x, bot.y)) continue; // 烟团内不可见
       if (d < hd) { hd = d; hit = bot; }
     }
     if (!hit) return;
@@ -262,6 +278,7 @@
     P.hits = (P.hits || 0) + 1;
     if (isHead || isCrit) P.headshots = (P.headshots || 0) + 1;
     NS.Bots.applyDamage(hit, Math.round(dmg), P, G);
+    P.damageDealt = (P.damageDealt || 0) + Math.round(dmg);
     if (w.skills && w.skills.includes('lifesteal')) P.hp = Math.min(P.maxHp, P.hp + Math.round(dmg * 0.08));
     G.hitmarker = 0.08; G.killMark = false;
     G.headshot = isHead || isCrit; // 爆头/暴击时 HUD 命中标记变金色
@@ -271,45 +288,142 @@
   }
   function cfg(G) { return G.cfg; }
 
+  /* ---------- 投掷物 ---------- */
+  function nadeSpec(id) {
+    if (id === 'gr_1') return { kind: 'fire', range: 8, dmg: 12, fuse: 1.15, radius: 3.2 };
+    if (id === 'gr_2') return { kind: 'flash', range: 10, dmg: 0, fuse: 1.0, radius: 14 };
+    if (id === 'gr_3') return { kind: 'smoke', range: 10, dmg: 0, fuse: 0.9, radius: 4.2 };
+    return { kind: 'he', range: 9, dmg: 110, fuse: 1.5, radius: 4.2 };
+  }
+  function spawnNade(G, P, id, ang) {
+    const sp = nadeSpec(id);
+    const a = ang === undefined ? P.ang : ang;
+    const dirX = Math.cos(a), dirY = Math.sin(a);
+    G.projectiles.push({ x: P.x + dirX * 0.5, y: P.y + dirY * 0.5, dirX, dirY, dist: 0, maxDist: sp.range, dmg: sp.dmg, fuse: sp.fuse, team: P.team, kind: sp.kind, nadeId: id, radius: sp.radius });
+  }
+  function autoBack(G, P) {
+    const lo = NS.save.loadout || {};
+    let id = (P.lastWeapon && NS.weapons[P.lastWeapon] && !NS.weapons[P.lastWeapon].throw) ? P.lastWeapon : null;
+    if (!id) id = (lo.primary && NS.weapons[lo.primary]) ? lo.primary : 'm4a1';
+    const w = NS.weapons[id]; if (!w) return;
+    P.weapon = id; P.aiming = false; P.zoomLvl = 0; P.lastWeapon = null; P.reloading = false;
+    const e = effStats(w); P.ammo = e.mag; P.reserve = e.mag * 4; P.switchCd = 0.35;
+    NS.Audio.switchW();
+  }
+  // 玩家投出一枚投掷物（从携带列表取）
+  function playerThrow(G, P, explicitId) {
+    if (P.dead) return false;
+    const list = P.nadeList || (P.nadeList = []);
+    let id = explicitId;
+    if (!id) {
+      if (!list.length) { NS.Audio.empty(); return false; }
+      id = list[0];
+    }
+    const idx = list.indexOf(id);
+    if (idx >= 0) list.splice(idx, 1);
+    else if (list.length) { id = list.shift(); }
+    P.grenades = list.length;
+    spawnNade(G, P, id);
+    P.fireCd = 0.85;
+    NS.Audio.click();
+    const w0 = NS.weapons[id];
+    if (w0 && NS.UI && NS.UI.toast) NS.UI.toast('已投出 ' + w0.name + (list.length ? ' · 剩余 ' + list.length + ' 枚' : ''));
+    const cw = NS.weapons[P.weapon];
+    if (cw && cw.throw) {
+      if (list.length) { P.weapon = list[0]; P.ammo = 1; P.reserve = 0; P.switchCd = 0.3; }
+      else autoBack(G, P); // 扔完自动切回上一把武器
+    }
+    return true;
+  }
+
   /* 切枪 */
   Modes.switchWeapon = function (slot) {
     const G = NS.G; if (!G || G.player.dead) return;
+    const P = G.player;
     let id;
-    if (slot === 'grenade') id = 'gr_0'; // 高爆手雷
-    else id = NS.save.loadout[slot];
+    if (slot === 'grenade') {
+      const list = P.nadeList || [];
+      if (!list.length) { NS.Audio.empty(); if (NS.UI && NS.UI.toast) NS.UI.toast('没有可用的投掷武器'); return; }
+      id = list[0];
+    } else id = NS.save.loadout[slot];
     if (!id || !NS.weapons[id]) return;
-    if (G.player.weapon === id) return;
-    G.player.lastWeapon = G.player.weapon;
+    if (P.weapon === id) return;
+    if (P.weapon && NS.weapons[P.weapon] && !NS.weapons[P.weapon].throw) P.lastWeapon = P.weapon;
     const w = NS.weapons[id];
-    G.player.weapon = id;
-    G.player.aiming = false;
-    if (w.throw) { G.player.ammo = G.player.grenades; G.player.reserve = 0; }
-    else { const e = effStats(w); G.player.ammo = e.mag; G.player.reserve = e.mag * 4; }
-    G.player.reloading = false;
-    G.player.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
+    P.weapon = id;
+    P.aiming = false; P.zoomLvl = 0;
+    if (w.throw) { P.ammo = 1; P.reserve = 0; }
+    else { const e = effStats(w); P.ammo = e.mag; P.reserve = e.mag * 4; }
+    P.reloading = false;
+    P.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
     NS.Audio.switchW();
   };
 
-  /* Q 快速切枪（切回上一个武器） */
+  /* Q 快速切枪（切回上一把武器，主武器/副武器/近战/投掷物均可互换） */
   Modes.quickSwitch = function () {
     const G = NS.G; if (!G || G.player.dead) return;
-    const last = G.player.lastWeapon;
-    if (!last || !NS.weapons[last] || last === G.player.weapon) return;
-    G.player.lastWeapon = G.player.weapon;
+    const P = G.player;
+    const lo = NS.save.loadout || {};
+    let last = P.lastWeapon;
+    if (!last || !NS.weapons[last] || last === P.weapon) {
+      if (lo.primary && lo.primary !== P.weapon && NS.weapons[lo.primary]) last = lo.primary;
+      else return;
+    }
+    const lw = NS.weapons[last];
+    if (lw.throw && !(P.nadeList && P.nadeList.length)) last = (lo.primary && NS.weapons[lo.primary]) ? lo.primary : 'm4a1';
+    if (last === P.weapon) return;
+    const prev = P.weapon;
     const w = NS.weapons[last];
-    G.player.weapon = last;
-    G.player.aiming = false;
-    if (w.throw) { G.player.ammo = G.player.grenades; G.player.reserve = 0; }
-    else { const e = effStats(w); G.player.ammo = e.mag; G.player.reserve = e.mag * 4; }
-    G.player.reloading = false;
-    G.player.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
+    P.weapon = last; P.aiming = false; P.zoomLvl = 0;
+    if (w.throw) { P.ammo = 1; P.reserve = 0; }
+    else { const e = effStats(w); P.ammo = e.mag; P.reserve = e.mag * 4; }
+    P.reloading = false;
+    P.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
+    if (prev && NS.weapons[prev]) {
+      if (NS.weapons[prev].throw) { if (P.nadeList && P.nadeList.indexOf(prev) >= 0) P.lastWeapon = prev; }
+      else P.lastWeapon = prev;
+    }
     NS.Audio.switchW();
   };
 
-  /* 右键开镜 */
+  /* 滚轮切枪：主武器 → 副武器 → 近战 → 投掷物 循环 */
+  Modes.cycleWeapon = function (dir) {
+    const G = NS.G; if (!G || G.player.dead) return;
+    const P = G.player;
+    const lo = NS.save.loadout || {};
+    const order = ['primary', 'secondary', 'melee'];
+    if (P.nadeList && P.nadeList.length) order.push('grenade');
+    let cur = 'primary';
+    if (P.weapon === lo.secondary) cur = 'secondary';
+    else if (P.weapon === lo.melee) cur = 'melee';
+    else if (NS.weapons[P.weapon] && NS.weapons[P.weapon].throw) cur = 'grenade';
+    const i = Math.max(0, order.indexOf(cur));
+    for (let k = 1; k <= order.length; k++) {
+      const ns = order[((i + (dir > 0 ? k : -k)) % order.length + order.length) % order.length];
+      if (ns === 'grenade') { if (P.weapon === P.nadeList[0]) continue; Modes.switchWeapon('grenade'); return; }
+      const id = lo[ns]; if (!id || !NS.weapons[id] || id === P.weapon) continue;
+      Modes.switchWeapon(ns); return;
+    }
+  };
+
+  /* 右键开镜（非狙击：按住开镜；狙击枪走循环变焦） */
   Modes.aim = function (flag) {
     const G = NS.G; if (!G || G.player.dead) return;
-    G.player.aiming = !!flag;
+    const P = G.player;
+    const w = NS.weapons[P.weapon];
+    if (w && w.cat === 'sniper') { if (flag) Modes.cycleZoom(); return; }
+    const now = !!flag && !!w && w.cat !== 'melee' && w.cat !== 'grenade';
+    if (P.aiming !== now) { P.aiming = now; if (!now) P.zoomLvl = 0; NS.Audio.click(); }
+  };
+  /* 狙击枪右键循环变焦：点一下开镜 ×2 → 再点放大 ×4 → 再点关镜 */
+  Modes.cycleZoom = function () {
+    const G = NS.G; if (!G || G.player.dead) return;
+    const P = G.player;
+    const w = NS.weapons[P.weapon];
+    if (!w || w.cat !== 'sniper') return;
+    if (P.reloading || P.switchCd > 0) return;
+    P.zoomLvl = ((P.zoomLvl || 0) + 1) % 3;
+    P.aiming = P.zoomLvl > 0;
     NS.Audio.click();
   };
 
@@ -320,15 +434,10 @@
     NS.Audio.switchW();
   };
 
-  /* 投掷手雷 */
+  /* G 投掷手雷（快捷投掷当前第一枚投掷物） */
   Modes.throwGrenade = function () {
     const G = NS.G; if (!G) return;
-    const P = G.player;
-    if (P.dead || P.grenades <= 0) { NS.Audio.empty(); return; }
-    P.grenades--;
-    const dirX = Math.cos(P.ang), dirY = Math.sin(P.ang);
-    G.projectiles.push({ x: P.x + dirX * 0.5, y: P.y + dirY * 0.5, dirX, dirY, dist: 0, maxDist: 9, dmg: 90, fuse: 1.4, team: P.team });
-    NS.Audio.click();
+    playerThrow(G, G.player);
   };
 
   /* 按住 E 安放 C4（松开取消，进度回落） */
@@ -357,6 +466,8 @@
     if (G.hitmarker > 0) { G.hitmarker -= dt; if (G.hitmarker <= 0) { G.headshot = false; G.killMark = false; } }
     if (G.damageFlash > 0) G.damageFlash -= dt;
     if (G.hurtDirT > 0) G.hurtDirT -= dt;
+    if (G.blindT > 0) G.blindT = Math.max(0, G.blindT - dt);
+    if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 2.4);
     if (P.flash > 0) P.flash -= dt;
     if (P.hurt > 0) P.hurt -= dt;
     if (P.fireCd > 0) P.fireCd -= dt;
@@ -443,6 +554,29 @@
       }
     }
 
+    // 烟雾弹烟团 / 燃烧弹火区
+    for (let i = G.smokes.length - 1; i >= 0; i--) {
+      const sm = G.smokes[i]; sm.ttl -= dt;
+      if (sm.ttl <= 0) { if (NS.Render3D && NS.Render3D.smokeEnd) NS.Render3D.smokeEnd(sm); G.smokes.splice(i, 1); }
+    }
+    for (let i = G.fireZones.length - 1; i >= 0; i--) {
+      const fz = G.fireZones[i]; fz.ttl -= dt;
+      if (fz.ttl <= 0) { if (NS.Render3D && NS.Render3D.fireEnd) NS.Render3D.fireEnd(fz); G.fireZones.splice(i, 1); continue; }
+      fz.tick = (fz.tick === undefined ? 0.2 : fz.tick) - dt;
+      if (fz.tick <= 0) {
+        fz.tick = 0.45;
+        for (const bot of G.bots) {
+          if (bot.dead) continue;
+          if (NS.dist(fz.x, fz.y, bot.x, bot.y) < fz.r) NS.Bots.applyDamage(bot, fz.dmg, G.player, G);
+        }
+        if (!P.dead && fz.team !== P.team && NS.dist(fz.x, fz.y, P.x, P.y) < fz.r) {
+          P.hp -= Math.round(fz.dmg * 0.6);
+          if (P.hp <= 0) { P.hp = 0; if (G.onPlayerDeath) G.onPlayerDeath(null); }
+          else if (G.onPlayerHurt) G.onPlayerHurt({ x: fz.x, y: fz.y });
+        }
+      }
+    }
+
     // 爆破模式
     if (cfgv.bomb) updateBomb(G, dt);
 
@@ -456,17 +590,54 @@
   };
 
   function explode(G, pr) {
-    NS.Audio.explode(NS.dist(G.player.x, G.player.y, pr.x, pr.y));
-    if (NS.Render3D) NS.Render3D.explode(pr.x, pr.y);
-    const radius = 4;
+    const kind = pr.kind || 'he';
+    const px = pr.x, py = pr.y;
+    const dPlayer = NS.dist(G.player.x, G.player.y, px, py);
+    if (kind === 'smoke') {
+      const sm = { x: px, y: py, r: pr.radius || 4.2, ttl: 14, max: 14 };
+      G.smokes.push(sm);
+      NS.Audio.smokePop && NS.Audio.smokePop(dPlayer);
+      return;
+    }
+    if (kind === 'flash') {
+      const R = pr.radius || 14;
+      if (NS.Render3D && NS.Render3D.flashBang) NS.Render3D.flashBang(px, py);
+      NS.Audio.flashBang && NS.Audio.flashBang(dPlayer);
+      if (!G.player.dead && dPlayer < R) {
+        const rel = Math.abs(NS.angNorm(Math.atan2(py - G.player.y, px - G.player.x) - G.player.ang));
+        const facing = rel < Math.PI * 0.62 ? 1 : 0.45; // 背对闪光效果减弱
+        G.blindT = Math.max(G.blindT || 0, (1 - dPlayer / R * 0.55) * 2.8 * facing);
+      }
+      for (const bot of G.bots) {
+        if (bot.dead || bot.kind === 'zombie') continue;
+        const d = NS.dist(px, py, bot.x, bot.y);
+        if (d < R) bot.stunT = Math.max(bot.stunT || 0, (1 - d / R * 0.55) * 3.2);
+      }
+      return;
+    }
+    if (kind === 'fire') {
+      const fz = { x: px, y: py, r: pr.radius || 3.2, ttl: 6.0, tick: 0.25, team: pr.team, dmg: pr.dmg || 12 };
+      G.fireZones.push(fz);
+      if (NS.Render3D && NS.Render3D.explode) NS.Render3D.explode(px, py);
+      NS.Audio.explode(dPlayer * 0.5);
+      NS.Audio.fireBurst && NS.Audio.fireBurst();
+      return;
+    }
+    // 高爆手雷
+    NS.Audio.explode(dPlayer);
+    if (NS.Render3D) NS.Render3D.explode(px, py);
+    const radius = pr.radius || 4.2;
     for (const bot of G.bots) {
       if (bot.dead) continue;
-      const d = NS.dist(pr.x, pr.y, bot.x, bot.y);
-      if (d < radius) NS.Bots.applyDamage(bot, Math.round(pr.dmg * (1 - d / radius)), G.player, G);
+      const d = NS.dist(px, py, bot.x, bot.y);
+      if (d < radius && NS.Engine.lineClear(px, py, bot.x, bot.y)) NS.Bots.applyDamage(bot, Math.round(pr.dmg * (1 - d / radius)), G.player, G);
     }
-    if (NS.dist(pr.x, pr.y, G.player.x, G.player.y) < radius && pr.team !== G.player.team) {
+    if (dPlayer < radius && pr.team !== G.player.team && !G.player.dead) {
       G.player.hp -= Math.round(pr.dmg * 0.6);
+      if (G.player.hp <= 0) { G.player.hp = 0; if (G.onPlayerDeath) G.onPlayerDeath(null); }
+      else if (G.onPlayerHurt) G.onPlayerHurt(null);
     }
+    if (dPlayer < radius * 1.8) G.shake = Math.max(G.shake || 0, (1 - dPlayer / (radius * 1.8)) * 0.7);
   }
 
   function updateBomb(G, dt) {

@@ -1,6 +1,6 @@
 {
   "name": "firestrike",
-  "productName": "穿越火线",
+  "productName": "穿越火线1",
   "version": "1.0.0",
   "description": "第一人称射击游戏 · 原创项目，对标穿越火线端游手感",
   "main": "electron-main.js",
@@ -22,7 +22,7 @@
   },
   "build": {
     "appId": "com.firestrike.game",
-    "productName": "穿越火线",
+    "productName": "穿越火线1",
     "directories": {
       "output": "release"
     },
@@ -52,7 +52,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "穿越火线"
+      "shortcutName": "穿越火线1"
     }
   }
 }

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;bottom:8px;color:#0f0;font:13px monospace;z-index:9;background:rgba(0,0,0,0.7);white-space:pre-wrap;max-width:1200px}</style></head>
+<body><canvas id="game"></canvas><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script>
+  var stEl = document.getElementById('st');
+  var logs = [];
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    var canvas = document.getElementById('game');
+    NS.Render3D.init(canvas);
+    NS.Modes.setup('tdm', 'dust');
+    var G = NS.G;
+    NS.Render3D.loadWorld(G);
+    G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0; G.player.pitch = -2;
+    var bots = G.bots;
+    function pose(i, dx, dy, team, kind) {
+      var b = bots[i]; if (!b) return null;
+      b.x = 15.5 + dx; b.y = 15.5 + dy; b.team = team; b.kind = kind || 'soldier'; b.ang = Math.PI; b.dead = false; b.hp = kind === 'zombie' ? 300 : 100; b.maxHp = b.hp;
+      return b;
+    }
+    var b0 = pose(0, 2.6, -1.4, 'b'); var b1 = pose(1, 2.2, 0.2, 'b'); var b2 = pose(2, 3.4, 1.4, 'b'); var b3 = pose(3, 1.8, -0.3, 'a');
+    NS.Models3D.loadSoldierGltf('', function (m) { st('glb=' + (m ? 'ok' : 'null')); run(); });
+    function run() {
+      try {
+        if (b0) { b0.ang = Math.PI * 1.5; b0.crouch = true; b0.crouchT = 2; }
+        if (b1) { b1.flash = 0.06; b1.hp = 55; }
+        if (b2) { b2.jumpT = 0.2; b2.ang = Math.PI * 0.9; }
+        for (var i = 0; i < 6; i++) NS.Render3D.frame(G, 0.016);
+        if (b1) { b1.flash = 0.06; NS.Render3D.botTracer(b1.x, b1.y, Math.atan2(G.player.y - b1.y, G.player.x - b1.x) + 0.25, G.player.x, G.player.y); }
+        if (b0) { b0.flash = 0.06; NS.Render3D.botTracer(b0.x, b0.y, Math.atan2(G.player.y - b0.y, G.player.x - b0.x) - 0.2, G.player.x, G.player.y); }
+        NS.Render3D.frame(G, 0.016);
+        NS.Render3D.frame(G, 0.016);
+        st('frames ok');
+      } catch (e) { st('FRAME ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); }
+      document.title = 'DONE';
+    }
+    setTimeout(function () { if (document.title !== 'DONE') { st('timeout'); run(); } }, 6000);
+  } catch (e) { st('INIT ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); document.title = 'DONE'; }
+</script>
+</body></html>

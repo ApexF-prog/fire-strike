@@ -2027,6 +2027,108 @@
    *       因此优先用内联 base64 数据（js/lib/soldier-glb-data.js），
    *       彻底规避 file:// 的跨域/安全策略，保证真人模型一定加载成功。
    * ============================================================ */
+  /* ============================================================
+   * 写实军人静态 GLB → 可动程序化骨架（无骨骼也能做动作）
+   * root └ inner ─┬ legL / legR / upper └ head
+   * 行走摆腿、上身前倾扭转、开火后坐、受击侧闪、跳跃、蹲伏、倒地
+   * ============================================================ */
+  M.buildSoldierRig = function (holderClone) {
+    try {
+      holderClone.updateMatrixWorld(true);
+      const meshes = [];
+      holderClone.traverse(o => { if (o.isMesh) meshes.push(o); });
+      if (!meshes.length) return null;
+      const vcount = m => (m.geometry && m.geometry.attributes && m.geometry.attributes.position) ? m.geometry.attributes.position.count : 0;
+      let main = meshes[0];
+      for (const m of meshes) if (vcount(m) > vcount(main)) main = m;
+      const mainBox = new T.Box3().setFromObject(main);
+      const H = mainBox.max.y - mainBox.min.y;
+      const y0 = mainBox.min.y;
+      const hipY = y0 + H * 0.47;
+      const neckY = y0 + H * 0.865;
+      const zMid = (mainBox.min.z + mainBox.max.z) / 2;
+      const geo = main.geometry.index ? main.geometry.toNonIndexed() : main.geometry;
+      const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+      const mw = main.matrixWorld;
+      const nmat = new T.Matrix3().getNormalMatrix(mw);
+      const v = new T.Vector3(), n = new T.Vector3();
+      const buckets = { legL: { p: [], n: [], u: [] }, legR: { p: [], n: [], u: [] }, upper: { p: [], n: [], u: [] }, head: { p: [], n: [], u: [] } };
+      const tip = { x: 1e9, y: 0, z: 0 };
+      let legXSum = 0, legN = 0;
+      const count = pos.count;
+      for (let i = 0; i + 2 < count; i += 3) {
+        let cx = 0, cy = 0, cz = 0;
+        const vs = [];
+        for (let k = 0; k < 3; k++) {
+          v.fromBufferAttribute(pos, i + k).applyMatrix4(mw);
+          cx += v.x / 3; cy += v.y / 3; cz += v.z / 3;
+          vs.push([v.x, v.y, v.z]);
+        }
+        let key;
+        if (cy >= neckY) key = 'head';
+        else if (cy < hipY) key = cz < zMid ? 'legL' : 'legR';
+        else key = 'upper';
+        if (key === 'legL' || key === 'legR') { legXSum += cx; legN++; }
+        if (key === 'upper' && cx < tip.x) { tip.x = cx; tip.y = cy; tip.z = cz; }
+        const b = buckets[key];
+        for (let k = 0; k < 3; k++) {
+          b.p.push(vs[k][0], vs[k][1], vs[k][2]);
+          if (nor) { n.fromBufferAttribute(nor, i + k).applyMatrix3(nmat).normalize(); b.n.push(n.x, n.y, n.z); }
+          if (uv) b.u.push(uv.getX(i + k), uv.getY(i + k));
+        }
+      }
+      const bodyX = legN ? legXSum / legN : (mainBox.min.x + mainBox.max.x) / 2; // 躯干中心（枪口在 -X 方向）
+      const genGeo = (b, px, py) => {
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3));
+        if (b.n.length) g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3));
+        if (b.u.length) g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2));
+        g.translate(-px, -py, 0);
+        return g;
+      };
+      const mat = main.material;
+      const legL = new T.Group(), legR = new T.Group(), upper = new T.Group(), head = new T.Group();
+      legL.position.set(0, hipY, 0); legR.position.set(0, hipY, 0); upper.position.set(0, hipY, 0);
+      head.position.set(0, neckY - hipY, 0);
+      const addPart = (grp, b, py) => {
+        const mesh = new T.Mesh(genGeo(b, bodyX, py), mat);
+        mesh.castShadow = true; mesh.receiveShadow = true; grp.add(mesh);
+      };
+      addPart(legL, buckets.legL, hipY);
+      addPart(legR, buckets.legR, hipY);
+      addPart(upper, buckets.upper, hipY);
+      addPart(head, buckets.head, neckY);
+      // 配件（护目镜/头盔带/肩甲/背包/臂章/红眼/血块/利爪）：按高度归属到 头 / 上身 / 腿
+      for (const m of meshes) {
+        if (m === main) continue;
+        const mb = new T.Box3().setFromObject(m);
+        const cy = (mb.min.y + mb.max.y) / 2;
+        const cz = (mb.min.z + mb.max.z) / 2;
+        const wp = new T.Vector3(), wq = new T.Quaternion(), ws = new T.Vector3();
+        m.matrixWorld.decompose(wp, wq, ws);
+        const nm = new T.Mesh(m.geometry, m.material);
+        nm.castShadow = m.castShadow; nm.receiveShadow = m.receiveShadow;
+        nm.quaternion.copy(wq); nm.scale.copy(ws);
+        if (cy >= neckY - H * 0.015) { nm.position.set(wp.x - bodyX, wp.y - neckY, wp.z); head.add(nm); }
+        else if (cy >= hipY) { nm.position.set(wp.x - bodyX, wp.y - hipY, wp.z); upper.add(nm); }
+        else if (cz < zMid) { nm.position.set(wp.x - bodyX, wp.y - hipY, wp.z); legL.add(nm); }
+        else { nm.position.set(wp.x - bodyX, wp.y - hipY, wp.z); legR.add(nm); }
+      }
+      upper.add(head);
+      const inner = new T.Group();
+      inner.add(legL, legR, upper);
+      const root = new T.Group();
+      root.add(inner);
+      root.userData.rig = { legL: legL, legR: legR, upper: upper, head: head, inner: inner };
+      root.userData.metrics = {
+        hipY: hipY, neckY: neckY, height: H, y0: y0, zMid: zMid,
+        tip: { x: (isFinite(tip.x) ? tip.x : mainBox.min.x) - bodyX, y: tip.y - hipY, z: tip.z },
+      };
+      root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      return root;
+    } catch (e) { return null; }
+  };
+
   M.soldierGltf = null;
   // 把 GLTFLoader 解析出的 scene 适配为「1.8 米高、脚底落地」的 holder
   function finalizeSoldier(model, cb) {
