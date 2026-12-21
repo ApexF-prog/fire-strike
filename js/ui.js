@@ -83,9 +83,11 @@
     document.querySelectorAll('#cf-nav [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === navKey));
     const el = $('screen'); if (!el) return;
     if (screen !== 'home') stage3DDispose();
-    el.className = screen === 'home' ? 'cf-home-wrap' : 'cf-page';
+    if (screen !== 'arsenal' && typeof armory3DDispose === 'function') armory3DDispose();
+    const isWh = screen === 'arsenal';
+    el.className = screen === 'home' ? 'cf-home-wrap' : (isWh ? 'cf-page wh-host' : 'cf-page');
     const body = NAV_FNS[screen]();
-    if (screen === 'home') el.innerHTML = body;
+    if (screen === 'home' || isWh) el.innerHTML = body;
     else el.innerHTML = `<div class="cf-page-bar"><button class="cf-back" data-nav="home">◂ 返回大厅</button><span class="cf-page-title">${PAGE_TITLES[screen] || ''}</span><span class="cf-page-sub">CROSSFIRE · ${NS.save.name}</span></div>` + body;
     if (screen === 'home') bindHome(el);
     if (screen === 'arsenal') bindArsenal(el);
@@ -710,89 +712,495 @@
     }));
   }
 
-  /* ---------- 军械库 ---------- */
-  let arsenalCat = 'hero';
-  let arsenalSel = null;           // 当前选中武器 id
-  let armory3D = null;             // 3D 预览渲染器
-  function renderArsenal() {
-    const cats = `<button class="cat-tab hero-tab" data-cat="hero">英雄级</button>` + NS.CAT_ORDER.map(c => `<button class="cat-tab" data-cat="${c}">${NS.CAT_BASE[c].name}</button>`).join('');
-    const loadout = NS.save.loadout;
-    return `
-      <h2>军械库</h2>
-      <div class="loadout-bar">
-        <div class="slot"><span>主武器</span><b>${NS.weapons[loadout.primary].name}</b></div>
-        <div class="slot"><span>副武器</span><b>${NS.weapons[loadout.secondary].name}</b></div>
-        <div class="slot"><span>近战</span><b>${NS.weapons[loadout.melee].name}</b></div>
-      </div>
-      <div class="armory-preview">
-        <canvas id="armory-canvas"></canvas>
-        <div class="armory-3d-hint">点击下方武器查看 3D 外观 · 自动旋转</div>
-        <div class="armory-info" id="armory-info"></div>
-      </div>
-      <div class="cat-tabs">${cats}</div>
-      <div id="weapon-list"></div>`;
+  /* ---------- 个人仓库（CF 端游仓库页复刻） ---------- */
+  const WH_ICON = {
+    gear: '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2zm0 2.1a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/><path d="M10.7 2h2.6l.4 2.2 1.3.8 2.1-.8 1.3 2.3-1.6 1.5v1.6l1.6 1.5-1.3 2.3-2.1-.8-1.3.8-.4 2.2h-2.6l-.4-2.2-1.3-.8-2.1.8-1.3-2.3 1.6-1.5V10l-1.6-1.5 1.3-2.3 2.1.8 1.3-.8.4-2.2z" opacity=".8"/></svg>',
+    view: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="5.4"/><path d="M14.7 14.7L20 20"/></svg>'
+  };
+  let whBag = 1, whSideTab = 'bag', whMainTab = 'weapon', whCatTab = 'all', whSortKey = 'default', whQuery = '', whSel = null;
+  let armory3D = null;             // 3D 预览渲染器（详情弹窗）
+  const WH_BLUE = ['star', 'butterfly', 'inferno', 'pluto', 'aurora'];
+  const WH_PURPLE = ['death', 'blackknight', 'longxiao', 'shadow', 'shura'];
+  const WH_SIDE = [['bag', '背包'], ['char', '角色'], ['item', '功能道具'], ['hall', '展厅']];
+  const WH_MAIN = [['weapon', '武器'], ['char', '角色'], ['item', '道具'], ['stash', '暂存箱'], ['market', '交易所'], ['museum', '火线珍藏馆'], ['showroom', '展厅']];
+  const WH_CATS = [['all', '全部'], ['primary', '主武器'], ['secondary', '副武器'], ['melee', '近身武器'], ['throw', '投掷武器']];
+
+  function whInCat(w, tab) {
+    if (tab === 'all') return true;
+    if (tab === 'primary') return w.cat === 'rifle' || w.cat === 'sniper' || w.cat === 'smg' || w.cat === 'shotgun' || w.cat === 'mg';
+    if (tab === 'secondary') return w.cat === 'pistol';
+    if (tab === 'melee') return w.cat === 'melee';
+    if (tab === 'throw') return w.cat === 'grenade';
+    return true;
   }
-  function weaponListHtml(cat) {
-    const list = cat === 'hero'
-      ? NS.weaponList.filter(w => w.isHero).sort((a, b) => (b.flagship ? 1 : 0) - (a.flagship ? 1 : 0))
-      : NS.weaponList.filter(w => w.cat === cat);
-    const loadout = NS.save.loadout;
-    return list.map(w => {
-      const owned = NS.Eco.hasWeapon(w.id);
-      const equipped = loadout.primary === w.id || loadout.secondary === w.id || loadout.melee === w.id;
-      const slot = loadout.primary === w.id ? 'primary' : loadout.secondary === w.id ? 'secondary' : loadout.melee === w.id ? 'melee' : null;
-      const r = NS.RARITY[w.rarity];
-      const skills = (w.skills || []).map(s => NS.SKILLS[s] ? `<span class="skill" title="${NS.SKILLS[s].desc}">${NS.SKILLS[s].icon}${NS.SKILLS[s].name}</span>` : '').join('');
-      return `
-        <div class="wpn ${owned ? 'owned' : 'locked'} ${arsenalSel === w.id ? 'sel' : ''}" data-id="${w.id}">
-          <div class="wpn-head">
-            <span class="wpn-name" style="color:${r.color}">${w.name}${w.flagship ? ' <em class="flag-tag">旗舰</em>' : ''}</span>
-            <span class="rarity" style="background:${r.color}">${r.name}</span>
-          </div>
-          <div class="wpn-stats">
-            伤害${w.dmg} · 射速${w.rpm} · 弹匣${w.mag || '—'} · 精准${(100 - w.spread * 400 | 0)}%
-          </div>
-          <div class="wpn-skills">${skills || '<i>无技能</i>'}</div>
-          <div class="wpn-foot">
-            <button class="mini-btn" ${equipped ? 'disabled' : ''} data-equip="${w.id}" data-slot="${w.cat === 'melee' ? 'melee' : w.cat === 'pistol' ? 'secondary' : 'primary'}">${equipped ? '已装备' : (owned ? '装备' : '未拥有')}</button>
-          </div>
-        </div>`;
+  function whLevel(w) { return 3 + Math.round((w.dmg || 30) / 6) + (w.flagship ? 2 : 0); }
+  function whPal(w) { return WH_PURPLE.indexOf(w.sig) >= 0 ? ' r-purple' : (WH_BLUE.indexOf(w.sig) >= 0 ? ' r-blue' : ''); }
+  function whBagSlots(k) {
+    if (k === 1) {
+      const lo = NS.save.loadout;
+      if (!NS.save.nades) NS.save.nades = NS.weaponList.filter(w => w.cat === 'grenade').slice(0, 3).map(w => w.id);
+      return { primary: lo.primary, secondary: lo.secondary, melee: lo.melee, nades: NS.save.nades };
+    }
+    const sets = NS.save.bagSets || (NS.save.bagSets = {});
+    if (!sets[k]) {
+      const b = bagWeapons(k);
+      sets[k] = { primary: b.primary && b.primary.id, secondary: b.secondary && b.secondary.id, melee: b.melee && b.melee.id, nades: (NS.save.nades || []).slice() };
+    }
+    return sets[k];
+  }
+  function whThumbCanvas(id, cls, w2, h2) {
+    return `<canvas class="${cls || 'wh-thumb'}" data-thumb="${id}" width="${w2 || 360}" height="${h2 || 140}"></canvas>`;
+  }
+  function whBadgesHtml(w) {
+    const r = NS.RARITY[w.rarity] || NS.RARITY[0];
+    let h = `<i class="wh-badge" style="color:${r.color};border-color:${r.color}" title="${r.name}">${r.short}</i>`;
+    if (w.flagship) h += `<i class="wh-badge wh-b-v" title="英雄级 V 标">V</i>`;
+    h += w.isHero ? `<i class="wh-badge wh-b-h" title="英雄级">★</i>` : `<i class="wh-badge wh-b-s" title="制式装备">制</i>`;
+    return h;
+  }
+  function whLeftBagHtml() {
+    const b = whBagSlots(whBag);
+    const rows = [['primary', '主武器'], ['secondary', '副武器'], ['melee', '近身武器']].map(function (p) {
+      const w = b[p[0]] && NS.weapons[b[p[0]]];
+      if (!w) return `<div class="wh-lcard empty"><span class="wh-lcard-empty">${p[1]} · 未装备<br><em>选中右侧武器点击「装备」</em></span></div>`;
+      const r = NS.RARITY[w.rarity] || NS.RARITY[0];
+      return `<div class="wh-lcard" data-wid="${w.id}">
+        <div class="wh-lcard-name">${w.name}</div>
+        <div class="wh-lcard-art">${whThumbCanvas(w.id, 'wh-lthumb', 380, 150)}</div>
+        <div class="wh-lbadges">${whBadgesHtml(w)}</div>
+        <div class="wh-lcard-foot"><span class="wh-lcat">${CAT_LABEL[w.cat] || ''}</span><b class="wh-plus">+${whLevel(w)}</b></div>
+        <button class="wh-unbind" data-unbind="${p[0]}">解除</button>
+      </div>`;
     }).join('');
+    const nades = (b.nades || []).slice(0, 3);
+    while (nades.length < 3) nades.push(null);
+    const nhtml = nades.map(function (id, i) {
+      const w = id && NS.weapons[id];
+      return `<div class="wh-ncard${w ? '' : ' empty'}" data-nslot="${i}">
+        ${w ? `<span class="wh-ncard-name">${w.name}</span><div class="wh-ncard-art">${whThumbCanvas(w.id, 'wh-nthumb', 220, 130)}</div><button class="wh-unbind wh-unbind-s" data-nunbind="${i}">解除</button>` : '<span class="wh-ncard-empty">投掷位</span>'}
+      </div>`;
+    }).join('');
+    return `<div class="wh-lpanel">${rows}<div class="wh-nades">${nhtml}</div>
+      <div class="wh-lpanel-foot"><button class="wh-allunbind" data-act="unbindall">全部解除</button></div></div>`;
   }
-  function bindArsenal(el) {
-    const wl = $('weapon-list');
-    const render = () => { wl.innerHTML = weaponListHtml(arsenalCat); };
-    el.querySelectorAll('.cat-tab').forEach(b => b.addEventListener('click', () => {
-      arsenalCat = b.dataset.cat;
-      el.querySelectorAll('.cat-tab').forEach(x => x.classList.toggle('active', x === b));
-      render();
-    }));
-    el.querySelectorAll('.cat-tab').forEach(b => b.classList.toggle('active', b.dataset.cat === arsenalCat));
-    render();
-    // 3D 预览
+  function whLeftOtherHtml() {
+    if (whSideTab === 'char') {
+      const c = NS.Eco.char();
+      const n = Object.keys(NS.save.characters || {}).length;
+      return `<div class="wh-lpanel"><div class="wh-info-card">
+        <div class="wh-info-title">当前出战角色</div>
+        <div class="wh-info-name" style="color:${c.color}">${c.name}<em>${c.en || ''}</em></div>
+        <div class="wh-info-traits">${(c.traits || []).map(t => `<span>${t}</span>`).join('')}</div>
+        <div class="wh-info-desc">${c.desc || ''}</div>
+        <div class="wh-info-line">护甲加成 <b>+${(c.bonus && c.bonus.armor) || 0}</b></div>
+        <div class="wh-info-line">移速加成 <b>+${Math.round(((c.bonus && c.bonus.speed) || 0) * 100)}%</b></div>
+        <div class="wh-info-line">已拥有英雄角色 <b>${n}</b> / ${(NS.CHARACTERS || []).length}</div>
+        <button class="wh-linkbtn" data-goto="chars">前往角色页更换 ▸</button>
+      </div></div>`;
+    }
+    if (whSideTab === 'item') {
+      const items = [['复活币', 12 + NS.save.level * 2, '阵亡后可原地复活一次'], ['拆弹器', 6 + Math.floor(NS.save.level / 2), '拆弹时间缩短 20%'], ['防弹衣', 18 + NS.save.level, '开局护甲 +25'], ['闪光护目镜', 9 + NS.save.level, '闪光致盲时间 -30%'], ['步枪弹匣', 14 + NS.save.level, '主武器弹匣 +1']];
+      return `<div class="wh-lpanel"><div class="wh-info-card">
+        <div class="wh-info-title">功能道具</div>
+        ${items.map(it => `<div class="wh-item-row"><span class="wh-item-ic">◆</span><div><b>${it[0]}</b><em>${it[2]}</em></div><span class="wh-item-n">×${it[1]}</span></div>`).join('')}
+        <button class="wh-linkbtn" data-goto="shop">前往商城补给 ▸</button>
+      </div></div>`;
+    }
+    return `<div class="wh-lpanel"><div class="wh-info-card">
+      <div class="wh-info-title">展厅</div>
+      <div class="wh-info-desc">展厅用于陈列你的稀有武器与角色搭配。当前已收藏英雄级武器 <b>${NS.weaponList.filter(w => w.flagship && NS.Eco.hasWeapon(w.id)).length}</b> 把。</div>
+      <div class="wh-placeholder"><span>展台布景筹备中</span></div>
+      <button class="wh-linkbtn" data-goto="decos">前往装饰页 ▸</button>
+    </div></div>`;
+  }
+  function whPaintLeft() {
+    const host = $('wh-leftbody'); if (!host) return;
+    host.innerHTML = whSideTab === 'bag' ? whLeftBagHtml() : whLeftOtherHtml();
+    whFillThumbs();
+  }
+  function whGridList() {
+    const q = whQuery.trim().toLowerCase();
+    let list = NS.weaponList.filter(w => NS.Eco.hasWeapon(w.id) && whInCat(w, whCatTab));
+    if (q) list = list.filter(w => w.name.toLowerCase().indexOf(q) >= 0 || (CAT_LABEL[w.cat] || '').indexOf(q) >= 0 || w.id.toLowerCase().indexOf(q) >= 0);
+    list = list.slice();
+    if (whSortKey === 'rarity') list.sort((a, b) => (b.rarity - a.rarity) || (b.dmg - a.dmg));
+    else if (whSortKey === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    else if (whSortKey === 'cat') list.sort((a, b) => NS.CAT_ORDER.indexOf(a.cat) - NS.CAT_ORDER.indexOf(b.cat));
+    else list.sort((a, b) => ((b.flagship ? 1 : 0) - (a.flagship ? 1 : 0)) || (b.rarity - a.rarity));
+    return list;
+  }
+  function whGridHtml() {
+    const list = whGridList();
+    const b = whBagSlots(whBag);
+    if (!whSel || !list.some(w => w.id === whSel)) whSel = list[0] ? list[0].id : null;
+    const cards = list.map(function (w) {
+      const eq = b.primary === w.id || b.secondary === w.id || b.melee === w.id;
+      const r = NS.RARITY[w.rarity] || NS.RARITY[0];
+      const s = NS.save.weapons[w.id] || {};
+      return `<div class="wh-card${whPal(w)}${whSel === w.id ? ' sel' : ''}${eq ? ' eq' : ''}" data-id="${w.id}" title="${w.name}">
+        <div class="wh-card-name"><i class="wh-dot" style="background:${r.color}"></i>${w.name}</div>
+        <div class="wh-card-art">${whThumbCanvas(w.id, 'wh-thumb', 340, 140)}</div>
+        ${eq ? '<span class="wh-eqtag">已装备</span>' : ''}
+        <div class="wh-card-foot"><span class="wh-ccat">${CAT_LABEL[w.cat] || ''}</span><b class="wh-plus">+${whLevel(w)}</b></div>
+        <span class="wh-qty">${s.count || 1}</span>
+        <div class="wh-card-ops">
+          <button class="wh-op" data-op="equip" data-id="${w.id}" title="${eq ? '已装备' : '装备'}"${eq ? ' disabled' : ''}>${WH_ICON.gear}</button>
+          <button class="wh-op" data-op="view" data-id="${w.id}" title="查看详情">${WH_ICON.view}</button>
+        </div>
+      </div>`;
+    }).join('');
+    return cards || `<div class="wh-empty">没有符合条件的武器</div>`;
+  }
+  function whRenderGrid() {
+    const g = $('wh-grid'); if (!g) return;
+    g.innerHTML = whGridHtml();
+    const c = $('wh-count'); if (c) c.textContent = '共 ' + g.querySelectorAll('.wh-card').length + ' 件';
+    whFillThumbs();
+  }
+  function whMainOtherHtml() {
+    const map = {
+      char: ['角色仓库', '英雄级角色拥有专属护甲与移速加成，可在角色页更换出战角色。', 'chars', '前往角色页'],
+      item: ['道具仓库', '功能道具与补给品可在商城购买，战斗中自动生效。', 'shop', '前往商城'],
+      stash: ['暂存箱', '抽奖与活动获得的物品会先进入暂存箱，再领取到仓库。', 'gacha', '前往幸运抽奖'],
+      market: ['交易所', '交易所即将开放，敬请期待。', '', ''],
+      museum: ['火线珍藏馆', '收藏全部英雄级武器即可点亮珍藏馆图鉴。', 'shop', '前往商城'],
+      showroom: ['展厅', '展厅展示你的稀有武器与角色搭配。', 'decos', '前往装饰页']
+    };
+    const m = map[whMainTab] || map.market;
+    return `<div class="wh-otherbox"><div class="wh-other-title">${m[0]}</div><div class="wh-other-desc">${m[1]}</div>${m[2] ? `<button class="wh-linkbtn" data-goto="${m[2]}">${m[3]} ▸</button>` : ''}</div>`;
+  }
+  function whRenderMain() {
+    const g = $('wh-grid'), other = $('wh-other');
+    const showWeapon = whMainTab === 'weapon';
+    if (g) g.style.display = showWeapon ? '' : 'none';
+    if (other) { other.style.display = showWeapon ? 'none' : ''; other.innerHTML = showWeapon ? '' : whMainOtherHtml(); }
+    const ct = document.querySelector('#screen .wh-ctabs'), sr = document.querySelector('#screen .wh-search');
+    if (ct) ct.style.display = showWeapon ? '' : 'none';
+    if (sr) sr.style.display = showWeapon ? '' : 'none';
+    if (showWeapon) whRenderGrid();
+  }
+  function renderArsenal() {
+    if (!whSel) whSel = NS.save.loadout.primary;
+    const sideTabs = WH_SIDE.map(s => `<button class="${whSideTab === s[0] ? 'on' : ''}" data-sidetab="${s[0]}">${s[1]}</button>`).join('');
+    const nums = [1, 2, 3, 4, 5, 6, 7].map(n => `<button class="wh-num${whBag === n ? ' on' : ''}" data-bag="${n}">${n}</button>`).join('');
+    const mTabs = WH_MAIN.map(t => `<button class="${whMainTab === t[0] ? 'on' : ''}" data-mtab="${t[0]}">${t[1]}</button>`).join('');
+    const cTabs = WH_CATS.map(c => `<button class="${whCatTab === c[0] ? 'on' : ''}" data-ctab="${c[0]}">${c[1]}</button>`).join('');
+    return `<div class="wh">
+      <aside class="wh-left">
+        <div class="wh-ltabs">${sideTabs}</div>
+        <div class="wh-bagnums">
+          <span class="wh-ghost">❖</span>
+          <div class="wh-nums">${nums}</div>
+          <span class="wh-arrows"><i>▲</i><i>▼</i></span>
+          <button class="wh-special" data-act="special">特有效果</button>
+        </div>
+        <div class="wh-leftbody" id="wh-leftbody"></div>
+      </aside>
+      <section class="wh-main">
+        <div class="wh-topline">
+          <span class="wh-banner"><b>成长武器!</b> 怀旧庆典打折活动！！怀旧道具半价优惠！！<em>[点击查看打折商品]</em></span>
+          <span class="wh-topright" data-goto="event">赛事中心</span>
+        </div>
+        <div class="wh-mtabs">${mTabs}<span class="wh-mtabs-r"><button class="wh-blue" data-act="cloud">云仓库</button><button class="wh-blue" data-act="vault">私人金库</button></span></div>
+        <div class="wh-ctabs">${cTabs}
+          <span class="wh-sortwrap">
+            <select id="wh-sort" title="排序方式">
+              <option value="default"${whSortKey === 'default' ? ' selected' : ''}>默认排序</option>
+              <option value="rarity"${whSortKey === 'rarity' ? ' selected' : ''}>按品质排序</option>
+              <option value="name"${whSortKey === 'name' ? ' selected' : ''}>按名称排序</option>
+              <option value="cat"${whSortKey === 'cat' ? ' selected' : ''}>按类别排序</option>
+            </select>
+            <button class="wh-sq" data-act="view" title="卡片视图">▦</button>
+            <button class="wh-sq" data-act="list" title="排列视图">⇅</button>
+          </span>
+        </div>
+        <div class="wh-search">
+          <div class="wh-sinput">${WH_ICON.view}<input id="wh-q" type="text" placeholder="请输入武器名称搜索" value="${(whQuery || '').replace(/"/g, '&quot;')}" autocomplete="off"></div>
+          <span class="wh-count" id="wh-count">共 0 件</span>
+        </div>
+        <div class="wh-grid" id="wh-grid"></div>
+        <div class="wh-other" id="wh-other" style="display:none"></div>
+        <div class="wh-bottombar">
+          <button data-act="exp">转换为经验值</button>
+          <button data-act="vault2">金库保管</button>
+          <button data-act="repair">全部修理</button>
+          <button data-act="del">选择删除</button>
+        </div>
+      </section>
+      <div class="wh-modal" id="wh-modal" style="display:none"></div>
+    </div>`;
+  }
+  function whEquip(id) {
+    const w = NS.weapons[id]; if (!w) return;
+    if (!NS.Eco.hasWeapon(id)) { UI.toast('该武器尚未拥有，去商城或抽奖获取吧'); return; }
+    const slot = w.cat === 'melee' ? 'melee' : w.cat === 'pistol' ? 'secondary' : (w.cat === 'grenade' ? null : 'primary');
+    if (!slot) { UI.toast('投掷武器请在背包投掷位配置'); return; }
+    if (whBag === 1) NS.Eco.setLoadout(slot, id);
+    else { whBagSlots(whBag)[slot] = id; NS.saveSave(NS.save); }
+    UI.toast('已装备 ' + w.name + ' 到 ' + whBag + ' 号背包');
+    whPaintLeft(); whRenderGrid();
+    const mx = $('wh-modal'); if (mx && mx.style.display !== 'none') whCloseView();
+  }
+  function whUnbind(slot) {
+    const b = whBagSlots(whBag);
+    const cur = b[slot]; if (!cur) return;
+    const nm = NS.weapons[cur] ? NS.weapons[cur].name : '';
+    if (whBag === 1) {
+      const def = { primary: 'm4a1', secondary: 'glock', melee: 'knife' }[slot];
+      if (cur === def) { UI.toast('该位置已是制式装备'); return; }
+      NS.Eco.setLoadout(slot, def);
+      UI.toast('已解除 ' + nm + '，换回制式装备');
+    } else {
+      b[slot] = null; NS.saveSave(NS.save);
+      UI.toast('已解除 ' + nm);
+    }
+    whPaintLeft(); whRenderGrid();
+  }
+  function whUnbindNade(i) {
+    const b = whBagSlots(whBag);
+    if (!b.nades || !b.nades[i]) return;
+    b.nades[i] = null; NS.saveSave(NS.save);
+    UI.toast('已解除投掷武器');
+    whPaintLeft(); whRenderGrid();
+  }
+  function whOpenView(id) {
+    const w = NS.weapons[id]; if (!w) return;
+    const m = $('wh-modal'); if (!m) return;
+    m.innerHTML = `<div class="wh-modal-box">
+      <div class="wh-modal-head"><b style="color:${(NS.RARITY[w.rarity] || NS.RARITY[0]).color}">${w.name}</b><span class="wh-modal-cat">${NS.CAT_BASE[w.cat].name}${w.isHero ? ' · 英雄级' : ''}</span><button class="wh-modal-x" data-act="closeview">✕</button></div>
+      <div class="wh-modal-body">
+        <div class="wh-modal-3d"><canvas id="armory-canvas"></canvas><div class="armory-3d-hint">自动旋转展示 · 点击右侧装备</div></div>
+        <div class="wh-modal-info armory-info" id="armory-info"></div>
+      </div>
+      <div class="wh-modal-foot">
+        <button class="wh-linkbtn" data-op="equip" data-id="${w.id}">装备到 ${whBag} 号背包</button>
+        <button class="wh-linkbtn ghost" data-act="closeview">关闭</button>
+      </div>
+    </div>`;
+    m.style.display = 'flex';
     armory3DInit($('armory-canvas'));
-    const first = arsenalCat === 'hero' ? NS.weaponList.find(w => w.flagship) : NS.weaponList.find(w => w.cat === arsenalCat);
-    if (first) selectWeapon(first.id);
-    // 点击卡片选中 → 3D 展示；点装备按钮 → 装备
-    wl.addEventListener('click', (e) => {
-      const eq = e.target.closest('[data-equip]');
-      if (eq && !eq.disabled) {
-        if (!NS.Eco.hasWeapon(eq.dataset.equip)) { UI.toast('该武器尚未拥有，去抽奖获取吧'); return; }
-        NS.Eco.setLoadout(eq.dataset.slot, eq.dataset.equip);
-        UI.toast('已装备 ' + NS.weapons[eq.dataset.equip].name);
-        UI.show('arsenal');
-        return;
-      }
-      const card = e.target.closest('.wpn[data-id]');
-      if (card) selectWeapon(card.dataset.id);
-    });
-  }
-  function selectWeapon(id) {
-    arsenalSel = id;
-    const wl = $('weapon-list');
-    if (wl) wl.querySelectorAll('.wpn[data-id]').forEach(c => c.classList.toggle('sel', c.dataset.id === id));
     armory3DShow(id);
     renderArmoryInfo(id);
+  }
+  function whCloseView() {
+    const m = $('wh-modal'); if (m) { m.style.display = 'none'; m.innerHTML = ''; }
+    armory3DDispose();
+  }
+  function whAct(act) {
+    if (act === 'closeview') { whCloseView(); return; }
+    if (act === 'unbindall') {
+      const b = whBagSlots(whBag);
+      if (whBag === 1) {
+        b.primary = 'm4a1'; b.secondary = 'glock'; b.melee = 'knife';
+        NS.Eco.setLoadout('primary', 'm4a1'); NS.Eco.setLoadout('secondary', 'glock'); NS.Eco.setLoadout('melee', 'knife');
+      } else { b.primary = null; b.secondary = null; b.melee = null; NS.saveSave(NS.save); }
+      UI.toast('已全部解除');
+      whPaintLeft(); whRenderGrid();
+      return;
+    }
+    const msg = {
+      special: '特有效果：英雄级武器专属特效已全部开启',
+      cloud: '云仓库：跨端同步已开启，仓库数据已云端备份',
+      vault: '私人金库：已开启，可存放珍稀武器',
+      exp: '转换为经验值：当前无可分解武器（英雄级体验卡不可分解）',
+      vault2: '金库保管：暂无选中武器需要保管',
+      repair: '全部修理完成，所有装备耐久已恢复至 100%',
+      del: '选择删除：先点击卡片选中，再点击底部按钮操作',
+      view: '当前为卡片视图',
+      list: '当前为默认排列'
+    }[act];
+    if (msg) UI.toast(msg);
+  }
+  /* ---------- 仓库卡片缩略图（离屏 WebGL 批量渲染枪模） ---------- */
+  let whThumb = null, whThumbQueue = [], whThumbBusy = false;
+  const whThumbCache = {};
+  function whThumbReady() {
+    if (whThumb) return whThumb;
+    if (!window.THREE || !NS.Models3D) return null;
+    const T = window.THREE;
+    const c = document.createElement('canvas');
+    const renderer = new T.WebGLRenderer({ canvas: c, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1); renderer.setSize(340, 140, false);
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02;
+    const scene = new T.Scene();
+    scene.add(new T.AmbientLight(0xcfe0ff, 1.15));
+    const key = new T.DirectionalLight(0xfff2e0, 2.15); key.position.set(3, 5, 4); scene.add(key);
+    const rim = new T.DirectionalLight(0x8fb4ff, 1.25); rim.position.set(-3, 1, -3); scene.add(rim);
+    const under = new T.DirectionalLight(0xffd090, 0.8); under.position.set(0, -2, 2); scene.add(under);
+    const cam = new T.PerspectiveCamera(30, 340 / 140, 0.05, 60); cam.position.set(0, 0.06, 3.45);
+    whThumb = { renderer, scene, cam, c };
+    return whThumb;
+  }
+  function whPaintThumb(id) {
+    const th = whThumbReady(); const w = NS.weapons[id];
+    if (!th || !w) return null;
+    const T = window.THREE;
+    const m = NS.Models3D.buildGun(w);
+    const box = new T.Box3().setFromObject(m);
+    const size = box.getSize(new T.Vector3());
+    const max = Math.max(size.x, size.y, size.z) || 1;
+    const fit = w.cat === 'melee' ? 1.62 : (w.cat === 'grenade' ? 1.45 : (w.cat === 'pistol' ? 2.2 : 3.0));
+    const s = fit / max;
+    m.scale.setScalar(s);
+    const c = box.getCenter(new T.Vector3());
+    m.position.set(-c.x * s, -c.y * s, -c.z * s);
+    m.rotation.y = w.cat === 'melee' ? 0.16 : (w.cat === 'grenade' ? 0.30 : (w.cat === 'pistol' ? 0.40 : 0.52));
+    m.rotation.z = w.cat === 'melee' ? 0.20 : 0.05;
+    th.scene.add(m);
+    th.renderer.render(th.scene, th.cam);
+    const url = th.c.toDataURL('image/png');
+    th.scene.remove(m);
+    return url;
+  }
+  function whFillThumbs() {
+    document.querySelectorAll('canvas[data-thumb]').forEach(function (cv) {
+      const id = cv.dataset.thumb;
+      if (whThumbCache[id]) { whDrawThumb(cv, whThumbCache[id]); return; }
+      const has = whThumbQueue.some(q => q.id === id);
+      if (!has) whThumbQueue.push({ id });
+      cv.dataset.queued = '1';
+    });
+    whKickThumbs();
+  }
+  function whDrawThumb(cv, url) {
+    const img = new Image();
+    img.onload = function () { try { const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0, cv.width, cv.height); } catch (e) { } };
+    img.src = url;
+  }
+  function whKickThumbs() {
+    if (whThumbBusy) return;
+    if (!whThumbQueue.length) return;
+    whThumbBusy = true;
+    const step = function () {
+      const job = whThumbQueue.shift();
+      if (!job) { whThumbBusy = false; return; }
+      try {
+        if (whThumbCache[job.id]) {
+          document.querySelectorAll('canvas[data-thumb="' + job.id + '"]').forEach(cv => whDrawThumb(cv, whThumbCache[job.id]));
+        } else {
+          const url = whPaintThumb(job.id);
+          if (url) {
+            whThumbCache[job.id] = url;
+            document.querySelectorAll('canvas[data-thumb="' + job.id + '"]').forEach(cv => whDrawThumb(cv, url));
+          }
+        }
+      } catch (e) { }
+      setTimeout(step, 12);
+    };
+    setTimeout(step, 12);
+  }
+  function bindArsenal(el) {
+    if (armory3D && !document.body.contains(armory3D.canvas)) armory3DDispose();
+    const root = el.querySelector('.wh'); if (!root) return;
+    root.addEventListener('click', function (e) {
+      const t = e.target; if (!t || !t.closest) return;
+      const st = t.closest('[data-sidetab]');
+      if (st) { whSideTab = st.dataset.sidetab; root.querySelectorAll('[data-sidetab]').forEach(b => b.classList.toggle('on', b === st)); whPaintLeft(); return; }
+      const nb = t.closest('[data-bag]');
+      if (nb) { whBag = +nb.dataset.bag; root.querySelectorAll('[data-bag]').forEach(b => b.classList.toggle('on', b === nb)); whPaintLeft(); whRenderGrid(); return; }
+      const mt = t.closest('[data-mtab]');
+      if (mt) { whMainTab = mt.dataset.mtab; root.querySelectorAll('[data-mtab]').forEach(b => b.classList.toggle('on', b === mt)); whRenderMain(); return; }
+      const ct = t.closest('[data-ctab]');
+      if (ct) { whCatTab = ct.dataset.ctab; root.querySelectorAll('[data-ctab]').forEach(b => b.classList.toggle('on', b === ct)); whRenderGrid(); return; }
+      const ub = t.closest('[data-unbind]');
+      if (ub) { e.stopPropagation(); whUnbind(ub.dataset.unbind); return; }
+      const nu = t.closest('[data-nunbind]');
+      if (nu) { e.stopPropagation(); whUnbindNade(+nu.dataset.nunbind); return; }
+      const eqb = t.closest('[data-op="equip"]');
+      if (eqb) { e.stopPropagation(); if (!eqb.disabled) whEquip(eqb.dataset.id); return; }
+      const vwb = t.closest('[data-op="view"]');
+      if (vwb) { e.stopPropagation(); whOpenView(vwb.dataset.id); return; }
+      const actEl = t.closest('[data-act]');
+      if (actEl) { whAct(actEl.dataset.act); return; }
+      const go = t.closest('[data-goto]');
+      if (go) { UI.show(go.dataset.goto); return; }
+      const card = t.closest('.wh-card[data-id]');
+      if (card) {
+        whSel = card.dataset.id;
+        root.querySelectorAll('.wh-card').forEach(c => c.classList.toggle('sel', c.dataset.id === whSel));
+        return;
+      }
+    });
+    root.addEventListener('dblclick', function (e) {
+      const card = e.target.closest ? e.target.closest('.wh-card[data-id]') : null;
+      if (card) whOpenView(card.dataset.id);
+    });
+    const sel = root.querySelector('#wh-sort');
+    if (sel) sel.addEventListener('change', function () { whSortKey = sel.value; whRenderGrid(); });
+    const q = root.querySelector('#wh-q');
+    if (q) q.addEventListener('input', function () { whQuery = q.value; whRenderGrid(); });
+    whPaintLeft();
+    whRenderMain();
+  }
+
+  /* ---------- 仓库详情 3D 预览 ---------- */
+  function armory3DInit(canvas) {
+    if (!canvas || !window.THREE || !NS.Models3D) return;
+    if (armory3D && armory3D.canvas === canvas) return;
+    if (armory3D) armory3DDispose();
+    const T = window.THREE;
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x0b1c40, 1);
+    const scene = new T.Scene();
+    scene.add(new T.AmbientLight(0xcfe0ff, 1.2));
+    const key = new T.DirectionalLight(0xfff2e0, 2.1); key.position.set(3, 5, 4); scene.add(key);
+    const rim = new T.DirectionalLight(0x8fb4ff, 1.2); rim.position.set(-3, 1, -3); scene.add(rim);
+    const under = new T.DirectionalLight(0xffd090, 0.75); under.position.set(0, -2, 2); scene.add(under);
+    const cam = new T.PerspectiveCamera(45, 1, 0.05, 60);
+    cam.position.set(0, 0.08, 1.9);
+    armory3D = { renderer, scene, cam, model: null, canvas, raf: 0, composer: null };
+    if (T.EffectComposer && T.UnrealBloomPass && T.RenderPass) {
+      try {
+        armory3D.composer = new T.EffectComposer(renderer);
+        armory3D.composer.addPass(new T.RenderPass(scene, cam));
+        armory3D.composer.addPass(new T.UnrealBloomPass(new T.Vector2(420, 300), 0.7, 0.5, 0.9));
+      } catch (e) { armory3D.composer = null; }
+    }
+    let lw = 0, lh = 0;
+    function fit() {
+      const w = canvas.clientWidth || 420, h = canvas.clientHeight || 300;
+      if (w === lw && h === lh) return;
+      lw = w; lh = h;
+      renderer.setSize(w, h, false);
+      cam.aspect = w / h; cam.updateProjectionMatrix();
+      if (armory3D && armory3D.composer) armory3D.composer.setSize(w, h);
+    }
+    fit();
+    function loop() {
+      if (!armory3D) return;
+      fit();
+      if (armory3D.model) armory3D.model.rotation.y += 0.008;
+      if (armory3D.composer) armory3D.composer.render();
+      else renderer.render(scene, cam);
+      armory3D.raf = requestAnimationFrame(loop);
+    }
+    armory3D.raf = requestAnimationFrame(loop);
+  }
+  function armory3DShow(id) {
+    if (!armory3D) return;
+    const w = NS.weapons[id]; if (!w) return;
+    if (armory3D.model) armory3D.scene.remove(armory3D.model);
+    const T = window.THREE;
+    const model = NS.Models3D.buildGun(w);
+    const box = new T.Box3().setFromObject(model);
+    const size = box.getSize(new T.Vector3());
+    const max = Math.max(size.x, size.y, size.z) || 1;
+    const fit = w.cat === 'melee' ? 1.55 : (w.cat === 'grenade' ? 1.15 : (w.cat === 'pistol' ? 1.5 : 2.1));
+    const s = fit / max;
+    model.scale.setScalar(s);
+    const c = box.getCenter(new T.Vector3());
+    model.position.set(-c.x * s, -c.y * s, -c.z * s);
+    model.rotation.y = w.cat === 'melee' ? -0.22 : -0.7;
+    armory3D.scene.add(model);
+    armory3D.model = model;
+  }
+  function armory3DDispose() {
+    if (!armory3D) return;
+    cancelAnimationFrame(armory3D.raf);
+    armory3D.renderer.dispose();
+    armory3D = null;
   }
   function renderArmoryInfo(id) {
     const el = $('armory-info'); const w = NS.weapons[id];
@@ -813,71 +1221,6 @@
       </div>
       <div class="ai-nums"><span>单发伤害 <b>${w.dmg}</b></span><span>射速 <b>${w.rpm}/分</b></span><span>弹匣 <b>${w.mag || '—'}</b></span><span>射程 <b>${w.range}m</b></span></div>
       ${skills ? '<div class="ai-skills">' + skills + '</div>' : '<div class="ai-desc">' + (w.desc || '') + '</div>'}`;
-  }
-
-  /* ---------- 军械库 3D 武器预览 ---------- */
-  function armory3DInit(canvas) {
-    if (!canvas || !window.THREE || !NS.Models3D) return;
-    if (armory3D && armory3D.canvas === canvas) return;
-    if (armory3D) armory3DDispose();
-    const T = window.THREE;
-    const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(0x0b1c40, 1);
-    const scene = new T.Scene();
-    scene.add(new T.AmbientLight(0xcfe0ff, 1.2));
-    const key = new T.DirectionalLight(0xfff2e0, 2.1); key.position.set(3, 5, 4); scene.add(key);
-    const rim = new T.DirectionalLight(0x8fb4ff, 1.2); rim.position.set(-3, 1, -3); scene.add(rim);
-    const under = new T.DirectionalLight(0xffd090, 0.75); under.position.set(0, -2, 2); scene.add(under);
-    const cam = new T.PerspectiveCamera(45, 1, 0.05, 60);
-    cam.position.set(0, 0.25, 2.1);
-    armory3D = { renderer, scene, cam, model: null, canvas, raf: 0, composer: null };
-    // 泛光后处理：让发光能量纹路 / 英雄级光效更炫
-    if (T.EffectComposer && T.UnrealBloomPass && T.RenderPass) {
-      try {
-        armory3D.composer = new T.EffectComposer(renderer);
-        armory3D.composer.addPass(new T.RenderPass(scene, cam));
-        armory3D.composer.addPass(new T.UnrealBloomPass(new T.Vector2(420, 300), 0.7, 0.5, 0.9));
-      } catch (e) { armory3D.composer = null; }
-    }
-    function size() {
-      const w = canvas.clientWidth || 420, h = canvas.clientHeight || 300;
-      renderer.setSize(w, h, false);
-      cam.aspect = w / h; cam.updateProjectionMatrix();
-      if (armory3D.composer) armory3D.composer.setSize(w, h);
-    }
-    size();
-    function loop() {
-      if (!armory3D) return;
-      if (armory3D.model) armory3D.model.rotation.y += 0.012;
-      if (armory3D.composer) armory3D.composer.render();
-      else renderer.render(scene, cam);
-      armory3D.raf = requestAnimationFrame(loop);
-    }
-    armory3D.raf = requestAnimationFrame(loop);
-  }
-  function armory3DShow(id) {
-    if (!armory3D) return;
-    const w = NS.weapons[id]; if (!w) return;
-    if (armory3D.model) armory3D.scene.remove(armory3D.model);
-    const T = window.THREE;
-    const model = NS.Models3D.buildGun(w);
-    const box = new T.Box3().setFromObject(model);
-    const size = box.getSize(new T.Vector3());
-    const max = Math.max(size.x, size.y, size.z) || 1;
-    const s = 2.1 / max;
-    model.scale.setScalar(s);
-    const c = box.getCenter(new T.Vector3());
-    model.position.set(-c.x * s, -c.y * s, -c.z * s);
-    model.rotation.y = -0.7;
-    armory3D.scene.add(model);
-    armory3D.model = model;
-  }
-  function armory3DDispose() {
-    if (!armory3D) return;
-    cancelAnimationFrame(armory3D.raf);
-    armory3D.renderer.dispose();
-    armory3D = null;
   }
 
   /* ---------- 抽奖 ---------- */

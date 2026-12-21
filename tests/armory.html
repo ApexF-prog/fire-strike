@@ -50,6 +50,7 @@
 <script src="../js/economy.js"></script>
 <script src="../js/modes.js"></script>
 <script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
 <script src="../js/three-render.js"></script>
 <script src="../js/ui.js"></script>
 <script>
@@ -57,12 +58,20 @@
   NS.Eco.ensureStarter();
   NS.Eco.ensureMissions();
   NS.UI.init();
-  var h = location.hash && location.hash.length > 1 ? location.hash.slice(1) : 'arsenal';
+  var raw = location.hash && location.hash.length > 1 ? location.hash.slice(1) : 'arsenal';
+  var hooks = { modal: 'modal', usp: 'usp', bag3: 'bag3', side: 'side', cat: 'cat' };
+  var wantModal = raw === 'modal';
+  var h = hooks[raw] ? 'arsenal' : raw;
   if (h === 'pick') { NS.UI.show('home'); setTimeout(function () { NS.UI.openModePick(); }, 300); }
   else NS.UI.show(h);
   setTimeout(function () {
-    var card = document.querySelector('.wpn[data-id="hero_m4thunder"]');
+    var card = document.querySelector('.wh-card[data-id="hero_m4thunder"]');
     if (card) card.click();
+    if (wantModal) { var v = document.querySelector('.wh-card.sel [data-op="view"]'); if (v) v.click(); }
+    if (raw === 'usp') { var q = document.getElementById('wh-q'); q.value = 'USP'; q.dispatchEvent(new Event('input')); }
+    if (raw === 'bag3') { var b = document.querySelector('[data-bag="3"]'); if (b) b.click(); }
+    if (raw === 'side') { var sd = document.querySelector('[data-sidetab="char"]'); if (sd) sd.click(); }
+    if (raw === 'cat') { var c2 = document.querySelector('[data-ctab="secondary"]'); if (c2) c2.click(); }
     document.title = 'DONE';
   }, 400);
 </script>

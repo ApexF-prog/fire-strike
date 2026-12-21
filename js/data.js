@@ -120,6 +120,7 @@
     { id: 'hero_qingtian', name: '擎天', cat: 'melee', dmg: 118, rpm: 140, mag: 0, reload: 0, spread: 0, range: 2.7, move: 1.06, skills: ['movespeed', 'crit'], sig: 'qingtian', flagship: true, desc: '擎天铁锹。开天巨铲横扫千军，范围极大。' },
     { id: 'hero_longxiao', name: '龙啸', cat: 'melee', dmg: 112, rpm: 160, mag: 0, reload: 0, spread: 0, range: 2.5, move: 1.06, skills: ['movespeed', 'lifesteal'], sig: 'longxiao', flagship: true, desc: '龙啸战斧。赤金龙首战斧劈山断岳，嗜血回生。' },
     { id: 'hero_butterfly', name: '炽芒蝶刃', cat: 'melee', dmg: 90, rpm: 220, mag: 0, reload: 0, spread: 0, range: 2.0, move: 1.09, skills: ['movespeed', 'fastdraw'], sig: 'butterfly', flagship: true, desc: '蝶刃双舞。流光双刃疾如蝶翼，攻速冠绝近战。' },
+    { id: 'hero_usppluto', name: 'USP-冥王', cat: 'pistol', dmg: 42, rpm: 480, mag: 12, reload: 0.95, spread: 0.013, range: 26, move: 1.05, skills: ['fastdraw', 'headshot'], sig: 'pluto', flagship: true, desc: '冥王降临。银蓝翼纹套筒与紫红握把，快拔爆头，副武器中的暗夜君王。' },
   ];
 
   /* 生成器：按类别 + 稀有度生成武器，LCG 确定性差异化 */
