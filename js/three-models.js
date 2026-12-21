@@ -922,6 +922,21 @@
 
     // 每把枪基于 id 哈希做独特差异化（皮肤色 / 配件组合）
     const rnd = NS.lcg(NS.hash32(w.id || w.name || 'x'));
+    // ---- 经典旗舰武器专属配色（CF 英雄级质感）----
+    const SIGS = {
+      thunder:     { body: 0x9aa8b8, glow: 0x3fc8ff },
+      flame:       { body: 0x5e1512, glow: 0xff6a1c },
+      holo:        { body: 0x878fb0, glow: 0xa46bff },
+      star:        { body: 0x2c3c72, glow: 0x6fe4ff },
+      barrett:     { body: 0x332f2a, glow: 0xff4636 },
+      dragonblade: { body: 0x3b3b42, glow: 0xff9a2e },
+      kylin:       { body: 0x4d3b26, glow: 0xffb63a },
+      cop:         { body: 0x4d525c, glow: 0xffd25a },
+      colt:        { body: 0x565b66, glow: 0xffd25a },
+      gatling:     { body: 0x3f3b34, glow: 0xff5a26 }
+    };
+    const sig = w.sig || null;
+    const sigStyle = sig ? SIGS[sig] : null;
     // 皮肤色库：让每把枪主色各不相同（金属军械色系）
     const SKINS = [0x262c34, 0x2f2f27, 0x282932, 0x30271f, 0x272f23, 0x2e211d, 0x1f2a34, 0x2e2c1f, 0x232b34, 0x2c2430];
     let body;
@@ -931,7 +946,8 @@
       body = new T.Color(SKINS[Math.floor(rnd() * SKINS.length)]);     // 每把枪独特皮肤色
       if (rar >= 2) body.lerp(new T.Color(acc), 0.3);                  // 稀有度色融入
     }
-    body.offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.2) * 0.1, (rnd() - 0.5) * 0.06);
+    if (sigStyle) body = new T.Color(sigStyle.body);
+    else body.offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.2) * 0.1, (rnd() - 0.5) * 0.06);
 
     // 材质：英雄级更高金属度 + 金色发光；普通武器也保留金属反光与微光纹路
     // 加金属拉丝纹理，告别纯色塑料感
@@ -942,8 +958,8 @@
     const matChrome = chrome();
     // 发光能量色：普通青 / 精英绿 / 稀有蓝 / 英雄金 / 传说橙 / 史诗红（鲜明科技感，且亮度高利于 bloom）
     const GLOW_COLORS = [0x55e0ff, 0x4fd17a, 0x4da3ff, 0xffc24d, 0xffb84d, 0xff4d6a];
-    const glowColor = new T.Color(GLOW_COLORS[rar] || 0x55e0ff);
-    const glowI = isHero ? 1.4 : (rar >= 2 ? 0.55 : 0);            // 普通武器保持硬朗军械质感，稀有以上才带能量纹路
+    const glowColor = new T.Color(sigStyle ? sigStyle.glow : (GLOW_COLORS[rar] || 0x55e0ff));
+    const glowI = sigStyle ? 1.6 : (isHero ? 1.4 : (rar >= 2 ? 0.55 : 0));            // 普通武器保持硬朗军械质感，稀有以上才带能量纹路
     const matGlow = energyMat(glowColor, glowI);
     const matWood = lam(WOOD); const matWood2 = lam(WOOD2);
     const matDiagDark = new T.MeshStandardMaterial({ color: 0x22262c, roughness: 0.55, metalness: 0.35 });
@@ -952,11 +968,11 @@
     const matDiagRail = new T.MeshStandardMaterial({ color: 0x2b3037, roughness: 0.6, metalness: 0.3 });
 
     // 差异化配件（每把枪随机组合，保证"每把不一样"）
-    const hasSilencer = rnd() < 0.22 && (cat === 'pistol' || cat === 'smg' || cat === 'rifle');
-    const hasScope = rnd() < 0.4 && (cat === 'rifle' || cat === 'sniper');
-    const hasGrip = rnd() < 0.35 && (cat === 'rifle' || cat === 'smg');
-    const hasLaser = rnd() < 0.45 && (cat === 'rifle' || cat === 'smg' || cat === 'pistol');
-    const hasHolo = rnd() < 0.3 && cat === 'rifle';
+    const hasSilencer = !sig && rnd() < 0.22 && (cat === 'pistol' || cat === 'smg' || cat === 'rifle');
+    const hasScope = !sig && rnd() < 0.4 && (cat === 'rifle' || cat === 'sniper');
+    const hasGrip = !sig && rnd() < 0.35 && (cat === 'rifle' || cat === 'smg');
+    const hasLaser = !sig && rnd() < 0.45 && (cat === 'rifle' || cat === 'smg' || cat === 'pistol');
+    const hasHolo = !sig && rnd() < 0.3 && cat === 'rifle';
 
     // 外形变体：独立哈希派生 0/1/2/3，让同类武器外观明显分化（告别千枪一面）
     const vRnd = NS.lcg(NS.hash32((w.id || w.name || 'x') + '::v'));
@@ -1017,7 +1033,299 @@
       ring.rotation.x = Math.PI / 2; ring.position.set(0, 0, z); g.add(ring);
     }
 
-    switch (cat) {
+
+    /* ============================================================
+     * 经典旗舰武器专属建模（雷神 / 火麒麟 / 幻神 / 星神 / 毁灭 /
+     * 屠龙 / 麒麟刺 / COP357 / 双持柯尔特 / 炼狱加特林）
+     * ============================================================ */
+    let sigBuilt = false;
+    const matGoldS = new T.MeshStandardMaterial({ color: 0xc7902f, roughness: 0.3, metalness: 0.86 });
+    const matGoldS2 = new T.MeshStandardMaterial({ color: 0x91651f, roughness: 0.4, metalness: 0.82 });
+    const matGlowC = matGlowCore;
+    const matBladeS = new T.MeshStandardMaterial({ color: 0xcfdbe6, roughness: 0.24, metalness: 0.55, emissive: 0x16222e, emissiveIntensity: 0.6, map: M.gunMetalTexture(0xcfdbe6) });
+    function sigCone(r, h, mat, x, y, z, rx, ry, rz) {
+      const m = new T.Mesh(new T.ConeGeometry(r, h, 8), mat); m.position.set(x || 0, y || 0, z || 0);
+      if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+      g.add(m); return m;
+    }
+    // 竖直面轮廓挤出（刀刃 / 异形件）
+    function vprofile(pts, depth, mat, x, y, z, bevel) {
+      const shape = new T.Shape();
+      shape.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
+      shape.closePath();
+      const bv = bevel === undefined ? 0.003 : bevel;
+      const geo = new T.ExtrudeGeometry(shape, { depth: depth, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 2, steps: 1, curveSegments: 2 });
+      geo.translate(0, 0, -depth / 2);
+      const m = new T.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); g.add(m); return m;
+    }
+    function sigRing(z, r, y) {
+      const ring = new T.Mesh(new T.TorusGeometry(r, 0.012, 8, 24), matGlowC);
+      ring.position.set(0, y || 0, z); g.add(ring); return ring;
+    }
+    function energySphere(r, x, y, z) {
+      const e = new T.Mesh(sphGeo(r, 12), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+      e.position.set(x || 0, y || 0, z || 0); g.add(e); return e;
+    }
+
+    if (sig === 'thunder') {
+      // M4A1-雷神：银蓝机匣 + 金饰 + 四叉消焰器 + 电弧核心
+      profile([[-0.44,0.035],[-0.44,-0.02],[-0.32,-0.03],[-0.30,-0.005],[-0.16,-0.005],[-0.16,-0.03],[0.14,-0.03],[0.14,-0.015],[0.38,-0.015],[0.38,0.015],[0.14,0.03],[-0.16,0.055],[-0.30,0.045],[-0.44,0.05]], 0.09, matBody);
+      profile([[-0.47,0.05],[-0.30,0.056],[-0.30,0.005],[-0.47,0.0]], 0.075, matSteel, 0, 0, 0, 0.004);
+      profile([[-0.16,0.055],[0.14,0.04],[0.17,0.064],[-0.16,0.074]], 0.07, matSteel, 0, 0, 0, 0.004);
+      box(0.1, 0.03, 0.09, matGoldS, 0, 0.0, 0.2);
+      profile([[0.16,-0.03],[0.42,-0.03],[0.42,0.035],[0.16,0.04]], 0.078, matDark, 0, 0, 0, 0.006);
+      for (let i = 0; i < 4; i++) box(0.086, 0.012, 0.03, matGlowC, 0, 0.005, 0.21 + i * 0.05);
+      profile([[-0.09,-0.03],[0.01,-0.03],[-0.01,-0.17],[-0.11,-0.17]], 0.055, matDark, 0, 0, 0, 0.005);
+      profile([[0.04,-0.03],[0.11,-0.03],[0.12,-0.15],[0.06,-0.19],[-0.01,-0.17]], 0.05, matDark, 0, 0, 0, 0.005);
+      box(0.058, 0.016, 0.05, matGoldS, 0.07, -0.1, 0.09);
+      cyl(0.02, 0.02, 0.34, matSteel, 0, 0.008, 0.58, true);
+      cyl(0.038, 0.038, 0.1, matSteel, 0, 0.008, 0.77, true);
+      cyl(0.042, 0.042, 0.03, matGoldS, 0, 0.008, 0.73, true);
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; box(0.02, 0.02, 0.17, matGoldS, Math.cos(a) * 0.042, 0.008 + Math.sin(a) * 0.042, 0.85); }
+      profile([[-0.14,0.07],[0.14,0.058],[0.14,0.08],[-0.14,0.092]], 0.05, matDark, 0, 0, 0, 0.002);
+      for (let i = 0; i < 5; i++) box(0.04, 0.014, 0.026, matSteel, 0, 0.088, -0.12 + i * 0.055);
+      // 两侧能量核心盘
+      for (const sx of [-1, 1]) {
+        const c = new T.Mesh(cylGeo(0.036, 0.036, 0.018, 16), energyMat(glowColor, 2.0));
+        c.rotation.z = Math.PI / 2; c.position.set(sx * 0.056, 0.012, 0.0); g.add(c);
+        const ringC = new T.Mesh(new T.TorusGeometry(0.04, 0.008, 8, 20), matGoldS);
+        ringC.rotation.y = Math.PI / 2; ringC.position.set(sx * 0.058, 0.012, 0.0); g.add(ringC);
+      }
+      // 电弧：机匣四角锯齿闪电
+      for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
+        box(0.009, 0.012, 0.08, matGlowC, sx * 0.06, 0.022, -0.09 + i * 0.055, 0, 0, sx * (i % 2 ? 0.55 : -0.55));
+      }
+      strip(0.016, 0.01, 0.5, 0, 0.074, 0.04);
+      strip(0.01, 0.016, 0.36, 0.052, 0.02, -0.08); strip(0.01, 0.016, 0.36, -0.052, 0.02, -0.08);
+      g.userData.core = energySphere(0.04, 0.0, 0.0, 0.02);
+      sigRing(0.93, 0.05, 0.008);
+      sigBuilt = true;
+    } else if (sig === 'flame') {
+      // AK47-火麒麟：赤红枪身 + 木质护木 + 麒麟头与金角 + 喷焰翼刃
+      profile([[-0.38,0.04],[-0.38,-0.02],[-0.28,-0.04],[-0.12,-0.04],[-0.10,-0.02],[0.16,-0.02],[0.24,-0.035],[0.32,-0.01],[0.32,0.04],[0.12,0.055],[-0.10,0.06],[-0.24,0.05]], 0.09, matBody);
+      profile([[-0.43,0.055],[-0.26,0.068],[-0.2,0.02],[-0.24,-0.02],[-0.41,-0.04]], 0.072, matWood, 0, 0, 0, 0.006);
+      profile([[0.18,-0.02],[0.46,-0.02],[0.46,0.045],[0.2,0.058]], 0.082, matWood2, 0, 0, 0, 0.006);
+      profile([[0.02,-0.04],[0.1,-0.04],[0.13,-0.14],[0.11,-0.23],[0.04,-0.25],[0.0,-0.15]], 0.055, matDark, 0, 0, 0, 0.005);
+      box(0.064, 0.055, 0.22, matBody, 0, -0.028, 0.04);
+      box(0.068, 0.008, 0.2, matGoldS, 0, -0.004, 0.04);
+      box(0.068, 0.008, 0.2, matGoldS2, 0, -0.052, 0.04);
+      profile([[-0.12,-0.04],[-0.02,-0.04],[-0.03,-0.17],[-0.13,-0.17]], 0.055, matDark, 0, 0, 0, 0.005);
+      cyl(0.02, 0.02, 0.56, matSteel, 0, 0.0, 0.64, true);
+      cyl(0.03, 0.03, 0.09, matGoldS, 0, 0.0, 0.95, true);
+      cyl(0.014, 0.014, 0.36, matSteel, 0, 0.052, 0.5, true);
+      // 麒麟头
+      box(0.095, 0.09, 0.2, matGoldS, 0, 0.115, 0.3);
+      box(0.072, 0.058, 0.15, matGoldS, 0, 0.1, 0.45);
+      box(0.056, 0.03, 0.12, matGoldS2, 0, 0.07, 0.49);
+      for (const sx of [-1, 1]) {
+        sigCone(0.03, 0.28, matGoldS, sx * 0.052, 0.215, 0.24, -0.55, 0, sx * -0.28);
+        sigCone(0.02, 0.16, matGoldS2, sx * 0.04, 0.18, 0.33, -0.3, 0, sx * 0.35);
+        energySphere(0.019, sx * 0.037, 0.128, 0.465);
+        for (let i = 0; i < 3; i++) {
+          const f = new T.Mesh(new T.ConeGeometry(0.032, 0.24 + i * 0.05, 6), energyMat(glowColor, 1.7));
+          f.position.set(sx * 0.085, 0.075 - i * 0.03, 0.05 - i * 0.1);
+          f.rotation.set(-0.95 - i * 0.15, 0, sx * 0.72); g.add(f);
+        }
+      }
+      strip(0.014, 0.012, 0.5, 0.05, 0.022, 0.02); strip(0.014, 0.012, 0.5, -0.05, 0.022, 0.02);
+      strip(0.012, 0.012, 0.46, 0, 0.058, 0.5);
+      g.userData.core = energySphere(0.038, 0, 0.115, 0.3);
+      sigRing(0.99, 0.045, 0.0);
+      sigBuilt = true;
+    } else if (sig === 'holo') {
+      // M4A1-幻神：银灰镂空托 + 全息瞄具 + 双侧幻影光翼
+      profile([[-0.44,0.035],[-0.44,-0.02],[-0.32,-0.03],[-0.30,-0.005],[-0.16,-0.005],[-0.16,-0.03],[0.14,-0.03],[0.14,-0.015],[0.4,-0.015],[0.4,0.018],[0.14,0.035],[-0.16,0.06],[-0.30,0.05],[-0.44,0.05]], 0.085, matBody);
+      profile([[-0.47,0.052],[-0.30,0.058],[-0.30,0.005],[-0.47,-0.005]], 0.07, matSteel, 0, 0, 0, 0.004);
+      box(0.046, 0.07, 0.2, matDark, 0, 0.01, -0.37);
+      profile([[-0.09,-0.03],[0.01,-0.03],[-0.01,-0.17],[-0.11,-0.17]], 0.055, matDark, 0, 0, 0, 0.005);
+      profile([[0.04,-0.03],[0.11,-0.03],[0.12,-0.15],[0.06,-0.19],[-0.01,-0.17]], 0.05, matDark, 0, 0, 0, 0.005);
+      box(0.058, 0.016, 0.05, matGoldS, 0.07, -0.1, 0.09);
+      profile([[0.16,-0.03],[0.4,-0.022],[0.4,0.026],[0.16,0.036]], 0.082, matSteel, 0, 0, 0, 0.006);
+      for (let i = 0; i < 4; i++) box(0.09, 0.01, 0.034, matDark, 0, 0.002, 0.21 + i * 0.055);
+      cyl(0.022, 0.022, 0.3, matSteel, 0, 0.008, 0.56, true);
+      cyl(0.032, 0.032, 0.1, matChrome, 0, 0.008, 0.75, true);
+      // 全息瞄具
+      box(0.06, 0.03, 0.16, matDark, 0, 0.078, 0.0);
+      box(0.012, 0.075, 0.02, matDark, -0.03, 0.125, 0.07); box(0.012, 0.075, 0.02, matDark, 0.03, 0.125, 0.07);
+      box(0.07, 0.014, 0.026, matDark, 0, 0.165, 0.07);
+      const holoLens = new T.Mesh(new T.PlaneGeometry(0.052, 0.066), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.62, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+      holoLens.position.set(0, 0.125, 0.07); g.add(holoLens);
+      energySphere(0.01, 0, 0.125, 0.072);
+      // 幻影光翼（每侧三片，自机匣向后上方展开）
+      for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+        const wing = new T.Mesh(boxGeo(0.007, 0.075 + i * 0.04, 0.36 - i * 0.075), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.26 - i * 0.06, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+        wing.position.set(sx * (0.085 + i * 0.045), 0.085 + i * 0.05, -0.12 - i * 0.015);
+        wing.rotation.set(0.32 + i * 0.1, 0, sx * (0.55 + i * 0.38)); g.add(wing);
+      }
+      strip(0.016, 0.01, 0.46, 0.05, 0.026, 0.04); strip(0.016, 0.01, 0.46, -0.05, 0.026, 0.04);
+      strip(0.014, 0.012, 0.3, 0, 0.066, -0.22);
+      g.userData.core = energySphere(0.05, 0, 0.082, -0.04);
+      sigRing(0.82, 0.042, 0.008);
+      sigBuilt = true;
+    } else if (sig === 'star') {
+      // Kar98K-星神：深蓝枪身 + 金色件 + 长镜星芒 + 星空光条
+      profile([[-0.5,0.04],[-0.5,-0.03],[-0.36,-0.046],[-0.2,-0.02],[0.06,-0.02],[0.2,-0.03],[0.28,0.005],[0.28,0.04],[0.06,0.05],[-0.2,0.05],[-0.36,0.045]], 0.088, matBody);
+      box(0.078, 0.058, 0.64, matWood2, 0, -0.018, 0.52);
+      box(0.088, 0.068, 0.3, matWood, 0, -0.012, -0.4);
+      box(0.094, 0.03, 0.22, matGoldS, 0, 0.034, -0.4);
+      box(0.09, 0.016, 0.5, matGoldS2, 0, -0.048, 0.46);
+      cyl(0.02, 0.02, 0.62, matSteel, 0, 0.022, 0.63, true);
+      box(0.05, 0.065, 0.04, matGoldS, 0, 0.048, 0.95);
+      cyl(0.018, 0.018, 0.22, matGoldS, 0, 0.022, -0.02, true);
+      box(0.03, 0.02, 0.06, matChrome, 0.062, 0.02, -0.06);
+      box(0.03, 0.05, 0.03, matGoldS, 0.082, 0.02, -0.06);
+      box(0.06, 0.07, 0.15, matGoldS2, 0, -0.012, 0.17);
+      // 瞄准镜
+      cyl(0.036, 0.036, 0.44, matDark, 0, 0.132, 0.06, true);
+      cyl(0.052, 0.052, 0.075, matGoldS, 0, 0.132, 0.29, true);
+      cyl(0.05, 0.05, 0.075, matDark, 0, 0.132, -0.17, true);
+      box(0.03, 0.055, 0.05, matDark, 0, 0.095, -0.08); box(0.03, 0.055, 0.05, matDark, 0, 0.095, 0.16);
+      energySphere(0.04, 0, 0.132, 0.33);
+      // 两侧六芒星徽记
+      for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+        box(0.01, 0.014, 0.13, matGlowC, sx * 0.056, 0.0, -0.16, Math.PI / 3 * i, 0, 0);
+      }
+      strip(0.014, 0.012, 0.46, 0, 0.072, 0.02);
+      strip(0.012, 0.014, 0.4, 0.052, -0.005, 0.1); strip(0.012, 0.014, 0.4, -0.052, -0.005, 0.1);
+      g.userData.core = energySphere(0.03, 0, 0.07, 0.06);
+      sigRing(1.02, 0.04, 0.022);
+      sigBuilt = true;
+    } else if (sig === 'barrett') {
+      // 巴雷特-毁灭：重炮机匣 + 方形制退器 + 大狙镜 + 毁灭红光
+      profile([[-0.28,0.055],[-0.28,-0.035],[-0.16,-0.05],[-0.13,-0.015],[0.16,-0.015],[0.16,-0.04],[0.26,-0.03],[0.26,0.045],[0.1,0.065],[-0.16,0.065],[-0.2,0.055]], 0.13, matBody);
+      box(0.105, 0.1, 0.24, matDark, 0, -0.05, 0.02);
+      box(0.11, 0.03, 0.22, matGoldS2, 0, 0.045, 0.02);
+      cyl(0.034, 0.034, 0.92, matSteel, 0, 0.01, 0.76, true);
+      box(0.11, 0.085, 0.24, matSteel, 0, 0.01, 1.21);
+      box(0.12, 0.03, 0.16, matGoldS, 0, 0.01, 1.13);
+      for (let i = 0; i < 3; i++) for (const sx of [-1, 1]) box(0.012, 0.03, 0.036, matGlowC, sx * 0.058, 0.01, 1.14 + i * 0.06);
+      box(0.05, 0.05, 0.26, matSteel, 0, 0.07, 0.5);
+      box(0.09, 0.13, 0.34, matDark, 0, -0.045, -0.38);
+      box(0.1, 0.05, 0.2, matWood, 0, 0.048, -0.42);
+      box(0.12, 0.03, 0.08, matGoldS, 0, -0.112, -0.5);
+      cyl(0.042, 0.042, 0.42, matDark, 0, 0.152, 0.05, true);
+      cyl(0.06, 0.06, 0.09, matChrome, 0, 0.152, 0.3, true);
+      cyl(0.056, 0.056, 0.08, matChrome, 0, 0.152, -0.2, true);
+      box(0.03, 0.05, 0.05, matDark, 0, 0.11, -0.08); box(0.03, 0.05, 0.05, matDark, 0, 0.11, 0.16);
+      box(0.03, 0.04, 0.26, matDark, 0, 0.104, 0.22);
+      profile([[-0.13,-0.05],[-0.03,-0.05],[-0.04,-0.2],[-0.14,-0.2]], 0.06, matDark, 0, 0, 0, 0.005);
+      box(0.085, 0.16, 0.12, matDark, 0, -0.12, -0.02);
+      for (const sx of [-1, 1]) box(0.035, 0.24, 0.04, matDark, sx * 0.09, -0.16, 0.62, 0.25, 0, sx * 0.2);
+      strip(0.02, 0.014, 0.5, 0.068, 0.035, 0.0); strip(0.02, 0.014, 0.5, -0.068, 0.035, 0.0);
+      strip(0.02, 0.012, 0.5, 0, 0.078, 0.0);
+      energySphere(0.045, 0, 0.152, 0.33);
+      g.userData.core = energySphere(0.04, 0, 0.02, 0.3);
+      sigRing(1.36, 0.055, 0.01);
+      sigBuilt = true;
+    } else if (sig === 'dragonblade') {
+      // 尼泊尔-屠龙：弯刀 + 龙首护手 + 金柄 + 熔岩刃光
+      box(0.046, 0.24, 0.05, matDark, 0, -0.16, 0);
+      for (let i = 0; i < 4; i++) box(0.052, 0.012, 0.056, matGoldS, 0, -0.23 + i * 0.045, 0);
+      box(0.056, 0.022, 0.06, matGoldS, 0, -0.28, 0);
+      box(0.15, 0.036, 0.075, matGoldS, 0, -0.03, 0);
+      for (const sx of [-1, 1]) {
+        sigCone(0.03, 0.14, matGoldS, sx * 0.075, 0.0, 0, 0, 0, sx * -1.1);
+        energySphere(0.012, sx * 0.058, -0.035, 0.042);
+      }
+      // 弧形刀身
+      vprofile([[0.02,0.0],[0.075,0.0],[0.105,0.1],[0.1,0.3],[0.075,0.46],[0.025,0.62],[-0.01,0.66],[-0.03,0.52],[-0.05,0.34],[-0.065,0.16],[-0.058,0.06]], 0.028, matBladeS, 0.01, 0.005, 0, 0.004);
+      vprofile([[0.08,0.02],[0.106,0.1],[0.101,0.3],[0.076,0.46],[0.026,0.62],[0.04,0.45],[0.066,0.28],[0.064,0.08]], 0.012, new T.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.62, blending: T.AdditiveBlending, depthWrite: false }), 0.011, 0.005, 0, 0.002);
+      box(0.012, 0.42, 0.034, energyMat(glowColor, 1.6), 0.0, 0.3, 0);
+      // 刀背锯齿（龙鳞）
+      for (let i = 0; i < 5; i++) sigCone(0.014, 0.06, matGoldS, -0.04 - i * 0.002, 0.14 + i * 0.075, 0, 0, 0, 0.9);
+      sigBuilt = true;
+    } else if (sig === 'kylin') {
+      // 指虎-麒麟刺：四指环 + 金鳞护手 + 四根发光尖刺
+      for (let i = 0; i < 4; i++) {
+        const ring = new T.Mesh(new T.TorusGeometry(0.033, 0.011, 8, 18), matGoldS);
+        ring.position.set(-0.066 + i * 0.044, -0.02, 0); g.add(ring);
+      }
+      box(0.21, 0.036, 0.065, matBody, 0, -0.078, -0.005);
+      for (let i = 0; i < 3; i++) box(0.19, 0.018, 0.055, i % 2 ? matGoldS2 : matGoldS, 0, -0.02 - i * 0.028, -0.04 - i * 0.015);
+      for (let i = 0; i < 4; i++) {
+        const spike = new T.Mesh(new T.ConeGeometry(0.017, 0.26, 8), matBladeS);
+        spike.rotation.x = Math.PI / 2; spike.position.set(-0.066 + i * 0.044, 0.022, 0.15); g.add(spike);
+        box(0.016, 0.018, 0.11, matGlowC, -0.066 + i * 0.044, 0.022, 0.065);
+        box(0.026, 0.045, 0.03, matGoldS, -0.066 + i * 0.044, 0.02, 0.02);
+      }
+      strip(0.014, 0.02, 0.016, 0.1, 0.01, 0); strip(0.014, 0.02, 0.016, -0.1, 0.01, 0);
+      energySphere(0.03, 0, -0.075, 0.0);
+      sigBuilt = true;
+    } else if (sig === 'cop') {
+      // COP 357-猎魔：四管 2x2 排列 + 厚实铰链机匣 + 高置握把
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        cyl(0.02, 0.02, 0.27, matSteel, sx * 0.023, sy * 0.022, 0.11, true);
+        const bore = new T.Mesh(cylGeo(0.012, 0.012, 0.022, 10), matGlowC); bore.rotation.x = Math.PI / 2; bore.position.set(sx * 0.023, sy * 0.022, 0.243); g.add(bore);
+      }
+      box(0.104, 0.094, 0.055, matGoldS, 0, 0, 0.185);
+      box(0.104, 0.094, 0.045, matGoldS2, 0, 0, -0.005);
+      box(0.108, 0.02, 0.19, matGoldS, 0, 0.05, 0.09);
+      box(0.108, 0.02, 0.19, matGoldS2, 0, -0.05, 0.09);
+      rbox(0.1, 0.09, 0.14, matBody, 0, 0, -0.085);
+      box(0.082, 0.065, 0.055, matDark, 0, 0, -0.17);
+      box(0.03, 0.06, 0.04, matChrome, 0, 0.065, -0.17, -0.4);
+      profile([[-0.11,-0.03],[-0.03,-0.03],[-0.06,-0.2],[-0.16,-0.19]], 0.062, matDark, 0, -0.02, 0, 0.006);
+      box(0.066, 0.15, 0.03, matGoldS2, -0.085, -0.115, 0.0, 0.26);
+      box(0.02, 0.012, 0.075, matSteel, 0, -0.1, 0.055);
+      box(0.02, 0.052, 0.014, matSteel, 0, -0.078, 0.09);
+      box(0.016, 0.038, 0.02, matGoldS, 0, -0.078, 0.03, 0.3);
+      box(0.018, 0.026, 0.032, matGlowC, 0, 0.06, 0.21);
+      box(0.054, 0.022, 0.028, matDark, 0, 0.06, -0.13);
+      strip(0.106, 0.01, 0.07, 0, 0.02, -0.085);
+      energySphere(0.024, 0, -0.06, -0.05);
+      sigBuilt = true;
+    } else if (sig === 'colt') {
+      // 柯尔特-双持：左右两把 1911 风格手枪，银滑套 + 金护板
+      for (const sx of [-1, 1]) {
+        const ox = sx * 0.108, oy = sx < 0 ? -0.012 : 0.0;
+        box(0.062, 0.064, 0.34, matSteel, ox, oy + 0.012, 0.05);
+        box(0.066, 0.012, 0.31, matGoldS, ox, oy + 0.045, 0.05);
+        cyl(0.021, 0.021, 0.05, matChrome, ox, oy + 0.008, 0.24, true);
+        for (let i = 0; i < 5; i++) box(0.066, 0.046, 0.012, matDark, ox, oy + 0.012, -0.06 - i * 0.022);
+        box(0.032, 0.032, 0.036, matGoldS, ox, oy + 0.052, -0.115);
+        box(0.016, 0.022, 0.024, matGlowC, ox, oy + 0.072, -0.085);
+        box(0.014, 0.024, 0.022, matGlowC, ox, oy + 0.072, 0.2);
+        box(0.06, 0.05, 0.22, matDark, ox, oy - 0.028, 0.03);
+        box(0.062, 0.17, 0.08, matWood2, ox, oy - 0.09, -0.06, -0.26, 0, 0);
+        box(0.066, 0.022, 0.086, matGoldS, ox, oy - 0.176, -0.09);
+        box(0.03, 0.012, 0.085, matSteel, ox, oy - 0.078, 0.035);
+        box(0.03, 0.055, 0.014, matSteel, ox, oy - 0.055, 0.076);
+        box(0.014, 0.04, 0.016, matGoldS, ox, oy - 0.058, 0.028, 0.3);
+        box(0.064, 0.022, 0.14, matGoldS2, ox, oy - 0.008, 0.06);
+        strip(0.07, 0.008, 0.22, ox, oy + 0.02, 0.05);
+      }
+      g.userData.core = energySphere(0.035, 0, 0.0, 0.09);
+      sigBuilt = true;
+    } else if (sig === 'gatling') {
+      // 加特林-炼狱：六管旋转 + 金箍 + 供弹弹鼓 + 双握把 + 炼狱红光
+      profile([[-0.3,0.06],[-0.3,-0.04],[-0.16,-0.055],[-0.12,-0.02],[0.12,-0.02],[0.12,0.05],[-0.02,0.08],[-0.2,0.075]], 0.16, matBody, 0, 0, -0.1);
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2;
+        cyl(0.02, 0.02, 0.84, matSteel, Math.cos(a) * 0.062, 0.02 + Math.sin(a) * 0.062, 0.45, true);
+      }
+      const rotor = new T.Mesh(cylGeo(0.108, 0.108, 0.1, 18), matGoldS); rotor.rotation.x = Math.PI / 2; rotor.position.set(0, 0.02, 0.1); g.add(rotor);
+      for (const z of [0.22, 0.52, 0.8]) cyl(0.098, 0.098, 0.055, z === 0.52 ? matGoldS : matDark, 0, 0.02, z, true);
+      for (const z of [0.34, 0.64]) {
+        const ring = new T.Mesh(new T.TorusGeometry(0.088, 0.013, 8, 24), matGlowC); ring.position.set(0, 0.02, z); g.add(ring);
+      }
+      rbox(0.18, 0.2, 0.24, matDark, 0, 0.17, -0.12);
+      box(0.07, 0.06, 0.42, matDark, 0.13, 0.05, -0.06);
+      for (let i = 0; i < 6; i++) box(0.022, 0.03, 0.042, matGoldS, 0.13, 0.088, 0.1 - i * 0.055);
+      box(0.036, 0.042, 0.32, matGoldS2, 0, 0.17, 0.14);
+      box(0.03, 0.07, 0.03, matDark, 0, 0.13, -0.0); box(0.03, 0.07, 0.03, matDark, 0, 0.13, 0.28);
+      box(0.06, 0.14, 0.078, matDark, 0, -0.11, -0.06);
+      box(0.06, 0.14, 0.078, matDark, 0, -0.11, -0.2);
+      box(0.09, 0.12, 0.26, matDark, 0, -0.02, -0.4);
+      box(0.094, 0.03, 0.24, matGoldS2, 0, 0.036, -0.4);
+      for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) box(0.012, 0.02, 0.05, matGlowC, sx * 0.088, 0.02, 0.24 + i * 0.11);
+      strip(0.02, 0.014, 0.36, 0.086, 0.06, -0.08); strip(0.02, 0.014, 0.36, -0.086, 0.06, -0.08);
+      g.userData.core = energySphere(0.05, 0, 0.02, 0.1);
+      sigRing(0.88, 0.085, 0.02);
+      sigBuilt = true;
+    }
+
+    if (!sigBuilt) switch (cat) {
       case 'sniper': {
         if (v === 1) {
           // 重狙（巴雷特式）：粗枪管 + 大型制退器 + 重型机匣
@@ -1377,8 +1685,8 @@
       box(0.02, 0.016, 0.07, matDiagSteel, 0.045, 0.025, -0.12);
     }
     // 稀有度装饰条 + 英雄级金色光效
-    if (rar > 0) box(0.018, 0.018, 0.5, energyMat(acc, 0.9), 0.055, 0.05, 0);
-    if (isHero) {
+    if (rar > 0 && !sig) box(0.018, 0.018, 0.5, energyMat(acc, 0.9), 0.055, 0.05, 0);
+    if (isHero && !sig) {
       // 英雄级：金色包边光晕 + 强发光能量环
       const halo = new T.Mesh(sphGeo(0.2, 16), new T.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.2, depthWrite: false, blending: T.AdditiveBlending }));
       halo.position.set(0, 0, 0.1); g.add(halo);

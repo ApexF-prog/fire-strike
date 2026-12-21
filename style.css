@@ -949,3 +949,9 @@ button { font-family: inherit; cursor: pointer; border: none; outline: none; }
 #screen.cf-page #armory-canvas { width: 66%; height: 100%; margin: 0 auto; display: block; }
 #screen.cf-page .armory-info { left: 1em; top: 1em; width: 16.5em; }
 #screen.cf-page .armory-3d-hint { left: auto; right: 1em; bottom: .8em; }
+
+/* 旗舰武器标记 + 英雄级筛选页签 */
+.flag-tag { font-style: normal; font-size: .72em; padding: 1px 5px; margin-left: 4px; border-radius: 3px; vertical-align: middle;
+  color: #1a1206; background: linear-gradient(180deg, #ffe08a, #e8a13a); font-weight: 900; letter-spacing: .04em; }
+.cat-tab.hero-tab { border-color: rgba(255, 190, 80, .65) !important; color: #ffd98a !important; font-weight: 900; }
+.cat-tab.hero-tab.active { background: linear-gradient(180deg, #7a5418, #3a260a) !important; color: #fff1c8 !important; }

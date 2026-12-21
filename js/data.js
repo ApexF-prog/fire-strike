@@ -75,6 +75,17 @@
     { id: 'hero_doomak', name: '末日·天启', cat: 'rifle', dmg: 45, rpm: 640, mag: 35, reload: 1.2, spread: 0.010, range: 45, move: 0.93, skills: ['burst', 'lifesteal'], desc: '三连点射，吸血续命。' },
     { id: 'hero_star', name: '星陨·陨星', cat: 'sniper', dmg: 130, rpm: 50, mag: 6, reload: 1.8, spread: 0.001, range: 68, move: 0.8, skills: ['crit', 'penetrate'], desc: '陨星坠落，暴击贯穿。' },
     { id: 'hero_meteormg', name: '熔岩·狂暴', cat: 'mg', dmg: 33, rpm: 820, mag: 140, reload: 2.2, spread: 0.024, range: 32, move: 0.76, skills: ['crit', 'bigmag'], desc: '狂暴火舌，灼烧一切。' },
+    /* ---- 经典旗舰武器：形神对标 CF 经典英雄级（原创建模与特效） ---- */
+    { id: 'hero_m4thunder', name: 'M4A1-雷神', cat: 'rifle', dmg: 38, rpm: 720, mag: 38, reload: 1.05, spread: 0.008, range: 46, move: 0.95, skills: ['penetrate', 'fastreload'], sig: 'thunder', flagship: true, desc: '雷神降临。电磁加速枪管配高射速，穿甲弹可连穿敌阵，电弧环绕枪身。' },
+    { id: 'hero_akflame', name: 'AK47-火麒麟', cat: 'rifle', dmg: 46, rpm: 600, mag: 38, reload: 1.2, spread: 0.010, range: 45, move: 0.93, skills: ['crit', 'lifesteal'], sig: 'flame', flagship: true, desc: '烈焰麒麟盘踞枪口。单发威力冠绝步枪，暴击并附带嗜血回复。' },
+    { id: 'hero_m4holo', name: 'M4A1-幻神', cat: 'rifle', dmg: 40, rpm: 700, mag: 36, reload: 1.1, spread: 0.008, range: 48, move: 0.95, skills: ['steady', 'vamp'], sig: 'holo', flagship: true, desc: '幻影光翼展开。全息瞄具与极低后坐力，击杀吸魂回血。' },
+    { id: 'hero_kar98kstar', name: 'Kar98K-星神', cat: 'sniper', dmg: 128, rpm: 58, mag: 8, reload: 1.75, spread: 0.001, range: 68, move: 0.86, skills: ['headshot', 'fastreload'], sig: 'star', flagship: true, desc: '星神之眼。栓动狙击的极致，爆头专精并大幅加快换弹。' },
+    { id: 'hero_barrettdoom', name: '巴雷特-毁灭', cat: 'sniper', dmg: 165, rpm: 42, mag: 5, reload: 2.2, spread: 0.001, range: 72, move: 0.76, skills: ['penetrate', 'crit'], sig: 'barrett', flagship: true, desc: '毁灭者重炮。大口径穿甲弹一枪贯穿，命中即暴击。' },
+    { id: 'hero_dragonsaber', name: '尼泊尔-屠龙', cat: 'melee', dmg: 125, rpm: 140, mag: 0, reload: 0, spread: 0, range: 2.5, move: 1.07, skills: ['movespeed', 'vamp'], sig: 'dragonblade', flagship: true, desc: '屠龙长刀。攻击范围极大，疾步突进，击杀回血。' },
+    { id: 'hero_kylinspike', name: '指虎-麒麟刺', cat: 'melee', dmg: 78, rpm: 230, mag: 0, reload: 0, spread: 0, range: 1.9, move: 1.08, skills: ['movespeed', 'crit'], sig: 'kylin', flagship: true, desc: '麒麟刺指虎。四连尖刺近身快攻，攻速与暴击并存。' },
+    { id: 'hero_cop357', name: 'COP 357-猎魔', cat: 'pistol', dmg: 44, rpm: 560, mag: 4, reload: 0.85, spread: 0.014, range: 24, move: 1.04, skills: ['fastdraw', 'crit'], sig: 'cop', flagship: true, desc: '四管袖珍重炮。四发齐装，近中距离爆发极高。' },
+    { id: 'hero_coltpair', name: '柯尔特-双持', cat: 'pistol', dmg: 32, rpm: 620, mag: 24, reload: 1.3, spread: 0.014, range: 24, move: 1.02, skills: ['fastdraw', 'steady'], sig: 'colt', flagship: true, desc: '双持柯尔特。24 发大容量，快拔双枪压制。' },
+    { id: 'hero_gatlinghell', name: '加特林-炼狱', cat: 'mg', dmg: 36, rpm: 880, mag: 200, reload: 2.6, spread: 0.020, range: 36, move: 0.74, skills: ['bigmag', 'crit'], sig: 'gatling', flagship: true, desc: '炼狱火神炮。200 发弹链持续倾泻，弹幕即炼狱。' },
   ];
 
   /* 生成器：按类别 + 稀有度生成武器，LCG 确定性差异化 */

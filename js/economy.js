@@ -148,6 +148,16 @@
     if (!NS.save.weapons.m4a1) NS.save.weapons.m4a1 = { owned: 1 };
     if (!NS.save.weapons.glock) NS.save.weapons.glock = { owned: 1 };
     if (!NS.save.weapons.knife) NS.save.weapons.knife = { owned: 1 };
+    // 经典旗舰武器默认开通（英雄体验卡），开局即可在仓库/大厅装备使用
+    let granted = false;
+    NS.weaponList.forEach(w => {
+      if (w.flagship && !NS.save.weapons[w.id]) { NS.save.weapons[w.id] = { owned: 1, trial: 1 }; granted = true; }
+    });
+    // 新获得旗舰武器且玩家还停在初始三件套：自动装备一套经典旗舰（雷神 / COP / 屠龙）
+    const lo = NS.save.loadout || (NS.save.loadout = {});
+    if (granted && lo.primary === 'm4a1' && lo.secondary === 'glock' && lo.melee === 'knife') {
+      lo.primary = 'hero_m4thunder'; lo.secondary = 'hero_cop357'; lo.melee = 'hero_dragonsaber';
+    }
     ['m4a1', 'glock', 'knife'].forEach(id => { if (!NS.weapons[id]) { /* 兜底 id */ } });
   };
   Eco.setLoadout = function (slot, id) {

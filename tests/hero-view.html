@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#111}#grid{width:1280px;height:720px;display:block}</style></head>
+<body>
+<canvas id="grid" width="1280" height="720"></canvas>
+<canvas id="game" width="640" height="360" style="position:fixed;left:0;top:0;opacity:0;pointer-events:none"></canvas>
+<div id="st" style="position:fixed;left:0;top:0;color:#0f0;font:12px monospace;z-index:9;background:rgba(0,0,0,.6);white-space:pre-wrap"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script>
+  var log = [];
+  function st(t) { log.push(t); document.getElementById('st').textContent = log.join('\n'); }
+  window.onerror = function (m, s, l, c) { st('ERR: ' + m + ' @' + l + ':' + c); };
+  try {
+    NS.save = NS.loadSave();
+    NS.Eco.ensureStarter();
+    var canvas = document.getElementById('game');
+    NS.Render3D.init(canvas);
+    NS.Modes.setup('tdm', 'dust');
+    var G = NS.G;
+    NS.Render3D.loadWorld(G);
+    G.bots.forEach(function (b) { b.dead = true; });
+    G.player.x = 15.5; G.player.y = 15.5; G.player.ang = 0.6; G.player.pitch = 0;
+    var grid = document.getElementById('grid');
+    var gx = grid.getContext('2d');
+    var shots = [
+      { id: 'hero_cop357', aiming: false, label: 'COP 357-猎魔' },
+      { id: 'hero_coltpair', aiming: false, label: '柯尔特-双持' },
+      { id: 'hero_kylinspike', aiming: false, label: '指虎-麒麟刺' },
+      { id: 'hero_gatlinghell', aiming: false, label: '加特林-炼狱' }
+    ];
+    for (var i = 0; i < shots.length; i++) {
+      G.player.weapon = shots[i].id;
+      G.player.aiming = shots[i].aiming;
+      G.player.dead = false; G.player.reloading = false; G.player.flash = 0;
+      for (var k = 0; k < 40; k++) NS.Render3D.frame(G, 0.016);
+      gx.drawImage(canvas, (i % 2) * 640, Math.floor(i / 2) * 360, 640, 360);
+      gx.fillStyle = 'rgba(0,0,0,.55)'; gx.fillRect((i % 2) * 640, Math.floor(i / 2) * 360, 190, 24);
+      gx.fillStyle = '#ffd23a'; gx.font = 'bold 15px monospace';
+      gx.fillText(shots[i].label, (i % 2) * 640 + 6, Math.floor(i / 2) * 360 + 17);
+    }
+    document.getElementById('st').style.display = 'none';
+    document.title = 'DONE';
+  } catch (e) { st('CATCH: ' + (e && e.stack || e)); }
+</script>
+</body></html>

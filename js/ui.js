@@ -540,11 +540,11 @@
   }
 
   /* ---------- 军械库 ---------- */
-  let arsenalCat = 'rifle';
+  let arsenalCat = 'hero';
   let arsenalSel = null;           // 当前选中武器 id
   let armory3D = null;             // 3D 预览渲染器
   function renderArsenal() {
-    const cats = NS.CAT_ORDER.map(c => `<button class="cat-tab" data-cat="${c}">${NS.CAT_BASE[c].name}</button>`).join('');
+    const cats = `<button class="cat-tab hero-tab" data-cat="hero">英雄级</button>` + NS.CAT_ORDER.map(c => `<button class="cat-tab" data-cat="${c}">${NS.CAT_BASE[c].name}</button>`).join('');
     const loadout = NS.save.loadout;
     return `
       <h2>军械库</h2>
@@ -562,7 +562,9 @@
       <div id="weapon-list"></div>`;
   }
   function weaponListHtml(cat) {
-    const list = NS.weaponList.filter(w => w.cat === cat);
+    const list = cat === 'hero'
+      ? NS.weaponList.filter(w => w.isHero).sort((a, b) => (b.flagship ? 1 : 0) - (a.flagship ? 1 : 0))
+      : NS.weaponList.filter(w => w.cat === cat);
     const loadout = NS.save.loadout;
     return list.map(w => {
       const owned = NS.Eco.hasWeapon(w.id);
@@ -573,7 +575,7 @@
       return `
         <div class="wpn ${owned ? 'owned' : 'locked'} ${arsenalSel === w.id ? 'sel' : ''}" data-id="${w.id}">
           <div class="wpn-head">
-            <span class="wpn-name" style="color:${r.color}">${w.name}</span>
+            <span class="wpn-name" style="color:${r.color}">${w.name}${w.flagship ? ' <em class="flag-tag">旗舰</em>' : ''}</span>
             <span class="rarity" style="background:${r.color}">${r.name}</span>
           </div>
           <div class="wpn-stats">
@@ -594,11 +596,11 @@
       el.querySelectorAll('.cat-tab').forEach(x => x.classList.toggle('active', x === b));
       render();
     }));
-    el.querySelectorAll('.cat-tab')[0].classList.add('active');
+    el.querySelectorAll('.cat-tab').forEach(b => b.classList.toggle('active', b.dataset.cat === arsenalCat));
     render();
     // 3D 预览
     armory3DInit($('armory-canvas'));
-    const first = NS.weaponList.find(w => w.cat === arsenalCat);
+    const first = arsenalCat === 'hero' ? NS.weaponList.find(w => w.flagship) : NS.weaponList.find(w => w.cat === arsenalCat);
     if (first) selectWeapon(first.id);
     // 点击卡片选中 → 3D 展示；点装备按钮 → 装备
     wl.addEventListener('click', (e) => {
