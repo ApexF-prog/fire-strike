@@ -62,22 +62,25 @@
     renderer.setSize(canvas.clientWidth, canvas.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
+    // 输出编码 sRGB：r128 必须显式设置，否则线性色直接输出导致全屏惨白/发灰
+    if (T.sRGBEncoding !== undefined) renderer.outputEncoding = T.sRGBEncoding;
+    if (T.SRGBColorSpace !== undefined) renderer.outputColorSpace = T.SRGBColorSpace;
     // 色调映射：ACES 让高光不过曝、暗部不死黑，画面更有质感
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 0.72;
     scene = new T.Scene();
     camera = new T.PerspectiveCamera(66, canvas.clientWidth / canvas.clientHeight, 0.1, 200);
     scene.add(camera); // 关键：让相机的子节点（枪模）进入场景图
 
     /* ===== 光照系统（CF 级：太阳光 + 环境光 + 天空光，营造立体感与阴影层次） ===== */
     // 半球光：天空蓝 + 地面暖色，提供柔和的全局光照
-    const hemi = new T.HemisphereLight(0xd8e4f0, 0x4a3d2e, 0.55);
+    const hemi = new T.HemisphereLight(0xd8e4f0, 0x4a3d2e, 0.42);
     scene.add(hemi);
     // 环境光：补充暗部细节（较低，保留明暗对比）
-    const amb = new T.AmbientLight(0xffffff, 0.08);
+    const amb = new T.AmbientLight(0xffffff, 0.05);
     scene.add(amb);
     // 主方向光（太阳）：暖色调，投射软阴影，制造明暗对比
-    sunLight = new T.DirectionalLight(0xffe4b8, 1.5);
+    sunLight = new T.DirectionalLight(0xffdca8, 1.7);
     sunLight.position.set(18, 28, 12);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
@@ -151,29 +154,72 @@
     viewmodel = null; viewmodelWpn = null;
   };
 
-  // 渐变天空纹理（Canvas 生成，顶部深 → 地平线亮）
+  // 写实天空纹理（Canvas 生成）：蓝天渐变 + 分层体积云 + 太阳光盘与辉光
+  //  equirectangular 全景，云团做水平无缝环绕，抬头/转身都有天空层次。
   function makeSkyTexture(topColor, horizonColor) {
+    const W = 1024, H = 512;
     const c = document.createElement('canvas');
-    c.width = 4; c.height = 512;
+    c.width = W; c.height = H;
     const g = c.getContext('2d');
     const tc = new T.Color(topColor), hc = new T.Color(horizonColor);
-    const top = `#${tc.getHexString()}`;
-    const mid = `#${tc.clone().lerp(new T.Color(0xffffff), 0.25).getHexString()}`;
-    const hor = `#${hc.clone().lerp(new T.Color(0xffffff), 0.35).getHexString()}`;
-    const grd = g.createLinearGradient(0, 0, 0, 512);
+    const top = '#' + tc.clone().multiplyScalar(0.78).getHexString();
+    const mid = '#' + tc.getHexString();
+    const hor = '#' + tc.clone().lerp(new T.Color(hc), 0.42).getHexString();
+    const low = '#' + hc.clone().multiplyScalar(0.72).getHexString();
+    const grd = g.createLinearGradient(0, 0, 0, H);
     grd.addColorStop(0, top);
-    grd.addColorStop(0.55, mid);
-    grd.addColorStop(1, hor);
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 4, 512);
-    // 加一点云状纹理
-    for (let i = 0; i < 40; i++) {
-      g.fillStyle = `rgba(255,255,255,${0.03 + Math.random() * 0.05})`;
-      g.fillRect(0, Math.random() * 512, 4, 4 + Math.random() * 20);
+    grd.addColorStop(0.34, mid);
+    grd.addColorStop(0.49, hor);
+    grd.addColorStop(0.51, hor);
+    grd.addColorStop(1, low);
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+
+    // 太阳（带多层辉光），位置靠近地平线上方（玩家平视可见）
+    const sunX = W * 0.70, sunY = H * 0.40;
+    const glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 170);
+    glow.addColorStop(0, 'rgba(255,252,235,0.98)');
+    glow.addColorStop(0.035, 'rgba(255,244,205,0.92)');
+    glow.addColorStop(0.12, 'rgba(255,228,170,0.45)');
+    glow.addColorStop(0.4, 'rgba(255,220,160,0.12)');
+    glow.addColorStop(1, 'rgba(255,220,160,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,245,0.95)';
+    g.beginPath(); g.arc(sunX, sunY, 11, 0, Math.PI * 2); g.fill();
+
+    // 云团：多个柔和径向 puff 组成，水平无缝环绕
+    function cloud(cx, cy, scale, alpha) {
+      const puffs = [[-0.55, 0.12, 0.42], [-0.28, -0.06, 0.5], [0.02, -0.16, 0.56],
+                     [0.34, -0.04, 0.48], [0.6, 0.12, 0.38], [0.05, 0.2, 0.46]];
+      for (const [px, py, pr] of puffs) {
+        const x = cx + px * scale, y = cy + py * scale * 0.45, r = pr * scale;
+        const rg = g.createRadialGradient(x, y, 0, x, y, r);
+        rg.addColorStop(0, 'rgba(255,255,255,' + alpha + ')');
+        rg.addColorStop(0.55, 'rgba(248,250,255,' + (alpha * 0.62) + ')');
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = rg;
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      }
     }
+    const rnd = NS.mulberry32 ? NS.mulberry32(20261221) : Math.random;
+    for (let i = 0; i < 7; i++) {
+      const x = rnd() * W;
+      const y = H * (0.26 + rnd() * 0.19);
+      const scale = 90 + rnd() * 130;
+      const alpha = 0.20 + rnd() * 0.26;
+      for (const off of [-W, 0, W]) cloud(x + off, y, scale, alpha);
+    }
+    // 地平线薄雾带
+    const haze = g.createLinearGradient(0, H * 0.44, 0, H * 0.56);
+    haze.addColorStop(0, 'rgba(255,255,255,0)');
+    haze.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+    haze.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = haze; g.fillRect(0, H * 0.44, W, H * 0.12);
+
     const tex = new T.CanvasTexture(c);
     tex.mapping = T.EquirectangularReflectionMapping;
-    tex.colorSpace = T.SRGBColorSpace || undefined;
+    // r128 用 encoding；新版用 colorSpace。两者都设，确保 sRGB 颜色不被当线性值冲淡
+    if (T.sRGBEncoding !== undefined) tex.encoding = T.sRGBEncoding;
+    if (T.SRGBColorSpace !== undefined) tex.colorSpace = T.SRGBColorSpace;
     return tex;
   }
 
