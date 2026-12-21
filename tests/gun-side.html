@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>body{margin:0;background:#1a1f28}#g{width:1100px;height:820px;display:block}</style></head>
+<body><canvas id="g" width="1100" height="820"></canvas>
+<div id="st" style="position:fixed;top:0;left:0;color:#0f0;font:14px monospace;z-index:9;background:rgba(0,0,0,.7);white-space:pre"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script>
+var st=function(t){document.getElementById('st').textContent+=t+'\n';};
+NS.save=NS.loadSave();
+var renderer=new THREE.WebGLRenderer({canvas:document.getElementById('g'),antialias:true});
+renderer.setSize(1100,820); renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.25;
+var scene=new THREE.Scene(); scene.background=new THREE.Color(0x1a1f28);
+// 正交相机：侧面看，Z(枪长)水平，Y(高度)垂直
+var cam=new THREE.OrthographicCamera(-1.0,1.0,0.745,-0.745,0.1,100);
+cam.position.set(0,0,3); cam.lookAt(0,0,0); cam.up.set(0,1,0);
+scene.add(new THREE.AmbientLight(0xaabbd0,1.1));
+var key=new THREE.DirectionalLight(0xfff4e0,1.4); key.position.set(3,4,2); scene.add(key);
+var rim=new THREE.DirectionalLight(0x8899ff,0.6); rim.position.set(-3,1,-2); scene.add(rim);
+var ids=['m4a1','ak47','awm','mg_1','smg_1','pistol_1'];
+ids.forEach(function(id,i){
+  var w=NS.weapons[id]; if(!w){st('missing '+id);return;}
+  var g=NS.Models3D.buildGun(w);
+  g.traverse(function(o){ if(o.material && o.material.blending===THREE.AdditiveBlending) o.visible=false; });
+  // 用独立子场景渲染到不同区域：这里改为每把枪放进一个 Group，绕Y转90°让Z指向屏幕右
+  g.rotation.y=Math.PI/2;
+  g.scale.setScalar(1.9);
+  // 枪长Z≈1.3*1.9=2.47，屏幕水平范围-1..1太窄 -> 缩小scale
+  g.scale.setScalar(1.35);
+  g.position.set(0, 0.6 - i*0.24, 0);
+  scene.add(g);
+  var vRnd=NS.lcg(NS.hash32((w.id||w.name||'x')+'::v')); var v=Math.floor(vRnd()*4);
+  st(id+' '+w.name+' cat='+w.cat+' v='+v);
+});
+renderer.render(scene,cam); document.title='DONE';
+setTimeout(function(){renderer.render(scene,cam);},300);
+</script>
+</body></html>
