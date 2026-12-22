@@ -444,5 +444,49 @@ let audioOk8 = true;
 try { NS.Audio.ambientStart('lab'); NS.Audio.ambientStop(); NS.Audio.footstep(6); NS.Audio.playMusic('zombie'); NS.Audio.setMusicEnergy(0.3); NS.Audio.stopMusic(); } catch (e) { audioOk8 = false; }
 ok(audioOk8, '无 AudioContext 环境下音频接口安全空跑不报错');
 
+/* ============================================================
+ * [18] 第十轮：刀战强制近战 / 终结者与猎手 / 生化潜能
+ * ============================================================ */
+NS.save.loadout.primary = 'm4a1'; NS.save.loadout.secondary = 'glock'; NS.save.loadout.melee = 'knife';
+NS.Modes.setup('knife', 'dust');
+const G10 = NS.G;
+ok(G10.player.weapon === 'knife' && G10.player.nadeList.length === 0, '第十轮：刀战玩家强制军刀且无投掷物');
+ok(G10.bots.every(b => b.weapon === 'knife'), '第十轮：刀战全部 Bot 持刀');
+NS.Modes.switchWeapon('primary'); NS.Modes.quickSwitch(); NS.Modes.cycleWeapon(1); NS.Modes.throwGrenade();
+ok(G10.player.weapon === 'knife', '第十轮：刀战切枪/掷雷接口被拦截（不会拿出枪）');
+const kb10 = G10.bots[0];
+kb10.dead = true; kb10.respawnT = 0; NS.Bots.update(1 / 60, G10);
+ok(!kb10.dead && kb10.weapon === 'knife', '第十轮：刀战 Bot 重生仍是军刀（修复拿枪打人的根因）');
+const kt = G10.bots.find(b => b.team === 'b' && !b.dead);
+kt.x = G10.player.x + 1; kt.y = G10.player.y; kt.hp = 100; kt.dead = false;
+G10.player.ang = 0; G10.player.pitch = 0; G10.player.fireCd = 0; G10.player.pendingSwing = null; kt.hurt = 0;
+ok(NS.Modes.meleeAttack(G10, true) && G10.player.pendingSwing && G10.player.pendingSwing.heavy, '第十轮：右键重击进入前摇');
+const khp0 = kt.hp;
+for (let i = 0; i < 8; i++) NS.Modes.update(0.05);
+ok(kt.hp < khp0, '第十轮：重击前摇结束后命中造成伤害');
+NS.Modes.setup('zombie', 'lab');
+const Z10 = NS.G;
+ok(Z10.bots.filter(b => b.kind === 'terminator').length === 1, '第十轮：生化模式有 1 名终结者');
+ok(Z10.bots.filter(b => b.team === 'a' && b.kind === 'soldier').length === 5, '第十轮：多人生化有 5 名人类队友');
+Z10.timeLeft = 140; NS.Modes.update(0.016);
+ok(Z10.pickups.some(p => p.type === 'hunter'), '第十轮：投放幽灵猎手补给箱');
+const hb10 = Z10.pickups.find(p => p.type === 'hunter');
+Z10.player.x = hb10.x; Z10.player.y = hb10.y; NS.Modes.update(0.016);
+ok(Z10.player.kind === 'hunter' && Z10.player.weapon === 'hunter_blade', '第十轮：拾取补给箱变身为幽灵猎手');
+const z10 = Z10.bots.find(b => b.kind === 'zombie');
+z10.dead = false; z10.hp = 1; z10.respawnT = 0;
+NS.Bots.applyDamage(z10, 999, Z10.player, Z10);
+ok(z10.noRespawn === true, '第十轮：猎手近战击杀的幽灵不再复活');
+NS.Modes.setup('potential', 'lab');
+const PT10 = NS.G;
+ok(!!PT10.potential && PT10.potential.step === 0, '第十轮：生化潜能模式初始化');
+PT10.timeLeft = 149; NS.Modes.update(0.016);
+ok(PT10.potential.pending && PT10.potential.choices.length === 2, '第十轮：潜能发放时弹出二选一');
+const pc10 = PT10.potential.choices[0].id;
+NS.Modes.refreshPotential(0);
+ok(PT10.potential.refreshes === 2 && PT10.potential.choices[0].id !== pc10, '第十轮：潜能可刷新且消耗次数');
+NS.Modes.choosePotential(0);
+ok(!PT10.potential.pending && !!PT10.potential.last, '第十轮：选择潜能后关闭面板并生效');
+
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

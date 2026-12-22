@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;bottom:8px;color:#0f0;font:12px monospace;z-index:99;background:rgba(0,0,0,0.82);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="toast"></div><div id="banner"><div class="b-main"></div><div class="b-sub"></div></div><div id="potential-panel" style="display:none"><span id="pt-stage"></span><span id="pt-refresh"></span><div class="pt-card" data-i="0"><b></b><p></p><button class="pt-re"></button></div><div class="pt-card" data-i="1"><b></b><p></p><button class="pt-re"></button></div></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'), logs = [], pass = 0, total = 0;
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  function ck(name, cond, detail) { total++; if (cond) { pass++; st('PASS ' + name + (detail ? ' | ' + detail : '')); } else st('FAIL ' + name + (detail ? ' | ' + detail : '')); }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    NS.Render3D.init(document.getElementById('game'));
+    NS.Models3D.loadSoldierGltf('', function () {
+      // ---------- 刀战 ----------
+      NS.Modes.setup('knife', 'dust');
+      var K = NS.G;
+      ck('刀战玩家强制军刀', K.player.weapon === 'knife');
+      ck('刀战无投掷物', K.player.nadeList.length === 0 && K.player.grenades === 0);
+      ck('刀战全部Bot持刀', K.bots.every(function (b) { return b.weapon === 'knife'; }));
+      NS.Modes.switchWeapon('primary'); NS.Modes.quickSwitch(); NS.Modes.cycleWeapon(1); NS.Modes.throwGrenade();
+      ck('刀战禁止切枪/掷雷', K.player.weapon === 'knife' && K.player.nadeList.length === 0);
+      // Bot 重生仍持刀
+      var kb = K.bots[0]; kb.dead = true; kb.respawnT = 0; NS.Bots.update(0.016, K);
+      ck('刀战Bot重生仍持刀', kb.weapon === 'knife', kb.weapon);
+      // 重击前摇 + 命中结算
+      var target = K.bots.find(function (b) { return b.team === 'b' && b.kind === 'soldier'; });
+      target.x = K.player.x + 1.0; target.y = K.player.y; target.hp = 100; target.maxHp = 100; target.dead = false;
+      K.player.ang = 0; K.player.pitch = 0; K.player.fireCd = 0; K.player.pendingSwing = null;
+      var heavy = NS.Modes.meleeAttack(K, true);
+      ck('右键重击触发前摇', heavy === true && !!K.player.pendingSwing && K.player.pendingSwing.heavy === true);
+      var hpBefore = target.hp;
+      for (var q = 0; q < 8; q++) NS.Modes.update(0.05);
+      ck('重击前摇后造成伤害', target.hp < hpBefore, hpBefore + '->' + target.hp);
+      // ---------- 生化 ----------
+      NS.Modes.setup('zombie', 'lab');
+      var Z = NS.G;
+      var terms = Z.bots.filter(function (b) { return b.kind === 'terminator'; });
+      var zeds = Z.bots.filter(function (b) { return b.kind === 'zombie'; });
+      var humans = Z.bots.filter(function (b) { return b.team === 'a' && b.kind === 'soldier'; });
+      ck('生化有终结者', terms.length === 1 && terms[0].maxHp >= 1000, terms.length + '个');
+      ck('多人生化 5人类4幽灵', humans.length === 5 && zeds.length + terms.length === 4, humans.length + '人类/' + (zeds.length + terms.length) + '幽灵');
+      Z.timeLeft = 140; NS.Modes.update(0.016);
+      ck('投放猎手补给箱', Z.pickups.some(function (p) { return p.type === 'hunter'; }));
+      var hb = Z.pickups.find(function (p) { return p.type === 'hunter'; });
+      Z.player.x = hb.x; Z.player.y = hb.y; NS.Modes.update(0.016);
+      ck('玩家变身幽灵猎手', Z.player.kind === 'hunter' && Z.player.weapon === 'hunter_blade', Z.player.kind);
+      Z.timeLeft = 90; NS.Modes.update(0.016);
+      ck('投放终极猎手补给箱', Z.pickups.some(function (p) { return p.type === 'ultimate'; }));
+      // 猎手近战击杀幽灵不复活
+      var z0 = Z.bots.find(function (b) { return b.kind === 'zombie'; });
+      z0.dead = false; z0.hp = 1; z0.respawnT = 0;
+      NS.Bots.applyDamage(z0, 999, Z.player, Z);
+      ck('近战击杀幽灵不复活', z0.noRespawn === true, 'kind=' + z0.kind + ' weapon=' + Z.player.weapon + ' dead=' + z0.dead + ' noRespawn=' + z0.noRespawn);
+      // 渲染三种模式不报错
+      NS.Render3D.loadWorld(Z);
+      for (var r = 0; r < 3; r++) NS.Render3D.frame(Z, 0.016);
+      // ---------- 潜能 ----------
+      NS.Modes.setup('potential', 'lab');
+      var P = NS.G;
+      ck('潜能模式初始化', !!P.potential && P.potential.step === 0);
+      P.timeLeft = 149; NS.Modes.update(0.016);
+      ck('潜能面板弹出', P.potential.pending === true && P.potential.choices.length === 2);
+      var before = P.potential.choices[0].id;
+      NS.Modes.refreshPotential(0);
+      ck('潜能刷新生效', P.potential.refreshes === 2 && P.potential.choices[0].id !== before);
+      NS.Modes.choosePotential(0);
+      ck('潜能选择生效', P.potential.pending === false && !!P.potential.last, P.potential.last);
+      NS.Render3D.loadWorld(P);
+      for (var r2 = 0; r2 < 3; r2++) NS.Render3D.frame(P, 0.016);
+      st('RESULT ' + pass + '/' + total + ' PASS');
+      st('DONE'); document.title = 'DONE';
+    });
+  } catch (e) { st('INIT ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); document.title = 'DONE'; }
+</script>
+</body></html>

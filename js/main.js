@@ -35,6 +35,21 @@
       keys[e.code] = true;
       if (e.code === 'F3') { NS.Perf.toggle(); e.preventDefault(); return; } // 性能监控面板（大厅/对局均可开关）
       if (state !== 'playing') return;
+      const Gm = NS.G;
+      // 潜能选择面板：1/2 选择，Z/X 刷新对应选项（暂停战场）
+      if (Gm && Gm.potential && Gm.potential.pending) {
+        if (e.code === 'Digit1' || e.code === 'Numpad1') NS.Modes.choosePotential(0);
+        if (e.code === 'Digit2' || e.code === 'Numpad2') NS.Modes.choosePotential(1);
+        if (e.code === 'KeyZ') NS.Modes.refreshPotential(0);
+        if (e.code === 'KeyX') NS.Modes.refreshPotential(1);
+        e.preventDefault(); return;
+      }
+      if (e.code === 'AltLeft' || e.code === 'AltRight') {
+        if (Gm && Gm.cfg.potential) NS.Modes.openPotential();
+        e.preventDefault(); return;
+      }
+      // 刀战：禁止切到枪械/投掷物、禁止换弹
+      if (Gm && Gm.cfg.meleeOnly && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit4' || e.code === 'KeyQ' || e.code === 'KeyR')) { e.preventDefault(); return; }
       // CF 键位：按下触发型
       if (e.code === 'KeyR') { NS.Modes.reload(); e.preventDefault(); }
       if (e.code === 'Digit1') NS.Modes.switchWeapon('primary');
@@ -60,6 +75,7 @@
         const G0 = NS.G;
         const pw = G0 ? NS.weapons[G0.player.weapon] : null;
         if (pw && pw.cat === 'sniper') NS.Modes.cycleZoom();
+        else if (pw && pw.cat === 'melee') NS.Modes.meleeAttack(true);
         else NS.Modes.aim(true);
         return;
       }
@@ -76,7 +92,7 @@
       if (e.button === 2) {
         const G0 = NS.G;
         const pw = G0 ? NS.weapons[G0.player.weapon] : null;
-        if (!pw || pw.cat !== 'sniper') NS.Modes.aim(false); // 狙击：松开右键不关镜，由循环变焦控制
+        if (!pw || (pw.cat !== 'sniper' && pw.cat !== 'melee')) NS.Modes.aim(false); // 狙击/近战：松开右键不关镜
       }
     });
     // 滚轮切枪（上/下循环切换 主武器→副武器→近战→投掷物）
@@ -158,6 +174,7 @@
     // 新对局重置输入/后坐力/散布残留（上一局结算时按住的左键、未归零的 bloom 不带入新局）
     mouseDown = false; recoilPitch = 0; recoilYaw = 0; bloom = 0; lastTimeStr = '';
     lastEnergy = 0; lastScoreA = -1; lastScoreB = -1;
+    if (NS.UI && NS.UI.hidePotential) NS.UI.hidePotential();
     NS.Modes.setup(modeId, mapId);
     NS.Render3D.loadWorld(NS.G);
     state = 'playing';
@@ -189,6 +206,7 @@
     clearTimeout(pendingMatch);
     mouseDown = false; locked = false;
     NS.UI.hideScoreboard();
+    if (NS.UI.hidePotential) NS.UI.hidePotential();
     unlock();
     NS.Audio.ambientStop();
     NS.Render3D.dispose();
@@ -226,6 +244,7 @@
   function update(dt) {
     const G = NS.G; if (!G) return;
     if (G.paused) return;
+    if (G.potential && G.potential.pending) return; // 选潜能时冻结战场
     const P = G.player;
     if (!P.dead) {
       const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
@@ -235,6 +254,8 @@
       if (w.skills && w.skills.includes('movespeed')) speed *= 1.12;
       // 英雄级角色移速加成
       if (NS.Eco && NS.Eco.charBonus) { const cb = NS.Eco.charBonus(); if (cb && cb.speed) speed *= 1 + cb.speed; }
+      if (G._speedBuff) speed *= G._speedBuff; // 潜能：身法强化
+      if (P.infected && G._zSpeed) speed *= G._zSpeed; // 潜能：迷你生化
       const crouching = !!(keys['ControlLeft'] || keys['ControlRight'] || keys['KeyC']);
       const walking = !!(keys['ShiftLeft'] || keys['ShiftRight']);
       P.crouch = crouching;
@@ -626,11 +647,21 @@
         gEl.style.setProperty('--slot-col', cur ? NS.RARITY[cur.rarity].color : '#6b7280');
       }
     }
-    // 生化模式提示
+    // 刀战 / 生化角色提示
+    const mh = $('melee-hint');
+    if (mh) {
+      const show = !!G.cfg.meleeOnly || w.cat === 'melee';
+      mh.style.display = show ? 'block' : 'none';
+      if (show) mh.textContent = (G.cfg.meleeOnly ? '刀战 · ' : '') + '左键轻击 / 右键重击';
+    }
+    const wbEl = $('weapon-bar');
+    if (wbEl) wbEl.classList.toggle('melee-lock', !!G.cfg.meleeOnly);
     if (G.cfg.zombie) {
-      $('zombie-role').style.display = 'block';
-      $('zombie-role').textContent = P.infected ? '你是幽灵：感染所有人类' : '人类：存活到时间结束';
-      $('zombie-role').style.color = P.infected ? '#8cf24d' : '#ffd98a';
+      const zr = $('zombie-role');
+      zr.style.display = 'block';
+      const role = P.kind === 'ultimate' ? '终极猎手' : P.kind === 'hunter' ? '幽灵猎手' : P.infected ? (P.kind === 'terminator' ? '终结者' : '幽灵') : '人类';
+      zr.textContent = role + '：' + (P.kind === 'ultimate' ? 'G 四连斩 · 左键轻击 / 右键重击' : P.kind === 'hunter' ? '近身击杀彻底消灭幽灵' : P.infected ? '感染所有人类' : '存活到时间结束 · 拾取补给箱可变猎手');
+      zr.style.color = P.kind === 'ultimate' ? '#ff8a5a' : P.kind === 'hunter' ? '#ffd45a' : P.infected ? '#8cf24d' : '#ffd98a';
     } else $('zombie-role').style.display = 'none';
   }
 
@@ -678,6 +709,8 @@
           if (parts[4] === 'sb') setTimeout(() => { if (NS.G) NS.UI.toggleScoreboard(NS.G); }, 420);
           if ((parts[4] || '').indexOf('perf') >= 0) NS.Perf.toggle(true);
           if ((parts[4] || '').indexOf('god') >= 0) { G.player.maxHp = 9999; G.player.hp = 9999; }
+          // 调试：pot=把回合计时压到潜能发放点（截图/校验潜能面板）
+          if ((parts[4] || '').indexOf('pot') >= 0) G.timeLeft = 149;
           if (parts[4] === 'blind') { G.blindT = 9; G.player.hp = 60; G.player.hurt = 0.16; G.damageFlash = 0.34; G.hurtAng = -1.1; G.hurtDirT = 0.75; }
           // 调试机位：第 6 段 "x:y:ang:pitch" 直接摆放玩家相机（截图巡检地图/地标用）
           if (parts[5]) {

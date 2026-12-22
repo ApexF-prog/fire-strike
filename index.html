@@ -41,6 +41,7 @@
     <!-- 回合横幅 -->
     <div id="banner"><div class="b-main"></div><div class="b-sub"></div></div>
     <div id="zombie-role"></div>
+    <div id="melee-hint" style="display:none"></div>
 
     <!-- 顶部：比分 / 计时 -->
     <div id="topbar">
@@ -198,6 +199,16 @@
   <script src="js/lib/soldier-glb-data.js"></script>
   <script src="js/lib/shaders/CopyShader.js"></script>
   <script src="js/lib/shaders/LuminosityHighPassShader.js"></script>
+  <!-- ============ 生化潜能：二选一面板 ============ -->
+  <div id="potential-panel" style="display:none">
+    <div class="pt-head"><b>生化潜能</b><span id="pt-stage">第 1 / 4 次</span></div>
+    <div class="pt-sub">按 1 / 2 选择 · Z / X 刷新对应选项 · 剩余刷新 <span id="pt-refresh">3</span></div>
+    <div class="pt-cards">
+      <div class="pt-card" data-i="0"><span class="pt-key">1</span><b></b><p></p><button class="pt-re">Z 刷新</button></div>
+      <div class="pt-card" data-i="1"><span class="pt-key">2</span><b></b><p></p><button class="pt-re">X 刷新</button></div>
+    </div>
+  </div>
+
   <script src="js/lib/postprocessing/EffectComposer.js"></script>
   <script src="js/lib/postprocessing/RenderPass.js"></script>
   <script src="js/lib/postprocessing/ShaderPass.js"></script>

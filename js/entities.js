@@ -17,6 +17,7 @@
       speed: 3.2, respawnT: 0, flash: 0, hurt: 0, dead: false, infected: false,
       kills: 0, deaths: 0, headshots: 0, dmgDealt: 0, deathAnim: 0,
       stunT: 0, crouchT: 0, crouch: false, jumpT: 0, aiT: 0, strafeT: 0,
+      shieldT: 0, shieldCd: 0, noRespawn: false, role: '',
       // 战术状态：反应延迟 / 点射停顿 / 掩体躲避 / 侧翼包抄 / 脚步累计
       reactT: 0, burstLeft: 0, pauseT: 0, hideT: 0, tacCd: 0, cover: null,
       flankDir: 0, flankT: 0, stepAcc: 0, _lastTarget: null,
@@ -127,6 +128,7 @@
     for (let p = 0; p < w.pellets; p++) {
       if (Math.random() < acc) {
         let dmg = w.dmg;
+        if (w.hidden && (target.kind === 'zombie' || target.kind === 'terminator')) dmg *= 1.7;
         if (Math.random() < 0.15) { dmg *= 1.8; bot._hsPending = true; } // bot 偶发爆头
         applyDamage(target, dmg, bot, G);
         bot._hsPending = false;
@@ -137,6 +139,15 @@
   /* 统一伤害入口 */
   function applyDamage(target, dmg, src, G) {
     if (!target || target.dead) return;
+    // 终结者护盾：开启时伤害大幅降低
+    if (target.kind === 'terminator' && target.shieldT > 0) dmg *= 0.32;
+    // 幽灵方潜能：硬化躯体 / 终结者的恩赐（玩家为幽灵时）
+    if (target === G.player && G.player.infected) {
+      if (G._zHard) dmg *= G._zHard;
+      if (G._zShield && G._pShieldT > 0) dmg *= 0.5;
+    }
+    // 敌方 bot 潜能成长
+    if (target !== G.player && G._botPotBuff && (target.kind === 'zombie' || target.kind === 'terminator')) dmg *= (1 - G._botPotBuff);
     if (target === G.player && (G.player.armor || 0) > 0) {
       const absorb = Math.min(G.player.armor, Math.ceil(dmg * 0.5));
       G.player.armor -= absorb;
@@ -173,6 +184,8 @@
 
   /* 重生 */
   function respawn(bot, G) {
+    // 猎手近战彻底击杀的幽灵不再复活（CF 终结者规则）
+    if (bot.noRespawn) return;
     const spawns = G.spawns || [];
     const s = NS.pick(spawns[bot.team] || spawns.b || [{ x: 2, y: 2 }]);
     bot.x = s.x + NS.rnd(-0.5, 0.5); bot.y = s.y + NS.rnd(-0.5, 0.5);
@@ -180,7 +193,12 @@
     bot.reloadT = 0; bot.cooldown = 0; bot.deathAnim = 0;
     bot.reactT = 0; bot.burstLeft = 0; bot.pauseT = 0; bot.hideT = 0; bot.tacCd = 0; bot.cover = null;
     bot.flankT = 0; bot.stepAcc = 0; bot._lastTarget = null; bot._px = undefined; bot._py = undefined;
-    if (bot.kind === 'soldier') bot.weapon = pickWeapon(NS.pick(['rifle', 'smg', 'shotgun', 'mg', 'pistol']), Math.random() < 0.3 ? 2 : 0);
+    // 根因修复：此前无条件随机发枪，刀战 Bot 重生后拿枪射击
+    if (G.cfg.meleeOnly) bot.weapon = 'knife';
+    else if (bot.kind === 'hunter') bot.weapon = 'hunter_blade';
+    else if (bot.kind === 'ultimate') bot.weapon = 'ultimate_blade';
+    else if (bot.kind === 'zombie' || bot.kind === 'terminator') bot.weapon = 'knife';
+    else if (bot.kind === 'soldier') bot.weapon = pickWeapon(NS.pick(['rifle', 'smg', 'shotgun', 'mg', 'pistol']), Math.random() < 0.3 ? 2 : 0);
   }
 
   /* AI 主更新 */
@@ -208,24 +226,33 @@
         if (bot.respawnT <= 0 && G.allowRespawn) respawn(bot, G);
         continue;
       }
-      // 僵尸：近身感染
-      if (bot.kind === 'zombie') {
+      // 幽灵 / 终结者：近身感染
+      if (bot.kind === 'zombie' || bot.kind === 'terminator') {
+        const term = bot.kind === 'terminator';
+        if (term) {
+          // 终结者周期性护盾（可被持续火力磨穿，护盾期间伤害仅 32%）
+          bot.shieldCd = (bot.shieldCd || 0) - dt;
+          if (bot.shieldCd <= 0) { bot.shieldT = 4.5; bot.shieldCd = 14 * (G._zCd || 1); }
+          if (bot.shieldT > 0) bot.shieldT -= dt;
+        }
         const t = nearestEnemy(bot, G);
         if (t) {
           const d = NS.dist(bot.x, bot.y, t.x, t.y);
-          bot.speed = 3.6 + (bot.hp < 40 ? 0.6 : 0);
-          if (d < 1.3) {
+          bot.speed = (term ? 3.0 : 3.6) + (bot.hp < 40 ? 0.6 : 0);
+          const reach = term ? 1.75 : 1.3;
+          if (d < reach) {
             if (bot.cooldown <= 0) {
-              bot.cooldown = 0.8;
+              bot.cooldown = term ? 0.65 : 0.8;
               bot.flash = 0.1;
-              if (t === G.player) { applyDamage(t, 18, bot, G); if (G.onInfect) G.onInfect(bot); }
-              else { applyDamage(t, 22, bot, G); if (G.onBotInfect) G.onBotInfect(bot, t); }
+              const dmg = (term ? 26 : 18) * (G._botPotBuff ? 1 + G._botPotBuff * 2 : 1);
+              if (t === G.player) { applyDamage(t, dmg, bot, G); if (G.onInfect) G.onInfect(bot); }
+              else { applyDamage(t, dmg + 4, bot, G); if (G.onBotInfect) G.onBotInfect(bot, t); }
               NS.Audio.zombie(d);
             }
           } else {
             // 追击：距离近时冲刺，并带蛇形走位（更难被点射命中）
             const near = d < 5.5;
-            bot.speed = (near ? 4.4 : 3.6) + (bot.hp < 40 ? 0.6 : 0);
+            bot.speed = (near ? (term ? 3.8 : 4.4) : (term ? 3.0 : 3.6)) + (bot.hp < 40 ? 0.6 : 0);
             const zig = near ? Math.sin(performance.now() / 240 + (bot.id.charCodeAt(bot.id.length - 1) || 0)) * 0.7 : 0;
             moveToward(bot, t.x + Math.cos(bot.ang + Math.PI / 2) * zig, t.y + Math.sin(bot.ang + Math.PI / 2) * zig, dt);
             if (Math.random() < dt * 0.3) NS.Audio.zombie(d);

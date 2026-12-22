@@ -1501,4 +1501,37 @@
     layer.appendChild(el);
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 760);
   };
+
+  /* 生化潜能：二选一面板（点击卡片或按 1/2 选择，Z/X 刷新） */
+  UI.showPotential = function (p, side) {
+    const el = $('potential-panel'); if (!el) return;
+    const stage = $('pt-stage'); if (stage) stage.textContent = '第 ' + Math.min(4, p.step) + ' / 4 次 · ' + (side === 'zombie' ? '幽灵潜能' : '人类潜能');
+    const rf = $('pt-refresh'); if (rf) rf.textContent = p.refreshes;
+    const cards = el.querySelectorAll('.pt-card');
+    for (let i = 0; i < cards.length; i++) {
+      const c = p.choices[i], card = cards[i];
+      if (!c) continue;
+      const b = card.querySelector('b'), t = card.querySelector('p');
+      if (b) b.textContent = c.name;
+      if (t) t.textContent = c.desc;
+      card.dataset.pid = c.id;
+    }
+    el.style.display = 'block';
+  };
+  UI.hidePotential = function () { const el = $('potential-panel'); if (el) el.style.display = 'none'; };
+  (function bindPotential() {
+    const bind = () => {
+      const el = $('potential-panel'); if (!el || el.dataset.bound) return;
+      el.dataset.bound = '1';
+      el.querySelectorAll('.pt-card').forEach(card => {
+        card.addEventListener('click', e => {
+          if (e.target.classList.contains('pt-re')) return;
+          NS.Modes.choosePotential(Number(card.dataset.i));
+        });
+        const re = card.querySelector('.pt-re');
+        if (re) re.addEventListener('click', e => { e.stopPropagation(); NS.Modes.refreshPotential(Number(card.dataset.i)); });
+      });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+  })();
 })();

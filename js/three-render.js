@@ -616,7 +616,7 @@
   /* ---------- 角色实例 ---------- */
   // 头顶阵营标记：蓝队/红队发光菱形（CF 式敌我辨识，加大 + 始终置顶可见）
   function addTeamMarker(root, team, kind, height) {
-    const col = kind === 'zombie' ? 0xff2211 : (team === 'a' ? 0x3f9bff : 0xff3f38);
+    const col = kind === 'terminator' ? 0x59a8ff : kind === 'ultimate' ? 0xff5a3c : kind === 'hunter' ? 0xffd45a : kind === 'zombie' ? 0xff2211 : (team === 'a' ? 0x3f9bff : 0xff3f38);
     let h = height ? height + 0.22 : 0;
     if (!h) { root.updateMatrixWorld(true); const box = new T.Box3().setFromObject(root); h = box.max.y + 0.22; }
     const geo = new T.OctahedronGeometry(0.125);
@@ -656,14 +656,14 @@
     sp.userData.lastKey = key;
     const c = sp.userData.canvas, g = c.getContext('2d');
     g.clearRect(0, 0, c.width, c.height);
-    const ally = bot.team === 'a' && bot.kind !== 'zombie';
-    const col = bot.kind === 'zombie' ? '#8cf24d' : (ally ? '#7cc0ff' : '#ff6a5a');
+    const ally = bot.team === 'a' && bot.kind !== 'zombie' && bot.kind !== 'terminator';
+    const col = bot.kind === 'terminator' ? '#6ab6ff' : bot.kind === 'ultimate' ? '#ff8a5a' : bot.kind === 'hunter' ? '#ffd45a' : bot.kind === 'zombie' ? '#8cf24d' : (ally ? '#7cc0ff' : '#ff6a5a');
     g.font = 'bold 30px "Microsoft YaHei", Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,0.88)'; g.strokeText(bot.name || '敌人', 128, 24);
     g.fillStyle = col; g.fillText(bot.name || '敌人', 128, 24);
     const pct = Math.max(0, Math.min(1, (bot.hp || 0) / (bot.maxHp || 100)));
     g.fillStyle = 'rgba(0,0,0,0.72)'; g.fillRect(26, 48, 204, 16);
-    g.fillStyle = bot.kind === 'zombie' ? '#7de04d' : (ally ? '#3d9bff' : '#ff3d33');
+    g.fillStyle = bot.kind === 'terminator' ? '#4d9de8' : bot.kind === 'ultimate' ? '#ff5a3c' : bot.kind === 'hunter' ? '#ffc850' : bot.kind === 'zombie' ? '#7de04d' : (ally ? '#3d9bff' : '#ff3d33');
     g.fillRect(29, 51, 198 * pct, 10);
     g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 2; g.strokeRect(26, 48, 204, 16);
     sp.userData.tex.needsUpdate = true;
@@ -698,24 +698,45 @@
     scene.add(rigRoot);
     return { root: rigRoot, isGltf: true, rigged: true, rig: rig, metrics: mt, kind: bot.kind, team: bot.team, muzzle: mf, nameTag: nameTag };
   }
+  // 生化角色识别：终结者蓝化 + 护盾球；猎手/终极猎手发光双刃
+  function addRoleDecor(root, bot) {
+    const k = bot.kind;
+    if (k === 'terminator') {
+      root.traverse(o => {
+        if (o.isMesh && o.material && o.material.color) o.material.color.lerp(new T.Color(0x2f74d8), 0.5);
+      });
+      const sh = new T.Mesh(new T.SphereGeometry(0.98, 16, 12), new T.MeshBasicMaterial({ color: 0x69baff, transparent: true, opacity: 0.15, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending }));
+      sh.position.y = 1.0; sh.visible = false; root.add(sh); root.userData.shieldMesh = sh;
+    } else if (k === 'hunter' || k === 'ultimate') {
+      const col = k === 'ultimate' ? 0xff5a3c : 0xffd45a;
+      const bladeMat = new T.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.8 });
+      for (const sd of [-1, 1]) {
+        const blade = new T.Mesh(new T.BoxGeometry(0.045, 0.66, 0.075), bladeMat);
+        blade.position.set(-0.44, 0.98, sd * 0.16); blade.rotation.z = -0.5; root.add(blade);
+      }
+    }
+  }
   function buildParts(bot) {
     const glb = NS.Models3D.soldierGltf;
-    if (bot.kind === 'zombie' && glb) {
-      // 僵尸 = 写实军人 GLB 的"感染化"变体（真人感，非卡通怪物）
+    if ((bot.kind === 'zombie' || bot.kind === 'terminator') && glb) {
+      // 僵尸 / 终结者 = 写实军人 GLB 的"感染化"变体（真人感，非卡通怪物）
       const clone = glb.clone(true);
       if (NS.Models3D.stylizeZombie) NS.Models3D.stylizeZombie(clone, bot.id || 'zombie');
+      addRoleDecor(clone, bot);
       return finishGltfChar(clone, bot);
     }
     if (glb) {
-      // 士兵：写实军人 GLB + 个体差异化（体型/肤色/护目镜/头盔带/肩甲/背包/臂章）
+      // 士兵 / 猎手：写实军人 GLB + 个体差异化（体型/肤色/护目镜/头盔带/肩甲/背包/臂章）
       const clone = glb.clone(true);
       if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier', bot.team);
+      addRoleDecor(clone, bot);
       return finishGltfChar(clone, bot);
     }
     // GLB 尚未加载完成时的临时几何体兜底
-    if (bot.kind === 'zombie') {
+    if (bot.kind === 'zombie' || bot.kind === 'terminator') {
       const p = NS.Models3D.buildZombie();
-      addTeamMarker(p.root, bot.team, 'zombie');
+      addTeamMarker(p.root, bot.team, bot.kind);
+      addRoleDecor(p.root, bot);
       scene.add(p.root);
       return p;
     }
@@ -1054,7 +1075,8 @@
         continue;
       }
       m.visible = true;
-      const isZ = bot.kind === 'zombie';
+      const isZ = bot.kind === 'zombie' || bot.kind === 'terminator';
+      if (m.userData.shieldMesh) m.userData.shieldMesh.visible = bot.shieldT > 0;
       // 移动速度（单位/秒）→ 驱动步态
       const spd = Math.hypot(bot.x - c.lastX, bot.y - c.lastY) / Math.max(0.001, dt);
       const moving = spd > 0.3;
@@ -1170,7 +1192,7 @@
     for (const pk of G.pickups || []) {
       if (!pk._mesh) {
         const g = new T.Group();
-        const col = pk.type === 'ammo' ? 0xe0a030 : pk.type === 'med' ? 0x3fbf5a : 0x4a9fe0;
+        const col = pk.type === 'ammo' ? 0xe0a030 : pk.type === 'med' ? 0x3fbf5a : pk.type === 'hunter' ? 0x59b8ff : pk.type === 'ultimate' ? 0xff5a3c : 0x4a9fe0;
         const box = new T.Mesh(new T.BoxGeometry(0.44, 0.28, 0.32), new T.MeshStandardMaterial({ color: col, roughness: 0.48, metalness: 0.3, emissive: new T.Color(col), emissiveIntensity: 0.4 }));
         box.castShadow = true; g.add(box);
         const band = new T.Mesh(new T.BoxGeometry(0.46, 0.07, 0.34), new T.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.6, metalness: 0.3 }));

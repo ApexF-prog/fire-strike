@@ -350,8 +350,9 @@
   const MODES = {
     tdm: { id: 'tdm', name: '团队竞技', desc: '两方对垒，率先达到目标击杀数的一方获胜。', icon: '⚔', team: true, goal: 'kill', goalVal: 20 },
     ffa: { id: 'ffa', name: '个人竞技', desc: '全员混战，无队友，击杀最多者获胜。', icon: '⌖', team: false, goal: 'kill', goalVal: 20 },
-    knife: { id: 'knife', name: '刀战', desc: '仅限近战武器，白刃相接，先到目标击杀获胜。', icon: '†', team: false, goal: 'kill', goalVal: 15, meleeOnly: true },
-    zombie: { id: 'zombie', name: '生化模式', desc: '人类 vs 生化幽灵。被感染则化为幽灵，坚持到时间结束或消灭全部幽灵。', icon: '☠', team: true, goal: 'survive', goalVal: 120, zombie: true },
+    knife: { id: 'knife', name: '刀战', desc: '全程只能用刀：左键轻击、右键重击，先到目标击杀获胜。', icon: '†', team: false, goal: 'kill', goalVal: 15, meleeOnly: true },
+    zombie: { id: 'zombie', name: '生化模式', desc: '多人终结者：多人类对抗多幽灵，幽灵方有终结者，人类可变幽灵猎手、终极猎手。', icon: '☠', team: true, goal: 'survive', goalVal: 180, zombie: true },
+    potential: { id: 'potential', name: '生化潜能', desc: '沿用多人终结者规则，每 30 秒二选一潜能，每回合最多 4 次，第 4 次靠战斗经验解锁。', icon: '✦', team: true, goal: 'survive', goalVal: 180, zombie: true, potential: true },
     rank: { id: 'rank', name: '排位模式', desc: '积分排位，胜负影响段位，冲击王者之巅。', icon: '♛', team: true, goal: 'kill', goalVal: 15, ranked: true },
     bomb: { id: 'bomb', name: '爆破模式', desc: '进攻方安放 C4，防守方拆解，回合制对决。', icon: '☢', team: true, goal: 'bomb', bomb: true },
   };
@@ -602,6 +603,9 @@
   DECOS.forEach(d => { decoMap[d.id] = d; });
 
   const wb = buildWeapons();
+  // 生化模式专属近战：只放进武器字典供战斗/渲染使用，不进商店列表
+  wb.map.hunter_blade = { id: 'hunter_blade', name: '幽灵猎手·双刃', cat: 'melee', rarity: 3, dmg: 140, rpm: 150, mag: 0, reload: 0, spread: 0, range: 2.1, pellets: 1, move: 1.08, auto: false, skills: [], isHero: true, hidden: true, desc: '对幽灵造成额外伤害，近身击杀可彻底消灭幽灵。' };
+  wb.map.ultimate_blade = { id: 'ultimate_blade', name: '终极猎手·绯刃', cat: 'melee', rarity: 3, dmg: 300, rpm: 165, mag: 0, reload: 0, spread: 0, range: 2.4, pellets: 1, move: 1.12, auto: false, skills: [], isHero: true, hidden: true, desc: '轻击横扫、重击斩杀，按 G 释放四连斩。' };
   Object.assign(NS, {
     RARITY, SKILLS, CAT_BASE, CAT_ORDER,
     weaponList: wb.list, weapons: wb.map,

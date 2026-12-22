@@ -1364,3 +1364,35 @@ button { font-family: inherit; cursor: pointer; border: none; outline: none; }
 #topbar .tb-side b { display: inline-block; }
 #score-a.bump, #score-b.bump { animation: scoreBump 0.36s ease-out; }
 @keyframes scoreBump { 0% { transform: scale(1.65); color: #fff3c4; text-shadow: 0 0 18px rgba(255,205,90,0.95); } 100% { transform: scale(1); } }
+
+/* ============ 第十轮：刀战提示 / 生化潜能面板 ============ */
+#melee-hint { position: absolute; left: 50%; bottom: 15%; transform: translateX(-50%);
+  padding: 5px 16px; border: 1px solid rgba(255,205,110,0.4); border-radius: 3px;
+  background: rgba(10,14,20,0.66); color: #ffd98a; font-size: 14px; font-weight: 700; letter-spacing: 1px;
+  text-shadow: 0 1px 3px #000; pointer-events: none; }
+#weapon-bar.melee-lock .wb-slot:not([data-slot="melee"]) { opacity: 0.32; filter: grayscale(0.85); }
+#weapon-bar.melee-lock .wb-slot[data-slot="melee"] { outline: 1px solid rgba(255,205,110,0.65); }
+
+#potential-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 90;
+  width: 640px; max-width: 94vw; padding: 20px 22px 22px;
+  background: linear-gradient(180deg, rgba(14,22,32,0.98), rgba(8,12,18,0.98));
+  border: 1px solid rgba(120,190,255,0.38); border-top: 3px solid #63a9ff; border-radius: 6px;
+  box-shadow: 0 22px 70px rgba(0,0,0,0.8), inset 0 0 40px rgba(40,90,150,0.1); color: #dce9f7; }
+#potential-panel .pt-head { display: flex; justify-content: space-between; align-items: baseline;
+  border-bottom: 1px solid rgba(130,180,230,0.22); padding-bottom: 10px; margin-bottom: 8px; }
+#potential-panel .pt-head b { font-size: 24px; letter-spacing: 6px; color: #a9d4ff; text-shadow: 0 0 14px rgba(90,160,255,0.5); }
+#potential-panel .pt-head span { font-size: 13px; color: #ffd98a; letter-spacing: 1px; }
+#potential-panel .pt-sub { font-size: 12.5px; color: #8fa8c0; margin-bottom: 15px; }
+#potential-panel .pt-sub span { color: #ffd98a; font-weight: 700; }
+#potential-panel .pt-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+#potential-panel .pt-card { position: relative; min-height: 142px; padding: 16px 14px 14px;
+  background: linear-gradient(160deg, rgba(34,54,76,0.92), rgba(16,24,36,0.92));
+  border: 1px solid rgba(120,180,240,0.34); border-radius: 4px; cursor: pointer; transition: transform .12s, border-color .12s; }
+#potential-panel .pt-card:hover { transform: translateY(-3px); border-color: #7fc4ff; }
+#potential-panel .pt-card .pt-key { position: absolute; right: 10px; top: 9px; width: 22px; height: 22px;
+  line-height: 22px; text-align: center; border-radius: 3px; background: #4d86c8; color: #fff; font-weight: 800; font-size: 13px; }
+#potential-panel .pt-card b { display: block; font-size: 19px; color: #ffdb8a; letter-spacing: 2px; margin-bottom: 10px; }
+#potential-panel .pt-card p { margin: 0; font-size: 13px; line-height: 1.65; color: #c6d8ea; }
+#potential-panel .pt-card .pt-re { position: absolute; left: 14px; bottom: 10px; padding: 3px 9px;
+  font-size: 11px; color: #9dc6ef; background: rgba(20,36,54,0.9); border: 1px solid rgba(120,180,240,0.34); border-radius: 3px; cursor: pointer; }
+#potential-panel .pt-card .pt-re:hover { color: #fff; border-color: #7fc4ff; }
