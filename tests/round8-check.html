@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;bottom:8px;color:#0f0;font:12px monospace;z-index:9;background:rgba(0,0,0,0.75);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st');
+  var logs = [];
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    var canvas = document.getElementById('game');
+    NS.Render3D.init(canvas);
+    NS.Models3D.loadSoldierGltf('', function () {
+      var maps = ['dust', 'factory', 'lab', 'ship', 'festival'];
+      var seen = {};
+      for (var i = 0; i < maps.length; i++) {
+        var mid = maps[i];
+        NS.Modes.setup('tdm', mid);
+        var G = NS.G;
+        NS.Render3D.loadWorld(G);
+        for (var k = 0; k < 3; k++) NS.Render3D.frame(G, 0.016);
+        var s = NS.Render3D.stats();
+        seen[mid] = s.sun + '/' + s.exposure;
+        st(mid + ': calls=' + s.calls + ' tris=' + s.tris + ' sun=#' + s.sun.toString(16) + ' I=' + s.sunI.toFixed(2) + ' exp=' + s.exposure + ' fog=' + s.fogNear + '-' + s.fogFar + ' cloudDome=' + s.clouds + ' bloom=' + s.bloom);
+      }
+      var uniq = {}; for (var m in seen) uniq[seen[m]] = 1;
+      st('atmos-distinct=' + Object.keys(uniq).length + '/5');
+      // 伤害飘字 DOM 验证
+      try {
+        NS.UI.floatDamage(56, true); NS.UI.floatDamage(37, false);
+        var layer = document.getElementById('dmg-layer');
+        st('dmg-nums=' + layer.children.length + ' head=' + (layer.children[0] && layer.children[0].className));
+      } catch (e2) { st('DMG ERR: ' + e2.message); }
+      st('DONE');
+      document.title = 'DONE';
+    });
+  } catch (e) { st('INIT ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); document.title = 'DONE'; }
+</script>
+</body></html>

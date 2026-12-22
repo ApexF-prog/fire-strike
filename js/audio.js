@@ -167,12 +167,14 @@
     A._blip(2450, 0.06, 0.14, 'triangle');
     A._blip(3300, 0.09, 0.1, 'sine', 0.012);
   };
-  A.footstep = function () {
+  A.footstep = function (dist) {
     if (!A.ctx || !A.enabled) return;
     const ctx = A.ctx, t0 = ctx.currentTime;
+    // 可选距离参数：Bot 脚步按距离衰减（玩家自身不传，音量不变）
+    const att = 1 / (1 + (dist || 0) * 0.22);
     const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, 0.07);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380 + Math.random() * 220;
-    const g = ctx.createGain(); env(g, t0, 0.004, 0.16, 0.06);
+    const g = ctx.createGain(); env(g, t0, 0.004, 0.16 * att, 0.06);
     src.connect(lp); lp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.08);
   };
   A.jump = function () { A._blip(300, 0.08, 0.15, 'triangle'); };
@@ -244,6 +246,7 @@
   /* 背景音乐：原创 CF 风格合成配乐（WebAudio 精确调度，不使用任何受版权保护的原曲）
    *  lobby  — 史诗大厅主题：慢速战鼓 + 铺底合成弦乐 + 拨弦琶音 + 英雄旋律（D 小调）
    *  battle — 战斗主题：132BPM 驱动鼓组 + 16 分贝斯 + 金属和弦切音 + 电子主音
+   *  zombie — 生化主题：108BPM 低沉心跳鼓 + 半音/三全音不安旋律 + 厚重铺底
    * ============================================================ */
   A.playMusic = function (mood) {
     A.stopMusic();
@@ -252,12 +255,13 @@
     const out = ctx.createGain();
     out.gain.value = 0.0001;
     out.connect(A.master);
-    const isBattle = mood === 'battle';
-    out.gain.linearRampToValueAtTime(isBattle ? 0.22 : 0.18, ctx.currentTime + 1.2);
+    const isZombie = mood === 'zombie';
+    const isBattle = mood === 'battle' || isZombie;
+    out.gain.linearRampToValueAtTime(isZombie ? 0.24 : isBattle ? 0.22 : 0.18, ctx.currentTime + 1.2);
     // 并联延迟：制造空间与余韵
-    const delay = ctx.createDelay(1.5); delay.delayTime.value = isBattle ? 0.21 : 0.31;
-    const fb = ctx.createGain(); fb.gain.value = isBattle ? 0.26 : 0.36;
-    const wet = ctx.createGain(); wet.gain.value = 0.3;
+    const delay = ctx.createDelay(1.5); delay.delayTime.value = isZombie ? 0.27 : isBattle ? 0.21 : 0.31;
+    const fb = ctx.createGain(); fb.gain.value = isZombie ? 0.42 : isBattle ? 0.26 : 0.36;
+    const wet = ctx.createGain(); wet.gain.value = isZombie ? 0.36 : 0.3;
     delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(out);
     const st = { gain: out, delay: delay, timer: null, mood: mood, next: 0, step: 0 };
     A._music = st;
@@ -322,7 +326,7 @@
       for (let i = 0; i < freqs.length; i++) {
         for (const det of [-6, 6]) {
           const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freqs[i]; o.detune.value = det;
-          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isBattle ? 1500 : 1100; lp.Q.value = 0.6;
+          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isZombie ? 720 : isBattle ? 1500 : 1100; lp.Q.value = 0.6;
           const g = ctx.createGain(); fade(g, t, isBattle ? 0.05 : 0.35, v, Math.max(0, dur - 0.5), 0.6);
           o.connect(lp); lp.connect(g); g.connect(out); g.connect(delay);
           o.start(t); o.stop(t + dur + 0.8);
@@ -340,7 +344,7 @@
     function lead(t, f, dur, v) {
       const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
       const o2 = ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = f * 1.005;
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isBattle ? 2600 : 2000; lp.Q.value = 1.2;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isZombie ? 1500 : isBattle ? 2600 : 2000; lp.Q.value = 1.2;
       const g = ctx.createGain(); fade(g, t, 0.02, v, Math.max(0, dur - 0.1), 0.12);
       const lfo = ctx.createOscillator(); lfo.frequency.value = 5.4; const lg = ctx.createGain(); lg.gain.value = f * 0.006;
       lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(t + dur + 0.2);
@@ -365,6 +369,7 @@
     const Am = { root: 33, notes: [45, 52, 57, 61] };
     const lobbyChords = [Dm, Dm, Bb, Bb, F, F, C, C];
     const battleChords = [Dm, Dm, Bb, C, Dm, F, Bb, Am];
+    const zombieChords = [Dm, Dm, Bb, Am, Dm, Dm, Bb, C];
     const lobbyLead = [
       [0, 0, 69, 6], [0, 6, 65, 4], [0, 10, 64, 6],
       [1, 0, 62, 8], [1, 8, 64, 4], [1, 12, 65, 4],
@@ -385,11 +390,22 @@
       [6, 0, 70, 3], [6, 3, 69, 3], [6, 6, 65, 4], [6, 10, 62, 5],
       [7, 0, 64, 3], [7, 3, 67, 3], [7, 6, 69, 6],
     ];
-    const bpm = isBattle ? 132 : 96;
+    // 生化主题旋律：长音 + 半音/三全音下行，营造压迫不安感
+    const zombieLead = [
+      [0, 0, 62, 10], [0, 10, 63, 4],
+      [1, 0, 62, 6], [1, 6, 65, 8],
+      [2, 0, 67, 6], [2, 6, 65, 4], [2, 10, 63, 6],
+      [3, 0, 62, 12],
+      [4, 0, 69, 6], [4, 6, 68, 4], [4, 10, 65, 6],
+      [5, 0, 63, 8], [5, 8, 62, 8],
+      [6, 0, 70, 4], [6, 4, 69, 4], [6, 8, 65, 4], [6, 12, 63, 4],
+      [7, 0, 62, 12],
+    ];
+    const bpm = isZombie ? 108 : isBattle ? 132 : 96;
     const stepDur = 60 / bpm / 4;
     const totalSteps = 16 * 8;
-    const leadScore = isBattle ? battleLead : lobbyLead;
-    const chords = isBattle ? battleChords : lobbyChords;
+    const leadScore = isZombie ? zombieLead : isBattle ? battleLead : lobbyLead;
+    const chords = isZombie ? zombieChords : isBattle ? battleChords : lobbyChords;
     st.next = ctx.currentTime + 0.12;
     st.step = 0;
     function sched() {
@@ -400,11 +416,21 @@
         const bar = Math.floor(step / 16) % 8, s2 = step % 16;
         const ch = chords[bar];
         if (s2 === 0) {
-          pad(t, ch.notes.map(midi), totalSteps / 8 * stepDur * 0.98, isBattle ? 0.022 : 0.03);
-          if (isBattle && bar % 4 === 0) crash(t, 0.12);
-          if (!isBattle && (bar === 0 || bar === 4)) { crash(t, 0.08); kick(t, 0.55); }
+          pad(t, ch.notes.map(midi), totalSteps / 8 * stepDur * 0.98, isZombie ? 0.036 : isBattle ? 0.022 : 0.03);
+          if ((isBattle || isZombie) && bar % 4 === 0) crash(t, isZombie ? 0.09 : 0.12);
+          if (!isBattle && !isZombie && (bar === 0 || bar === 4)) { crash(t, 0.08); kick(t, 0.55); }
         }
-        if (isBattle) {
+        if (isZombie) {
+          // 生化：四拍心跳底鼓 + 军鼓 + 低音铺底 + 长音主旋律，行进感更沉重
+          if (s2 % 4 === 0) kick(t, s2 === 0 ? 0.66 : 0.56);
+          if (s2 === 4 || s2 === 12) snare(t, 0.3);
+          if (s2 % 2 === 0) hat(t, s2 % 4 === 0 ? 0.1 : 0.065, false);
+          if (s2 === 14 && bar % 2 === 1) hat(t, 0.1, true);
+          if (s2 >= 8 && (bar === 3 || bar === 7)) tom(t, s2 % 2 ? 96 : 78, 0.32);
+          if (s2 % 2 === 0) bass(t, midi(ch.root + ((s2 % 8 === 6) ? 12 : 0)), stepDur * 1.9, 0.24);
+          if (s2 === 0 || s2 === 8) stab(t, ch.notes.map(n => midi(n + 12)), 0.22, 0.032);
+          for (const n of leadScore) if (n[0] === bar && n[1] === s2) lead(t, midi(n[2]), n[3] * stepDur * 0.92, 0.048);
+        } else if (isBattle) {
           if (s2 === 0 || s2 === 4 || s2 === 8 || s2 === 12) kick(t, 0.62);
           if (s2 === 6 || s2 === 14) kick(t, 0.42);
           if (s2 === 4 || s2 === 12) snare(t, 0.34);
@@ -433,6 +459,12 @@
     }
     st.timer = setInterval(sched, 30);
     sched();
+  };
+  /* 音乐强度：紧张阶段（C4 倒计时/回合最后 15 秒）提升配乐音量，平稳/大厅保持基准 */
+  A.setMusicEnergy = function (v) {
+    const m = A._music;
+    if (!m || !A.ctx || !m.gain) return;
+    try { m.gain.gain.setTargetAtTime(v, A.ctx.currentTime, 0.35); } catch (e) {}
   };
   A.stopMusic = function () {
     const m = A._music; if (!m) return;
@@ -476,10 +508,21 @@
     src.connect(bp); bp.connect(g); g.connect(A.sfxGain); src.start(t0); src.stop(t0 + 0.85);
   };
 
-  /* 战场环境音：风声底噪 + 远处零星交火 / 爆炸（始终很轻，只做氛围） */
-  A.ambientStart = function () {
+  /* 战场环境音：分地图氛围（风声底噪 + 远处零星交火）+ 场景低频底噪（工厂/生化基地/货轮）
+   *  dust 沙漠：干风 + 远枪声；factory 工厂：机械低鸣 + 低沉回响；lab 生化基地：电流嗡鸣 + 指示灯滴答
+   *  ship 货轮：海浪起伏 + 远处狙击；festival 新春广场：微风 + 零星步枪（始终很轻，只做氛围） */
+  const AMB_PRESETS = {
+    dust: { wind: 320, q: 0.6, windVol: 0.55, hum: 0, humF: 0, kinds: ['rifle', 'rifle', 'smg', 'sniper', 'mg'], farVol: 0.32, gap: [3200, 5200] },
+    factory: { wind: 170, q: 0.85, windVol: 0.42, hum: 55, humF: 110, kinds: ['rifle', 'mg', 'smg', 'rifle', 'sniper'], farVol: 0.3, gap: [3000, 4800] },
+    lab: { wind: 120, q: 1.3, windVol: 0.3, hum: 50, humF: 150, kinds: ['smg', 'rifle', 'pistol', 'smg'], farVol: 0.26, gap: [3400, 5400] },
+    ship: { wind: 430, q: 0.38, windVol: 0.62, hum: 44, humF: 66, kinds: ['sniper', 'rifle', 'smg', 'mg'], farVol: 0.3, gap: [3600, 6000], swell: true },
+    festival: { wind: 240, q: 0.5, windVol: 0.38, hum: 0, humF: 0, kinds: ['rifle', 'smg', 'pistol', 'shotgun'], farVol: 0.28, gap: [3200, 5000] },
+  };
+  A.AMB_PRESETS = AMB_PRESETS;
+  A.ambientStart = function (mapId) {
     if (!A.ctx || !A.enabled || A._amb) return;
     const ctx = A.ctx;
+    const pre = AMB_PRESETS[mapId] || AMB_PRESETS.dust;
     try {
       const g = ctx.createGain(); g.gain.value = 0.055; g.connect(A.master);
       // 风声：循环噪声 + 缓慢起伏的带通滤波
@@ -489,19 +532,44 @@
       let last = 0;
       for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = last * 0.96 + w * 0.04; d[i] = last * 3.2; }
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 320; bp.Q.value = 0.6;
-      const wg = ctx.createGain(); wg.gain.value = 0.55;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = pre.wind; bp.Q.value = pre.q;
+      const wg = ctx.createGain(); wg.gain.value = pre.windVol;
       src.connect(bp); bp.connect(wg); wg.connect(g); src.start();
-      const amb = { gain: g, src: src, timers: [], stopped: false };
+      const amb = { gain: g, src: src, timers: [], extras: [], stopped: false };
       A._amb = amb;
+      // 场景低频底噪（机械/电流/船体共鸣）：两枚三角波经低通，很轻
+      if (pre.hum) {
+        const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 210;
+        const hg = ctx.createGain(); hg.gain.value = 0.028; lp2.connect(hg); hg.connect(g);
+        for (const f of [pre.hum, pre.humF]) {
+          const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
+          o.connect(lp2); o.start(); amb.extras.push(o);
+        }
+        if (mapId === 'lab') {
+          // 生化基地：设备指示灯规律滴答 + 极慢调制
+          const lfo = ctx.createOscillator(); lfo.frequency.value = 0.12;
+          const lg = ctx.createGain(); lg.gain.value = 0.012; lfo.connect(lg); lg.connect(hg.gain); lfo.start(); amb.extras.push(lfo);
+          const beep = () => {
+            if (A._amb !== amb) return;
+            A._blip(1480, 0.05, 0.05, 'sine');
+            amb.timers.push(setTimeout(beep, 4200 + Math.random() * 3500));
+          };
+          amb.timers.push(setTimeout(beep, 2600));
+        }
+      }
+      // 货轮：海浪缓慢起伏（0.16Hz LFO 调制风声增益）
+      if (pre.swell) {
+        const lfo = ctx.createOscillator(); lfo.frequency.value = 0.16;
+        const lg = ctx.createGain(); lg.gain.value = 0.3; lfo.connect(lg); lg.connect(wg.gain); lfo.start(); amb.extras.push(lfo);
+      }
       // 远处交火：随机 3~8 秒一次，声源很远（低通 + 低音量）
       const farFire = () => {
         if (!A._amb || A._amb !== amb) return;
-        const kinds = ['rifle', 'rifle', 'smg', 'sniper', 'mg'];
+        const kinds = pre.kinds;
         const k = kinds[Math.floor(Math.random() * kinds.length)];
-        A.gunshot({ kind: k, dist: 22 + Math.random() * 20, vol: 0.32, pitch: (Math.random() * 2 - 1) * 3 });
+        A.gunshot({ kind: k, dist: 22 + Math.random() * 20, vol: pre.farVol, pitch: (Math.random() * 2 - 1) * 3 });
         if (Math.random() < 0.35) setTimeout(() => { if (A._amb === amb) A.gunshot({ kind: 'rifle', dist: 30, vol: 0.24, pitch: Math.random() * 3 }); }, 140 + Math.random() * 200);
-        amb.timers.push(setTimeout(farFire, 3200 + Math.random() * 5200));
+        amb.timers.push(setTimeout(farFire, pre.gap[0] + Math.random() * pre.gap[1]));
       };
       amb.timers.push(setTimeout(farFire, 1800 + Math.random() * 2000));
     } catch (e) { A._amb = null; }
@@ -510,6 +578,7 @@
     const amb = A._amb; if (!amb) return;
     A._amb = null;
     for (const t of amb.timers || []) clearTimeout(t);
+    for (const o of amb.extras || []) { try { o.stop(); } catch (e) {} }
     try { amb.src.stop(); } catch (e) {}
     try { amb.gain.disconnect(); } catch (e) {}
   };

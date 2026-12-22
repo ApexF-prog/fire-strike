@@ -196,7 +196,7 @@
     };
 
     NS.G = G;
-    NS.Audio.playMusic(cfg.zombie ? 'lobby' : 'battle');
+    NS.Audio.playMusic(cfg.zombie ? 'zombie' : 'battle');
     return G;
   };
   function Eco_inc(t, n) { NS.Eco.trackMission(t, n); NS.Eco.activityProgress(t, n); }
@@ -302,6 +302,8 @@
     P.hits = (P.hits || 0) + 1;
     if (isHead || isCrit) P.headshots = (P.headshots || 0) + 1;
     NS.Bots.applyDamage(hit, Math.round(dmg), P, G);
+    // 伤害飘字：命中敌方时在准星附近弹出伤害数字（爆头/暴击金色，端游式打击反馈）
+    if (NS.UI && NS.UI.floatDamage) NS.UI.floatDamage(Math.round(dmg), isHead || isCrit);
     P.damageDealt = (P.damageDealt || 0) + Math.round(dmg);
     if (w.skills && w.skills.includes('lifesteal')) P.hp = Math.min(P.maxHp, P.hp + Math.round(dmg * 0.08));
     G.hitmarker = 0.08; G.killMark = false;

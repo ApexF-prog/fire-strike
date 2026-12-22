@@ -22,6 +22,10 @@
   let muzzleFlame = null;  // 枪口外层火焰 sprite
   let muzzleLight = null;  // 枪口点光源
   let sunLight = null;     // 主方向光（太阳）
+  let hemiLight = null;    // 半球光（天空色/地面色）
+  let fillLight = null;    // 背光补光
+  let cloudDome = null;    // 飘动云层穹顶（缓慢旋转）
+  let cloudTex = null;
   let particles = [];      // 特效粒子
   let tracers = [];        // 曳光弹道
   let shells = [];         // 抛壳弹壳
@@ -70,6 +74,7 @@
     if (renderer) return;
     renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.info.autoReset = false; // 统计跨 pass 累计（见 R.frame 帧首 reset）
     renderer.setSize(canvas.clientWidth, canvas.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -83,10 +88,10 @@
     camera = new T.PerspectiveCamera(66, canvas.clientWidth / canvas.clientHeight, 0.1, 200);
     scene.add(camera); // 关键：让相机的子节点（枪模）进入场景图
 
-    /* ===== 光照系统（CF 级：太阳光 + 环境光 + 天空光，营造立体感与阴影层次） ===== */
+    /* ===== 光照系统（CF 级：太阳光 + 环境光 + 天空光，营造立体感与阴影层次；各图参数见 ATMOS） ===== */
     // 半球光：天空蓝 + 地面暖色，提供柔和的全局光照
-    const hemi = new T.HemisphereLight(0xbcd2ec, 0x3a342a, 0.34);
-    scene.add(hemi);
+    hemiLight = new T.HemisphereLight(0xbcd2ec, 0x3a342a, 0.34);
+    scene.add(hemiLight);
     // 环境光：补充暗部细节（较低，保留明暗对比）
     const amb = new T.AmbientLight(0xffffff, 0.03);
     scene.add(amb);
@@ -106,9 +111,9 @@
     sunLight.shadow.normalBias = 0.03;
     scene.add(sunLight);
     // 补光（反向柔光，避免背光面死黑）
-    const fill = new T.DirectionalLight(0x8ea6c4, 0.22);
-    fill.position.set(-14, 10, -8);
-    scene.add(fill);
+    fillLight = new T.DirectionalLight(0x8ea6c4, 0.22);
+    fillLight.position.set(-14, 10, -8);
+    scene.add(fillLight);
     // 环境贴图：给 PBR 金属材质提供微弱反射（保持暗调，避免过曝）
     try {
       const envC = document.createElement('canvas'); envC.width = 256; envC.height = 128;
@@ -201,22 +206,96 @@
     const s = new T.Sprite(m); s.scale.set(0.5, 0.5, 1); return s;
   }
 
+  /* ---------- 分地图大气参数（太阳色温/强度/方位、半球光、曝光、雾距、云量） ---------- */
+  const ATMOS = {
+    // 沙漠小镇：正午暖阳，通透高对比，薄云
+    dust: { sun: 0xffdfae, sunI: 2.4, sunPos: [24, 20, 14], hemiSky: 0xbcd2ec, hemiGround: 0x4a3b28, hemiI: 0.36, fill: 0x8ea6c4, fillI: 0.22, exposure: 1.04, fogNear: 24, fogFar: 112, clouds: 0.55, cloudTint: '#ffffff', sunX: 0.70, sunY: 0.40, sunGlow: 1.0 },
+    // 废弃工厂：阴天冷光，低角度侧逆光，雾更近更浓，云层密布
+    factory: { sun: 0xdfe6f0, sunI: 1.75, sunPos: [-18, 26, 10], hemiSky: 0x9fb2c8, hemiGround: 0x34302c, hemiI: 0.5, fill: 0x7c8ea6, fillI: 0.3, exposure: 0.98, fogNear: 18, fogFar: 92, clouds: 1.0, cloudTint: '#d2d9e2', sunX: 0.42, sunY: 0.34, sunGlow: 0.4 },
+    // 生化基地：冷青色调，幽暗潮湿，微光穿透
+    lab: { sun: 0xcfe9ee, sunI: 1.9, sunPos: [10, 22, -16], hemiSky: 0x9fc8d8, hemiGround: 0x1c2a2c, hemiI: 0.44, fill: 0x6fb0b8, fillI: 0.34, exposure: 1.0, fogNear: 20, fogFar: 100, clouds: 0.8, cloudTint: '#bcd6dc', sunX: 0.55, sunY: 0.36, sunGlow: 0.6 },
+    // 钢铁货轮：黄昏金色时刻，低角度暖橙侧光，长影
+    ship: { sun: 0xffb070, sunI: 2.7, sunPos: [30, 12, 18], hemiSky: 0xdfc0a4, hemiGround: 0x2c3038, hemiI: 0.32, fill: 0x7f97b8, fillI: 0.26, exposure: 1.08, fogNear: 26, fogFar: 120, clouds: 0.7, cloudTint: '#ffe2c2', sunX: 0.78, sunY: 0.47, sunGlow: 1.25 },
+    // 新春广场：暖金斜阳，红灯笼映衬暖调
+    festival: { sun: 0xffc78a, sunI: 2.45, sunPos: [-22, 16, 16], hemiSky: 0xe6c2a6, hemiGround: 0x3a2a20, hemiI: 0.36, fill: 0x8a9cc0, fillI: 0.24, exposure: 1.05, fogNear: 24, fogFar: 108, clouds: 0.6, cloudTint: '#ffe4c8', sunX: 0.28, sunY: 0.43, sunGlow: 1.0 },
+  };
+  R.ATMOS = ATMOS;
+  function applyAtmosphere(mapId) {
+    const a = ATMOS[mapId] || ATMOS.dust;
+    if (sunLight) { sunLight.color.setHex(a.sun); sunLight.intensity = a.sunI; sunLight.position.set(a.sunPos[0], a.sunPos[1], a.sunPos[2]); }
+    if (hemiLight) { hemiLight.color.setHex(a.hemiSky); hemiLight.groundColor.setHex(a.hemiGround); hemiLight.intensity = a.hemiI; }
+    if (fillLight) { fillLight.color.setHex(a.fill); fillLight.intensity = a.fillI; }
+    if (renderer) renderer.toneMappingExposure = a.exposure;
+    return a;
+  }
+  R.applyAtmosphere = applyAtmosphere;
+
+  // 飘动云层穹顶纹理：横向平铺的半透明云团（白→透明径向渐变叠加），叠加后整体染色
+  function makeCloudDomeTex(tint) {
+    const W = 1024, H = 256;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const rnd = NS.mulberry32 ? NS.mulberry32(20261222) : Math.random;
+    g.clearRect(0, 0, W, H);
+    for (let i = 0; i < 10; i++) {
+      const cx = rnd() * W, cy = H * (0.24 + rnd() * 0.34), sc = 60 + rnd() * 110, al = 0.12 + rnd() * 0.18;
+      for (const off of [-W, 0, W]) {
+        for (let k = 0; k < 7; k++) {
+          const px = cx + off + (k - 3) * sc * 0.34 + (rnd() - 0.5) * sc * 0.2;
+          const py = cy + Math.sin(k * 1.7 + i) * sc * 0.12;
+          const pr = sc * (0.34 + rnd() * 0.3);
+          const rg = g.createRadialGradient(px, py, 0, px, py, pr);
+          rg.addColorStop(0, 'rgba(255,255,255,' + al + ')');
+          rg.addColorStop(0.6, 'rgba(255,250,245,' + (al * 0.5) + ')');
+          rg.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = rg; g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
+        }
+      }
+    }
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = tint || '#ffffff'; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'source-over';
+    const tex = new T.CanvasTexture(c);
+    if (T.sRGBEncoding !== undefined) tex.encoding = T.sRGBEncoding;
+    if (T.SRGBColorSpace !== undefined) tex.colorSpace = T.SRGBColorSpace;
+    return tex;
+  }
+  function buildCloudDome(atm) {
+    if (cloudDome) {
+      scene.remove(cloudDome);
+      if (cloudDome.material) { if (cloudDome.material.map) cloudDome.material.map.dispose(); cloudDome.material.dispose(); }
+      if (cloudDome.geometry) cloudDome.geometry.dispose();
+      cloudDome = null;
+    }
+    try {
+      cloudTex = makeCloudDomeTex((atm && atm.cloudTint) || '#ffffff');
+      const geo = new T.SphereGeometry(120, 32, 12);
+      const mat = new T.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.28 + 0.3 * ((atm && atm.clouds) || 0.6), side: T.BackSide, depthWrite: false, fog: false });
+      cloudDome = new T.Mesh(geo, mat);
+      cloudDome.renderOrder = -2;
+      cloudDome.frustumCulled = false;
+      scene.add(cloudDome);
+    } catch (e) { cloudDome = null; }
+  }
+
   /* ---------- 加载世界 ---------- */
   R.loadWorld = function (G) {
     R.dispose();
     const w = NS.Models3D.buildWorld(G.map, G.mapId);
     worldGroup = w.group;
     scene.add(worldGroup);
-    // 天空：渐变背景（顶部深蓝 → 地平线暖色），模拟真实天空层次，告别纯色惨白
-    scene.background = makeSkyTexture(w.sky, w.fog);
-    scene.fog = new T.Fog(w.fog, 24, 112);
+    const atm = applyAtmosphere(G.mapId);
+    // 天空：渐变背景（顶部深蓝 → 地平线暖色）+ 分图太阳方位/云量，告别纯色惨白
+    scene.background = makeSkyTexture(w.sky, w.fog, atm);
+    scene.fog = new T.Fog(w.fog, atm.fogNear, atm.fogFar);
+    buildCloudDome(atm);
     charMap = {};
     viewmodel = null; viewmodelWpn = null;
   };
 
   // 写实天空纹理（Canvas 生成）：蓝天渐变 + 分层体积云 + 太阳光盘与辉光
   //  equirectangular 全景，云团做水平无缝环绕，抬头/转身都有天空层次。
-  function makeSkyTexture(topColor, horizonColor) {
+  function makeSkyTexture(topColor, horizonColor, atm) {
     const W = 1024, H = 512;
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -234,9 +313,11 @@
     grd.addColorStop(1, low);
     g.fillStyle = grd; g.fillRect(0, 0, W, H);
 
-    // 太阳（带多层辉光），位置靠近地平线上方（玩家平视可见）
-    const sunX = W * 0.70, sunY = H * 0.40;
-    const glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 170);
+    // 太阳（带多层辉光），方位/辉光大小由分图大气参数决定（玩家平视可见）
+    const sunX = W * (atm && atm.sunX !== undefined ? atm.sunX : 0.70);
+    const sunY = H * (atm && atm.sunY !== undefined ? atm.sunY : 0.40);
+    const gs = (atm && atm.sunGlow !== undefined) ? atm.sunGlow : 1;
+    const glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 170 * gs);
     glow.addColorStop(0, 'rgba(255,252,235,0.98)');
     glow.addColorStop(0.035, 'rgba(255,244,205,0.92)');
     glow.addColorStop(0.12, 'rgba(255,228,170,0.45)');
@@ -261,9 +342,10 @@
       }
     }
     const rnd = NS.mulberry32 ? NS.mulberry32(20261221) : Math.random;
-    for (let i = 0; i < 7; i++) {
+    const cloudN = Math.round(7 + 6 * ((atm && atm.clouds) || 0.6));
+    for (let i = 0; i < cloudN; i++) {
       const x = rnd() * W;
-      const y = H * (0.26 + rnd() * 0.19);
+      const y = H * (0.24 + rnd() * 0.21);
       const scale = 90 + rnd() * 130;
       const alpha = 0.20 + rnd() * 0.26;
       for (const off of [-W, 0, W]) cloud(x + off, y, scale, alpha);
@@ -324,6 +406,15 @@
       }
     }
     if (scene.fog) scene.fog = null;
+    // 释放天空背景与飘动云层穹顶（切图不再泄漏纹理/几何）
+    if (scene.background && scene.background.dispose) scene.background.dispose();
+    scene.background = null;
+    if (cloudDome) {
+      scene.remove(cloudDome);
+      if (cloudDome.material) { if (cloudDome.material.map) cloudDome.material.map.dispose(); cloudDome.material.dispose(); }
+      if (cloudDome.geometry) cloudDome.geometry.dispose();
+      cloudDome = null; cloudTex = null;
+    }
     viewmodelWpn = null;
   };
 
@@ -664,6 +755,8 @@
   R.frame = function (G, dt) {
     if (!renderer || !worldGroup) return;
     dt = Math.min(0.05, Math.max(0, dt || 0.016)); // 限制单帧步长，防止切后台回来特效跳变
+    // 渲染统计按帧累计（含后处理各 pass）：关闭自动清零，帧首手动 reset
+    if (renderer.info) renderer.info.reset();
     const P = G.player;
     camAng = P.ang;
 
@@ -937,6 +1030,8 @@
       if (sh.life > 2.2) { scene.remove(sh.m); shells.splice(i, 1); }
     }
     updateViewmodel(G);
+    // 飘动云层：穹顶绕竖轴缓慢旋转（营造天空流动感）
+    if (cloudDome) cloudDome.rotation.y += dt * 0.008;
 
     // bloom 自适应降级：连续慢帧(>40ms)则临时关闭后处理保帧率，恢复后重新启用
     if (composer) {
@@ -1078,7 +1173,25 @@
     }
   }
 
-  R.debugInfo = function () { return { composer: !!composer, bloom: !!bloomPass, calls: renderer ? renderer.info.render.calls : 0 }; };
+  // 性能指标：draw call / 三角面 / 几何体 / 纹理 / 后处理开关 / 渲染分辨率倍率
+  R.stats = function () {
+    const info = renderer && renderer.info;
+    return {
+      calls: info ? info.render.calls : 0,
+      tris: info ? info.render.triangles : 0,
+      geoms: info ? info.memory.geometries : 0,
+      textures: info ? info.memory.textures : 0,
+      bloom: !!composer,
+      pixelRatio: renderer ? renderer.getPixelRatio() : 1,
+      exposure: renderer ? renderer.toneMappingExposure : 1,
+      fogNear: scene && scene.fog ? scene.fog.near : 0,
+      fogFar: scene && scene.fog ? scene.fog.far : 0,
+      sun: sunLight ? sunLight.color.getHex() : 0,
+      sunI: sunLight ? sunLight.intensity : 0,
+      clouds: !!cloudDome,
+    };
+  };
+  R.debugInfo = function () { return Object.assign({ composer: !!composer, bloom: !!bloomPass }, R.stats()); };
   R.resize = function (canvas) {
     if (!renderer) return;
     renderer.setSize(canvas.clientWidth, canvas.clientHeight);

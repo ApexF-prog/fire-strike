@@ -389,5 +389,60 @@ for (let i = 0; i < 120 && !hitByBot; i++) {
 }
 ok(hitByBot, '刀战持刀 Bot 能反击伤害玩家（玩家生命 ' + Math.round(KP.hp) + '）');
 
+console.log('\n[17] 第八轮：Bot 战术 / 掩体 / 音频接口');
+// 1) 初始战术字段
+NS.Modes.setup('tdm', 'dust');
+const G8 = NS.G;
+ok(G8.bots.every(b => typeof b.reactT === 'number' && typeof b.pauseT === 'number' && typeof b.hideT === 'number' && typeof b.tacCd === 'number'), 'Bot 初始含反应延迟/点射停顿/掩体/战术决策字段');
+// 2) 反应延迟 + 点射停顿
+const P8 = G8.player, B8 = G8.bots.find(b => b.team === 'b');
+G8.bots.forEach(b => { if (b !== B8) { b.dead = true; b.respawnT = 999; } });
+B8.dead = false; B8.kind = 'soldier'; B8.team = 'b'; B8.weapon = 'rifle_1'; B8.ammo = 30; B8.reserve = 120; B8.hp = 100; B8.maxHp = 100;
+B8.cooldown = 0; B8.reactT = 0; B8.pauseT = 0; B8.hideT = 0; B8.tacCd = 0; B8.cover = null; B8._lastTarget = null; B8.burstLeft = 0;
+P8.dead = false; P8.team = 'a'; P8.hp = 100; P8.maxHp = 100; P8.armor = 0; P8.x = 9.5; P8.y = 12.5; P8.ang = 0; P8.pitch = 0;
+B8.x = 12.5; B8.y = 12.5;
+for (let i = 0; i < 7; i++) NS.Bots.update(1 / 60, G8);
+ok(B8.reactT > 0 && P8.hp === 100, '发现目标后先反应再开火（7 帧内不造成伤害，reactT=' + B8.reactT.toFixed(2) + '）');
+let sawPause = false, sawShot = false;
+for (let i = 0; i < 360 && !sawPause; i++) {
+  B8.x = 12.5; B8.y = 12.5; // 固定站位，排除掩体/包抄移动干扰
+  NS.Bots.update(1 / 60, G8);
+  if (B8.pauseT > 0) sawPause = true;
+  if (P8.hp < 100) { sawShot = true; P8.hp = 100; }
+}
+ok(sawShot, '反应结束后 Bot 正常开火命中玩家');
+ok(sawPause, '连发武器打出点射停顿（burst 后 pauseT>0）');
+// 3) 掩体查找（纯逻辑网格）：竖墙遮挡 => 找到可站立且在威胁视线外的点
+function makeTestGrid() {
+  const g = [];
+  for (let y = 0; y < 15; y++) { g.push([]); for (let x = 0; x < 15; x++) g[y].push((x === 0 || y === 0 || x === 14 || y === 14) ? 1 : 0); }
+  for (let y = 2; y <= 12; y++) g[y][7] = 1;
+  return g;
+}
+NS.Engine.setMap(makeTestGrid()); NS.Engine.setProps([]);
+const cv = NS.Bots.__findCover({ x: 5.5, y: 7.5 }, { x: 11.5, y: 7.5 });
+ok(cv && NS.Engine.canMove(cv.x, cv.y, 0.3) && !NS.Engine.lineClear(11.5, 7.5, cv.x, cv.y), '掩体搜索：找到可站立且被墙体遮挡视线的掩体点');
+// 4) 躲掩体行为：设置 hideT 后向掩体移动、途中不开火，计时结束解除隐蔽
+B8.cover = { x: 3.5, y: 4.5 }; B8.hideT = 1.0; B8.pauseT = 0; B8.reactT = 0; B8.cooldown = 0; B8.ammo = 30; B8.hurt = 0;
+B8.x = 5.5; B8.y = 7.5; P8.x = 11.5; P8.y = 7.5; P8.hp = 100;
+const d0 = Math.hypot(B8.x - B8.cover.x, B8.y - B8.cover.y);
+for (let i = 0; i < 6; i++) NS.Bots.update(1 / 30, G8);
+const d1 = Math.hypot(B8.x - B8.cover.x, B8.y - B8.cover.y);
+ok(d1 < d0, '掩体躲避：Bot 向掩体点移动（距离 ' + d0.toFixed(2) + ' → ' + d1.toFixed(2) + '）');
+ok(P8.hp === 100, '躲掩体途中不开火（玩家未受伤）');
+let clearReact = -1;
+for (let i = 0; i < 44; i++) {
+  NS.Bots.update(1 / 30, G8);
+  if (B8.hideT === 0 && B8.cover === null && clearReact < 0) clearReact = B8.reactT;
+}
+ok(B8.hideT === 0 && B8.cover === null && clearReact >= 0, '掩体计时结束后解除隐蔽并进入探头反应延迟（reactT=' + clearReact.toFixed(2) + '）');
+// 5) 音频接口与分图环境音预设
+ok(typeof NS.Audio.setMusicEnergy === 'function' && typeof NS.Audio.playMusic === 'function', '音频接口：配乐强度调节与多主题配乐可调用');
+ok(NS.Audio.AMB_PRESETS && ['dust', 'factory', 'lab', 'ship', 'festival'].every(k => NS.Audio.AMB_PRESETS[k]), '五张地图环境音预设齐全');
+ok(NS.Audio.AMB_PRESETS.factory.hum > 0 && NS.Audio.AMB_PRESETS.lab.hum > 0 && NS.Audio.AMB_PRESETS.ship.hum > 0, '工厂/生化基地/货轮环境音带场景低频底噪');
+let audioOk8 = true;
+try { NS.Audio.ambientStart('lab'); NS.Audio.ambientStop(); NS.Audio.footstep(6); NS.Audio.playMusic('zombie'); NS.Audio.setMusicEnergy(0.3); NS.Audio.stopMusic(); } catch (e) { audioOk8 = false; }
+ok(audioOk8, '无 AudioContext 环境下音频接口安全空跑不报错');
+
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

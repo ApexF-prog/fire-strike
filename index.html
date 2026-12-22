@@ -21,6 +21,8 @@
     <!-- 准星 + 命中标记 -->
     <div id="crosshair"><span class="ct"></span><span class="cb"></span><span class="cl"></span><span class="cr"></span><i class="dot"></i></div>
     <div id="hitmarker"><i class="hm1"></i><i class="hm2"></i></div>
+    <!-- 命中伤害飘字层 -->
+    <div id="dmg-layer"></div>
 
     <!-- 狙击镜开镜遮罩 -->
     <div id="scope">
@@ -99,6 +101,20 @@
 
     <!-- Tab 战绩面板 -->
     <div id="scoreboard-panel" style="display:none"></div>
+
+    <!-- 性能监控面板（F3 开关） -->
+    <div id="perf-panel" style="display:none">
+      <div class="pf-head">性能监控<span>F3</span></div>
+      <div class="pf-grid">
+        <b>FPS</b><span id="pf-fps">--</span>
+        <b>帧耗时</b><span id="pf-ms">--</span>
+        <b>最慢帧</b><span id="pf-worst">--</span>
+        <b>DrawCall</b><span id="pf-calls">--</span>
+        <b>三角面</b><span id="pf-tris">--</span>
+        <b>后处理</b><span id="pf-post">--</span>
+        <b>分辨率</b><span id="pf-dpr">--</span>
+      </div>
+    </div>
   </div>
 
   <!-- 暂停 -->

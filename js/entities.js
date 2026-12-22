@@ -17,6 +17,9 @@
       speed: 3.2, respawnT: 0, flash: 0, hurt: 0, dead: false, infected: false,
       kills: 0, deaths: 0, headshots: 0, dmgDealt: 0, deathAnim: 0,
       stunT: 0, crouchT: 0, crouch: false, jumpT: 0, aiT: 0, strafeT: 0,
+      // 战术状态：反应延迟 / 点射停顿 / 掩体躲避 / 侧翼包抄 / 脚步累计
+      reactT: 0, burstLeft: 0, pauseT: 0, hideT: 0, tacCd: 0, cover: null,
+      flankDir: 0, flankT: 0, stepAcc: 0, _lastTarget: null,
     }, o);
   };
 
@@ -70,6 +73,28 @@
     bot.ang = Math.atan2(dy, dx);
   }
 
+  /* 掩体搜索：在 bot 周围环形采样可站立点，要求被威胁方向的墙体/掩体挡住视线
+   *  返回最近的合格点 {x,y}，找不到返回 null（纯逻辑，依赖 NS.Engine） */
+  function findCover(bot, threat) {
+    if (!bot || !threat || typeof threat.x !== 'number') return null;
+    let best = null, bs = 1e9;
+    const rings = [1.6, 2.6, 3.6, 4.8];
+    for (let ri = 0; ri < rings.length; ri++) {
+      const r = rings[ri];
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2 + ri * 0.26;
+        const cx = bot.x + Math.cos(a) * r, cy = bot.y + Math.sin(a) * r;
+        if (!NS.Engine.canMove(cx, cy, 0.3)) continue;
+        // 必须处于威胁的视线之外（墙/圆形掩体遮挡）
+        if (NS.Engine.lineClear(threat.x, threat.y, cx, cy)) continue;
+        const score = NS.dist(bot.x, bot.y, cx, cy) + NS.dist(cx, cy, threat.x, threat.y) * 0.08;
+        if (score < bs) { bs = score; best = { x: cx, y: cy }; }
+      }
+    }
+    return best;
+  }
+  Bots.__findCover = findCover;
+
   /* 开火：bot → 目标命中判定 */
   function botFire(bot, target, G) {
     if (bot.stunT > 0) return; // 被闪光弹致盲
@@ -82,6 +107,12 @@
       bot.ammo--;
     }
     bot.cooldown = 60 / w.rpm;
+    // 连发武器点射节奏：打 4~7 发后短暂停顿（压枪/转移目标），避免无脑长按扫射
+    if (!isMelee && w.auto) {
+      if (!bot.burstLeft || bot.burstLeft <= 0) bot.burstLeft = 4 + Math.floor(Math.random() * 4);
+      bot.burstLeft--;
+      if (bot.burstLeft <= 0) bot.pauseT = 0.28 + Math.random() * 0.42;
+    }
     bot.flash = 0.06;
     const d = NS.dist(bot.x, bot.y, target.x, target.y);
     if (isMelee) { if (NS.Audio.meleeSwing) NS.Audio.meleeSwing(); }
@@ -147,6 +178,8 @@
     bot.x = s.x + NS.rnd(-0.5, 0.5); bot.y = s.y + NS.rnd(-0.5, 0.5);
     bot.dead = false; bot.hp = bot.maxHp; bot.ammo = NS.weapons[bot.weapon] ? NS.weapons[bot.weapon].mag : 30;
     bot.reloadT = 0; bot.cooldown = 0; bot.deathAnim = 0;
+    bot.reactT = 0; bot.burstLeft = 0; bot.pauseT = 0; bot.hideT = 0; bot.tacCd = 0; bot.cover = null;
+    bot.flankT = 0; bot.stepAcc = 0; bot._lastTarget = null; bot._px = undefined; bot._py = undefined;
     if (bot.kind === 'soldier') bot.weapon = pickWeapon(NS.pick(['rifle', 'smg', 'shotgun', 'mg', 'pistol']), Math.random() < 0.3 ? 2 : 0);
   }
 
@@ -160,6 +193,15 @@
       if (bot.stunT > 0) bot.stunT -= dt;
       if (bot.crouchT > 0) { bot.crouchT -= dt; if (bot.crouchT <= 0) bot.crouch = false; }
       if (bot.jumpT > 0) bot.jumpT -= dt;
+      if (bot.reactT > 0) bot.reactT -= dt;
+      if (bot.pauseT > 0) bot.pauseT -= dt;
+      if (bot.tacCd > 0) bot.tacCd -= dt;
+      if (bot.flankT > 0) bot.flankT -= dt;
+      // 掩体躲避计时结束：解锁掩体并短暂停顿后探头（反应延迟）
+      if (bot.hideT > 0) {
+        bot.hideT -= dt;
+        if (bot.hideT <= 0) { bot.hideT = 0; bot.cover = null; bot.crouch = false; bot.crouchT = 0; bot.reactT = 0.12; }
+      }
       if (bot.dead) {
         if (bot.deathAnim > 0) bot.deathAnim -= dt;
         bot.respawnT -= dt;
@@ -234,6 +276,31 @@
       const d = NS.dist(bot.x, bot.y, t.x, t.y);
       const w = NS.weapons[bot.weapon] || NS.weapons.rifle_1;
       const los = NS.Engine.lineClear(bot.x, bot.y, t.x, t.y);
+      const meleeBot = w.cat === 'melee';
+      // 目标切换 → 反应延迟（先发现再开火，避免瞬间秒人；近战不设延迟）
+      if (t !== bot._lastTarget) { bot._lastTarget = t; bot.reactT = meleeBot ? 0 : NS.rnd(0.16, 0.36); }
+      // 战术决策：受击/残血/点射停顿/换弹时寻找掩体；远距离时侧翼包抄
+      if (bot.tacCd <= 0 && !meleeBot) {
+        bot.tacCd = 0.7 + Math.random() * 0.9;
+        const wantCover = bot.hideT <= 0 && (bot.hp < bot.maxHp * 0.45 || bot.pauseT > 0.1 || bot.reloadT > 0 || (bot.hurt > 0 && Math.random() < 0.4));
+        if (wantCover && Math.random() < 0.62) {
+          const c = findCover(bot, t);
+          if (c) { bot.cover = c; bot.hideT = 1.0 + Math.random() * 1.3; }
+        } else if (bot.hideT <= 0 && d > 6.5 && Math.random() < 0.4) {
+          bot.flankT = 1.6 + Math.random() * 1.6;
+          bot.flankDir = Math.random() < 0.5 ? -1 : 1;
+        }
+      }
+      // 掩体行为：躲到视线外 → 蹲伏并换弹 → 计时结束探头再战（敌人贴近 2.4m 内则放弃掩体）
+      if (bot.hideT > 0 && bot.cover && !meleeBot && d > 2.4) {
+        if (NS.dist(bot.x, bot.y, bot.cover.x, bot.cover.y) > 0.35) moveToward(bot, bot.cover.x, bot.cover.y, dt);
+        else {
+          bot.crouch = true; bot.crouchT = 0.3;
+          if (los) bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
+        }
+        if (bot.reloadT <= 0 && bot.ammo < w.mag * 0.5) { bot.reloadT = w.reload; bot.ammo = w.mag; NS.Audio.reload(); }
+        continue;
+      }
       if (d < w.range && los && !(bot.stunT > 0)) {
         bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
         // 战斗走位增强：偶尔蹲下压枪 / 起跳探头（不再站桩僵硬）
@@ -258,16 +325,39 @@
           else bot.strafeDir *= -1;
           bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
         }
-        // 保持中距或推进
-        if (d > w.range * 0.45 && Math.random() < dt * 0.5) moveToward(bot, t.x, t.y, dt);
+        // 保持中距或推进；侧翼包抄中改为绕向目标侧后方
+        if (bot.flankT > 0 && d > 5.2 && !meleeBot) {
+          const fx = t.x - bot.x, fy = t.y - bot.y, fl = Math.hypot(fx, fy) || 1;
+          const tx = t.x + (-fy / fl) * bot.flankDir * 3.4, ty = t.y + (fx / fl) * bot.flankDir * 3.4;
+          if (NS.Engine.canMove(tx, ty, 0.3) && NS.Engine.canMove((bot.x + tx) / 2, (bot.y + ty) / 2, 0.28)) moveToward(bot, tx, ty, dt);
+          else { bot.flankDir *= -1; moveToward(bot, t.x, t.y, dt); }
+        } else if (d > w.range * 0.45 && Math.random() < dt * 0.5) moveToward(bot, t.x, t.y, dt);
         else if (d < w.range * 0.2 && Math.random() < dt * 0.5) moveToward(bot, bot.x - (t.x - bot.x), bot.y - (t.y - bot.y), dt);
-        if (bot.cooldown <= 0) botFire(bot, t, G);
+        if (bot.cooldown <= 0 && bot.reactT <= 0 && bot.pauseT <= 0) botFire(bot, t, G);
       } else if (obj && bot.team === 'b' && !G.bombPlanted) {
         // 没看到敌人时先回包点驻守
         moveToward(bot, obj.x, obj.y, dt);
       } else {
         moveToward(bot, t.x, t.y, dt);
       }
+    }
+
+    // Bot 脚步声：按实际位移累计步幅，靠近玩家时播放（距离衰减，蹲伏步距更大更轻）
+    for (const bot of G.bots) {
+      if (bot.dead || bot.kind === 'zombie') { bot._px = bot.x; bot._py = bot.y; bot.stepAcc = 0; continue; }
+      if (bot._px !== undefined) {
+        const mv = Math.hypot(bot.x - bot._px, bot.y - bot._py);
+        if (mv > 0.002 && mv < 2) {
+          bot.stepAcc = (bot.stepAcc || 0) + mv;
+          const stride = bot.crouch ? 1.25 : 0.85;
+          if (bot.stepAcc >= stride) {
+            bot.stepAcc = 0;
+            const dd = NS.dist(bot.x, bot.y, G.player.x, G.player.y);
+            if (dd < 16 && NS.Audio.footstep) NS.Audio.footstep(dd * (bot.crouch ? 1.6 : 1));
+          }
+        }
+      }
+      bot._px = bot.x; bot._py = bot.y;
     }
 
     // 防扎堆：存活 bot 之间保持最小间距（互相推开，避免叠在一起）

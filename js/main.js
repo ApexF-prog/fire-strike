@@ -11,6 +11,8 @@
   let lastTime = 0, bob = 0;
   let fpsAcc = 0, fpsFrames = 0;
   let state = 'lobby'; // lobby | playing | result
+  // 性能监控：F3 开关面板，每 0.5 秒采样一次帧率/帧耗时/渲染统计
+  let perfOn = false, perfAcc = 0, perfFrames = 0, perfWorst = 0;
   // CF 手感：后坐力 + 弹道散布累积
   let recoilPitch = 0, recoilYaw = 0, bloom = 0;
 
@@ -31,6 +33,7 @@
     window.addEventListener('keydown', (e) => {
       if (e.repeat) { e.preventDefault(); return; } // 忽略长按重复触发（换弹/切枪只触发一次）
       keys[e.code] = true;
+      if (e.code === 'F3') { NS.Perf.toggle(); e.preventDefault(); return; } // 性能监控面板（大厅/对局均可开关）
       if (state !== 'playing') return;
       // CF 键位：按下触发型
       if (e.code === 'KeyR') { NS.Modes.reload(); e.preventDefault(); }
@@ -154,6 +157,7 @@
   function beginMatch(modeId, mapId) {
     // 新对局重置输入/后坐力/散布残留（上一局结算时按住的左键、未归零的 bloom 不带入新局）
     mouseDown = false; recoilPitch = 0; recoilYaw = 0; bloom = 0; lastTimeStr = '';
+    lastEnergy = 0; lastScoreA = -1; lastScoreB = -1;
     NS.Modes.setup(modeId, mapId);
     NS.Render3D.loadWorld(NS.G);
     state = 'playing';
@@ -165,7 +169,7 @@
     $('pause').style.display = 'none';
     lock();
     NS.UI.hideToast();
-    NS.Audio.ambientStart();
+    NS.Audio.ambientStart(NS.G.mapId);
     NS.Audio.roundStart();
     const modeLabel = NS.G.cfg && NS.G.cfg.bomb ? '爆破模式' : (NS.G.cfg && NS.G.cfg.name ? NS.G.cfg.name : '团队竞技');
     if (NS.UI.banner) NS.UI.banner('战斗开始', modeLabel + ' · ' + (NS.MAPS[NS.G.mapId] ? NS.MAPS[NS.G.mapId].name : '') + (NS.G.cfg.bomb ? ' · 前往 A/B 包点按住 E 安放 C4' : ''), '', 2800);
@@ -408,7 +412,53 @@
     ctx.restore();
   }
 
-  let lastTimeStr = '';
+  let lastTimeStr = '', lastEnergy = 0, lastScoreA = -1, lastScoreB = -1;
+  // 比分变化时弹跳高亮（端游式得分反馈）
+  function setScoreBump(id, v, prev) {
+    const el = $(id); if (!el) return v;
+    if (v !== prev) {
+      el.textContent = v;
+      if (prev >= 0) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+    }
+    return v;
+  }
+  // 性能监控模块（F3）：采样帧耗时并展示渲染统计；window.__perf 供验证读取
+  const Perf = (NS.Perf = { last: null, on: false });
+  Perf.sample = function (dt) {
+    perfAcc += dt; perfFrames++;
+    if (dt * 1000 > perfWorst) perfWorst = dt * 1000;
+    if (perfAcc >= 0.5) {
+      const st = (NS.Render3D && NS.Render3D.stats) ? NS.Render3D.stats() : {};
+      const data = {
+        fps: Math.round((perfFrames / perfAcc) * 10) / 10,
+        frameMs: Math.round((perfAcc / perfFrames) * 1000 * 10) / 10,
+        worstMs: Math.round(perfWorst * 10) / 10,
+        calls: st.calls || 0, tris: st.tris || 0, geoms: st.geoms || 0, textures: st.textures || 0,
+        bloom: !!st.bloom, pixelRatio: st.pixelRatio || 1, state: state,
+      };
+      Perf.last = data;
+      if (perfOn) renderPerf(data);
+      perfAcc = 0; perfFrames = 0; perfWorst = 0;
+    }
+  };
+  Perf.toggle = function (force) {
+    perfOn = force === undefined ? !perfOn : !!force;
+    Perf.on = perfOn;
+    const el = $('perf-panel'); if (el) el.style.display = perfOn ? 'block' : 'none';
+    perfAcc = 0; perfFrames = 0; perfWorst = 0;
+    return perfOn;
+  };
+  function renderPerf(d) {
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    set('pf-fps', d.fps.toFixed(1));
+    set('pf-ms', d.frameMs.toFixed(1) + ' ms');
+    set('pf-worst', d.worstMs.toFixed(1) + ' ms');
+    set('pf-calls', String(d.calls));
+    set('pf-tris', d.tris >= 10000 ? (d.tris / 1000).toFixed(1) + 'k' : String(d.tris));
+    set('pf-post', d.bloom ? 'Bloom + 调色' : '直出');
+    set('pf-dpr', '×' + d.pixelRatio);
+    const fpsEl = $('pf-fps'); if (fpsEl) fpsEl.className = d.fps < 30 ? 'bad' : d.fps < 50 ? 'warn' : 'good';
+  }
   function updateHUD(G) {
     const P = G.player;
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
@@ -436,8 +486,8 @@
     $('wpn-name').textContent = w.name;
     $('wpn-name').style.color = NS.RARITY[w.rarity].color;
     $('wpn-name').style.borderRightColor = NS.RARITY[w.rarity].color;
-    $('score-a').textContent = G.score.a;
-    $('score-b').textContent = G.score.b;
+    lastScoreA = setScoreBump('score-a', G.score.a, lastScoreA);
+    lastScoreB = setScoreBump('score-b', G.score.b, lastScoreB);
     const bombOn = G.cfg.bomb;
     const zOn = !!G.cfg.zombie;
     const tagA = $('tb-tag-a'), tagB = $('tb-tag-b');
@@ -451,7 +501,18 @@
       tl = Math.max(0, Math.ceil(G.timeLeft));
       tstr = NS.pad(Math.floor(tl / 60)) + ':' + NS.pad(tl % 60);
     }
-    if (tstr !== lastTimeStr) { $('time').textContent = tstr; lastTimeStr = tstr; $('time').classList.toggle('urgent', (bombOn && G.bombPlanted && G.bombTimer <= 10) || (!bombOn && G.timeLeft <= 15)); }
+    if (tstr !== lastTimeStr) {
+      $('time').textContent = tstr; lastTimeStr = tstr;
+      const urgent = (bombOn && G.bombPlanted && G.bombTimer <= 15) || (!bombOn && G.timeLeft <= 15);
+      $('time').classList.toggle('urgent', urgent);
+      // 音乐强度随局势变化：最后 15 秒 / C4 倒计时提升配乐音量（各主题不同基准）
+      if (NS.Audio._music && NS.Audio.setMusicEnergy) {
+        const mood = NS.Audio._music.mood;
+        const base = mood === 'battle' ? 0.22 : mood === 'zombie' ? 0.24 : 0.18;
+        const target = urgent ? base * 1.45 : base;
+        if (Math.abs(target - lastEnergy) > 0.005) { lastEnergy = target; NS.Audio.setMusicEnergy(target); }
+      }
+    }
     // 爆破 HUD：C4 状态 / 安放进度 / 包点提示
     const bsEl = $('bomb-status');
     if (bsEl) {
@@ -579,7 +640,7 @@
     lastTime = ts;
     fpsAcc += dt; fpsFrames++;
     if (fpsAcc >= 1) { const fl = $('fps-label'); if (fl) fl.textContent = 'FPS ' + Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
-    if (state === 'playing') { update(dt); render(dt); }
+    if (state === 'playing') { NS.Perf.sample(dt); update(dt); render(dt); }
     if (window.__loopLimit && state === 'playing' && ++window.__loopFrames > window.__loopLimit) { document.title = 'DONE'; return; }
     requestAnimationFrame(loop);
   }
@@ -613,9 +674,10 @@
             G.player.weapon = wid; G.player.ammo = e2.mag; G.player.reserve = e2.mag * 4;
             if (parts[2] === 'ads') { G.player.aiming = true; if (w.cat === 'sniper') G.player.zoomLvl = 1; }
           }
-          // 调试：第 5 段 sb=显示战绩面板；god=锁血；blind=闪光致盲；hurt=受击方向
+          // 调试：第 5 段 sb=显示战绩面板；god=锁血；blind=闪光致盲；hurt=受击方向；perf=打开性能面板
           if (parts[4] === 'sb') setTimeout(() => { if (NS.G) NS.UI.toggleScoreboard(NS.G); }, 420);
-          if (parts[4] === 'god') { G.player.maxHp = 9999; G.player.hp = 9999; }
+          if ((parts[4] || '').indexOf('perf') >= 0) NS.Perf.toggle(true);
+          if ((parts[4] || '').indexOf('god') >= 0) { G.player.maxHp = 9999; G.player.hp = 9999; }
           if (parts[4] === 'blind') { G.blindT = 9; G.player.hp = 60; G.player.hurt = 0.16; G.damageFlash = 0.34; G.hurtAng = -1.1; G.hurtDirT = 0.75; }
           // 调试机位：第 6 段 "x:y:ang:pitch" 直接摆放玩家相机（截图巡检地图/地标用）
           if (parts[5]) {

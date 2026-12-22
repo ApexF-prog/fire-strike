@@ -1488,4 +1488,17 @@
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
   };
   UI.hideToast = function () { $('toast').classList.remove('show'); };
+
+  /* ---------- 伤害飘字（命中敌人在准星附近弹出数字，爆头/暴击金色） ---------- */
+  UI.floatDamage = function (amount, head) {
+    const layer = $('dmg-layer'); if (!layer) return;
+    while (layer.children.length >= 22) layer.removeChild(layer.firstChild);
+    const el = document.createElement('span');
+    el.className = 'dmg-num' + (head ? ' head' : '');
+    el.textContent = head ? (amount + '!') : String(amount);
+    el.style.setProperty('--dx', Math.round((Math.random() * 2 - 1) * 46) + 'px');
+    el.style.top = (50 + Math.round((Math.random() * 2 - 1) * 3)) + '%';
+    layer.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 760);
+  };
 })();
