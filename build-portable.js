@@ -66,7 +66,8 @@ const exeDst = path.join(OUT, BRAND + '.exe');
 if (fs.existsSync(exeSrc)) fs.renameSync(exeSrc, exeDst);
 
 console.log('[5/6] 写入自定义图标与版本信息...');
-const icoPath = path.join(ROOT, 'assets', 'icon.ico');
+const ico1Path = path.join(ROOT, 'assets', 'icon1.ico');
+const icoPath = fs.existsSync(ico1Path) ? ico1Path : path.join(ROOT, 'assets', 'icon.ico');
 try {
   execFileSync(process.execPath, [path.join(ROOT, 'patch-exe.js'), exeDst, icoPath], { stdio: 'inherit' });
 } catch (e) {

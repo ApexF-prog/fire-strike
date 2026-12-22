@@ -11,6 +11,8 @@ let win = null;
 // 窗口/任务栏图标：优先 ico（Windows 多尺寸最清晰），回退 png
 function appIcon() {
   const fs = require('fs');
+  const ico1 = path.join(__dirname, 'assets', 'icon1.ico');
+  if (fs.existsSync(ico1)) return ico1;
   const ico = path.join(__dirname, 'assets', 'icon.ico');
   return fs.existsSync(ico) ? ico : path.join(__dirname, 'assets', 'icon.png');
 }

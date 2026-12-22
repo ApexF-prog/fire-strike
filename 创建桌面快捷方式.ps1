@@ -2,7 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $brand = '穿越火线1'
 $exe = Join-Path $env:USERPROFILE "Desktop\开发游戏\FireStrike\release\$brand-桌面版\$brand.exe"
-$ico = Join-Path $env:USERPROFILE 'Desktop\开发游戏\FireStrike\assets\icon.ico'
+$ico = Join-Path $env:USERPROFILE 'Desktop\开发游戏\FireStrike\assets\icon1.ico'
+if (-not (Test-Path $ico)) { $ico = Join-Path $env:USERPROFILE 'Desktop\开发游戏\FireStrike\assets\icon.ico' }
 $desktop = [Environment]::GetFolderPath('Desktop')
 $link = Join-Path $desktop "$brand.lnk"
 
