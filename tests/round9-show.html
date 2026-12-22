@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17;overflow:hidden}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;bottom:8px;color:#0f0;font:11px monospace;z-index:9;background:rgba(0,0,0,0.7);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'); var logs = [];
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+  var shot = (location.hash || '#char').slice(1);
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    var canvas = document.getElementById('game');
+    NS.Render3D.init(canvas);
+    NS.Models3D.loadSoldierGltf('', function () {
+      NS.Modes.setup('tdm', 'dust');
+      var G = NS.G, P = G.player;
+      NS.Render3D.loadWorld(G);
+      P.x = 15; P.y = 15; P.ang = 0; P.pitch = -3; P.weapon = 'm4a1'; P.aiming = false; P.dead = false; P.hp = 100; P.flash = 0;
+      // 摆放三个角色用于近景检查
+      var bots = G.bots.slice(0, 3);
+      if (shot === 'char') {
+        bots[0].team = 'b'; bots[0].kind = 'soldier'; bots[0].weapon = 'm4a1';
+        bots[0].x = 16.5; bots[0].y = 14.35; bots[0].ang = Math.PI; bots[0].dead = false;
+        bots[1].team = 'a'; bots[1].kind = 'soldier'; bots[1].weapon = 'ak47';
+        bots[1].x = 16.8; bots[1].y = 15.05; bots[1].ang = Math.PI; bots[1].dead = false;
+        bots[2].team = 'b'; bots[2].kind = 'zombie'; bots[2].weapon = 'm4a1';
+        bots[2].x = 17.1; bots[2].y = 15.75; bots[2].ang = Math.PI; bots[2].dead = false;
+        for (var i = 3; i < G.bots.length; i++) { G.bots[i].dead = true; G.bots[i].deathAnim = 0; }
+      } else if (shot === 'fx') {
+        bots[0].team = 'b'; bots[0].kind = 'soldier'; bots[0].x = 18.2; bots[0].y = 15.2; bots[0].ang = Math.PI; bots[0].dead = false;
+        for (var i = 1; i < G.bots.length; i++) { G.bots[i].dead = true; G.bots[i].deathAnim = 0; }
+        P.x = 15; P.y = 15; P.ang = 0; P.pitch = 0;
+        P.flash = 0.055;
+        NS.Render3D.impact(15, 15, 0.02, 0, 24);
+        NS.Render3D.explode(21, 14.3);
+        NS.Render3D.bombExplode(21.5, 16.2);
+      } else if (shot === 'guard') {
+        bots[0].team = 'b'; bots[0].kind = 'soldier'; bots[0].x = 17.2; bots[0].y = 15.0; bots[0].ang = Math.PI; bots[0].dead = false;
+        for (var i = 1; i < G.bots.length; i++) { G.bots[i].dead = true; G.bots[i].deathAnim = 0; }
+        P.x = 15; P.y = 15; P.ang = 0; P.pitch = -1; P.weapon = 'ak47';
+      }
+      for (var f = 0; f < 3; f++) { if (shot === 'fx') P.flash = 0.055; NS.Render3D.frame(G, 0.012); }
+      // 隐藏调试文字，保持截图干净（st 仍可读到 title）
+      stEl.style.display = 'none';
+      var s = NS.Render3D.stats();
+      document.title = 'DONE calls=' + s.calls + ' tris=' + s.tris + ' merge=' + (s.merge ? s.merge.before + '->' + s.merge.after : 'none');
+    });
+  } catch (e) { st('INIT ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); document.title = 'DONE err'; }
+</script>
+</body></html>

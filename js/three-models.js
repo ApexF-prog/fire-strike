@@ -763,77 +763,102 @@
     return parts;
   };
 
-  /* 角色个体差异化：基于 GLB 军人做「体型 + 肤色 + 护目镜 + 头盔带 + 肩甲 + 背包 + 臂章」的程序化差异，
-   * 让每个士兵都是不同的人。seed 通常传角色/兵种 id。 */
+  /* 角色个体差异化：基于 GLB 军人做「体型 + 肤色 + 护目镜 + 额带 + 肩甲 + 背包 + 战术背心 + 臂章」的程序化差异，
+   * 让每个士兵都是不同的人。模型正面朝 -X（与程序化骨架一致）。
+   * 注意：inner 是 finalizeSoldier 缩放过的 GLB 节点，追加体型差异必须乘在原有 scale 上（不能覆盖）。 */
   M.stylizeSoldier = function (holderClone, seed, team) {
     const rnd = NS.lcg(NS.hash32(seed || 'soldier'));
     const inner = holderClone.children[0];
     // 阵营主色调（对标 CF 敌我辨识：蓝队冷蓝 / 红队暖橙），保持原创配色
     const teamColor = team === 'a' ? 0x4da3ff : 0xff8a3d;
-    // 1) 体型：高矮 + 胖瘦
-    const height = 0.90 + rnd() * 0.22;
-    const build = 0.90 + rnd() * 0.24;
-    inner.scale.set(build, height, build);
+    // 1) 体型：高矮 + 胖瘦（乘在 base scale 上）
+    const height = 0.92 + rnd() * 0.14;
+    const build = 0.92 + rnd() * 0.16;
+    const sx0 = inner.scale.x || 1, sy0 = inner.scale.y || 1, sz0 = inner.scale.z || 1;
+    inner.scale.set(sx0 * build, sy0 * height, sz0 * build);
     inner.updateMatrixWorld(true);
     const b0 = new T.Box3().setFromObject(inner);
-    inner.position.y -= b0.min.y;                 // 脚底校正回 y=0
+    inner.position.y -= b0.min.y;
+    inner.position.x -= (b0.min.x + b0.max.x) / 2;
+    inner.position.z -= (b0.min.z + b0.max.z) / 2;
     inner.updateMatrixWorld(true);
-    // 2) 肤色 / 制服色调差异（材质独立 clone 后微调）
+    // 2) 肤色 / 制服色调差异（材质独立 clone 后微调，仅轻微调整）
     holderClone.traverse(o => {
       if (!o.isMesh) return;
       if (o.material && o.material.clone) o.material = o.material.clone();
       const m = o.material;
-      if (m.color && m.color.isColor) m.color.offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.14);
+      if (m.color && m.color.isColor) m.color.offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.16, (rnd() - 0.5) * 0.1);
     });
-    // 包围盒（体型缩放后）
+    // 包围盒（体型缩放后，脚底已落地、水平已居中）
     const box = new T.Box3().setFromObject(holderClone);
     const size = box.getSize(new T.Vector3());
-    const headY = box.max.y - size.y * 0.08;
-    const fwdZ = box.max.z + 0.02;
-    // 3) 护目镜颜色（阵营主色为主 + 少量个体差异，敌我一眼可辨）
-    const gcol = teamColor;
-    const goggle = new T.Mesh(boxGeo(0.22, 0.05, 0.04), new T.MeshBasicMaterial({ color: gcol, blending: T.AdditiveBlending, depthWrite: false }));
-    goggle.position.set(0, headY, fwdZ);
+    const H = size.y, W = size.z;              // H≈1.7~1.95 身高，W≈0.68 肩宽
+    const headY = box.max.y - H * 0.085;       // 面部高度（额头下方）
+    const frontX = -W * 0.17;                  // 面部/胸口正面（-X）
+    // 3) 战术护目镜（阵营主色发光，贴面部正面，敌我一眼可辨）
+    const goggle = new T.Mesh(rboxGeo(0.05, 0.058, W * 0.34, 0.018, 2), new T.MeshBasicMaterial({ color: teamColor }));
+    goggle.position.set(frontX - 0.012, headY, 0);
     holderClone.add(goggle);
-    // 4) 头盔色带（个体差异）
-    const band = new T.Mesh(boxGeo(0.34, 0.07, 0.3), lam(NS.pick([0x3a5a42, 0x6a4a30, 0x2c3a44, 0x5a3a5a, 0x4a4a30, 0x3a4a5a, 0x6a2a2a])));
-    band.position.set(0, headY + 0.08, 0);
+    // 4) 额带（个体差异，贴在护目镜上方）
+    const band = new T.Mesh(boxGeo(0.03, 0.04, W * 0.4), lam(NS.pick([0x3a5a42, 0x6a4a30, 0x2c3a44, 0x5a3a5a, 0x4a4a30, 0x3a4a5a, 0x6a2a2a])));
+    band.position.set(frontX - 0.004, headY + 0.07, 0);
     holderClone.add(band);
-    // 5) 肩甲（随机 0~2 片）
+    // 5) 战术背心 + 弹匣包 + 胸口徽章（贴身包裹躯干）
+    const vestMat = lam(NS.pick([0x232a22, 0x2a2620, 0x1e242c]));
+    const pouchMat = lam(NS.pick([0x3a3226, 0x2c2c24, 0x322a20]));
+    const torsoY = headY - H * 0.3;
+    const vest = new T.Mesh(rboxGeo(0.2, H * 0.22, W * 0.5, 0.06, 2), vestMat);
+    vest.position.set(0.0, torsoY, 0); holderClone.add(vest);
+    for (let i = -1; i <= 1; i++) {
+      const pouch = new T.Mesh(rboxGeo(0.04, H * 0.07, W * 0.12, 0.016, 2), pouchMat);
+      pouch.position.set(frontX + 0.02, torsoY - H * 0.035, i * W * 0.12); holderClone.add(pouch);
+    }
+    const patch = new T.Mesh(boxGeo(0.02, 0.045, W * 0.14), new T.MeshBasicMaterial({ color: teamColor }));
+    patch.position.set(frontX + 0.045, torsoY + H * 0.065, 0); holderClone.add(patch);
+    // 6) 肩甲（随机 0~2 片，贴在左右肩）
     const shoulderMat = lam(NS.pick([0x2a3a4a, 0x4a3a2a, 0x3a2a3a, 0x1f3b5c, 0x4a4a4a]));
     const shCount = Math.floor(rnd() * 3);
     for (let i = 0; i < shCount; i++) {
-      const pauld = new T.Mesh(boxGeo(0.16, 0.1, 0.2), shoulderMat);
+      const pauld = new T.Mesh(rboxGeo(0.17, 0.07, 0.14, 0.03, 2), shoulderMat);
       const side = i === 0 ? -1 : (i === 1 ? 1 : (rnd() < 0.5 ? -1 : 1));
-      pauld.position.set(side * (0.25 * build), headY - size.y * 0.13, 0);
-      pauld.rotation.x = -0.3 * side;
+      pauld.position.set(0.01, headY - H * 0.155, side * W * 0.4);
+      pauld.rotation.x = -0.38 * side;
       holderClone.add(pauld);
     }
-    // 6) 背包（随机）
+    // 7) 背包（随机，背在身后 +X 侧）
     if (rnd() < 0.55) {
-      const pack = new T.Mesh(boxGeo(0.3, 0.4, 0.18), lam(NS.pick([0x2a3a34, 0x3a3228, 0x2a2a34])));
-      pack.position.set(0, headY - size.y * 0.22, -0.02 - size.z * 0.5);
+      const pack = new T.Mesh(rboxGeo(0.14, H * 0.23, W * 0.48, 0.04, 2), lam(NS.pick([0x2a3a34, 0x3a3228, 0x2a2a34])));
+      pack.position.set(W * 0.26, headY - H * 0.32, 0);
       holderClone.add(pack);
+      const roll = new T.Mesh(new T.CylinderGeometry(0.048, 0.048, W * 0.42, 8), lam(0x4a4436));
+      roll.rotation.x = Math.PI / 2;
+      roll.position.set(W * 0.27, headY - H * 0.19, 0); holderClone.add(roll);
     }
-    // 7) 臂章（发光，个体/阵营辨识点）
-    const armBand = new T.Mesh(boxGeo(0.08, 0.06, 0.02), new T.MeshBasicMaterial({ color: gcol, blending: T.AdditiveBlending, depthWrite: false }));
-    armBand.position.set(-0.2 * build, headY - size.y * 0.3, size.z * 0.5 + 0.01);
-    holderClone.add(armBand);
+    // 9) 臂章（发光，个体/阵营辨识点，左右上臂各一）
+    const armMat = new T.MeshBasicMaterial({ color: teamColor, blending: T.AdditiveBlending, depthWrite: false });
+    for (const sz of [-1, 1]) {
+      const armBand = new T.Mesh(boxGeo(0.08, 0.035, 0.016), armMat);
+      armBand.position.set(0.02, headY - H * 0.3, sz * W * 0.45);
+      holderClone.add(armBand);
+    }
     return holderClone;
   };
 
-  /* 生化感染化军人：克隆写实 GLB 军人 → 灰绿病变皮肤 + 红眼发光 + 驼背前倾 + 前伸攻击臂 + 血迹，
-   * 保持"真人被感染"的真实感，而非卡通怪物。seed 通常传 bot id。 */
+  /* 生化感染化军人：克隆写实 GLB 军人 → 灰绿病变皮肤 + 红眼发光 + 驼背前倾 + 前伸利爪 + 血迹，
+   * 保持"真人被感染"的真实感，而非卡通怪物。模型正面朝 -X。 */
   M.stylizeZombie = function (holderClone, seed) {
     const rnd = NS.lcg(NS.hash32(seed || 'zombie'));
     const inner = holderClone.children[0];
-    // 1) 体型：僵尸更高瘦、略驼
-    const height = 0.96 + rnd() * 0.16;
-    const build = 0.82 + rnd() * 0.16;
-    inner.scale.set(build, height, build);
+    // 1) 体型：僵尸更高瘦、略驼（乘在 base scale 上）
+    const height = 0.98 + rnd() * 0.1;
+    const build = 0.86 + rnd() * 0.12;
+    const sx0 = inner.scale.x || 1, sy0 = inner.scale.y || 1, sz0 = inner.scale.z || 1;
+    inner.scale.set(sx0 * build, sy0 * height, sz0 * build);
     inner.updateMatrixWorld(true);
     const b0 = new T.Box3().setFromObject(inner);
     inner.position.y -= b0.min.y;
+    inner.position.x -= (b0.min.x + b0.max.x) / 2;
+    inner.position.z -= (b0.min.z + b0.max.z) / 2;
     inner.updateMatrixWorld(true);
     // 2) 感染化着色：材质整体染灰绿病变色 + 微红自发光（病变皮肤透红），保留原迷彩/装备纹理
     holderClone.traverse(o => {
@@ -841,49 +866,50 @@
       if (o.material && o.material.clone) o.material = o.material.clone();
       const m = o.material;
       if (m.color && m.color.isColor) {
-        m.color.offsetHSL((rnd() - 0.5) * 0.03, -0.35, -0.12);   // 明显去饱和偏灰
-        m.color.lerp(new T.Color(0x6e8a3c), 0.62);                 // 病变灰绿（更鲜明）
+        m.color.offsetHSL((rnd() - 0.5) * 0.03, -0.35, -0.12);
+        m.color.lerp(new T.Color(0x6e8a3c), 0.58);
       }
       if (m.emissive && m.emissive.isColor) {
-        m.emissive.set(0x1a0a06); m.emissiveIntensity = 0.22;       // 暗红病变自发光（弱化，避免盖过绿）
+        m.emissive.set(0x1a0a06); m.emissiveIntensity = 0.22;
       } else if (m.emissiveIntensity !== undefined) {
         m.emissive = new T.Color(0x1a0a06); m.emissiveIntensity = 0.22;
       }
     });
-    // 包围盒（着色/缩放后）
+    // 包围盒
     const box = new T.Box3().setFromObject(holderClone);
     const size = box.getSize(new T.Vector3());
-    const headY = box.max.y - size.y * 0.08;
-    const fwdZ = box.max.z + 0.03;
-    // 3) 发光红眼（感染标志）
+    const H = size.y, W = size.z;
+    const headY = box.max.y - H * 0.085;
+    const frontX = -W * 0.17;
+    // 3) 发光红眼（感染标志，贴面部正面）
     const eyeMat = new T.MeshBasicMaterial({ color: 0xff2a12, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.95 });
     for (const s of [-1, 1]) {
-      const eye = new T.Mesh(sphGeo(0.03, 10), eyeMat);
-      eye.position.set(s * size.x * 0.09, headY, fwdZ);
+      const eye = new T.Mesh(sphGeo(0.024, 10), eyeMat);
+      eye.position.set(frontX - 0.018, headY, s * W * 0.085);
       holderClone.add(eye);
     }
-    // 4) 头/背红光晕（感染灵光）
-    const halo = new T.Mesh(sphGeo(size.x * 0.5, 12), new T.MeshBasicMaterial({ color: 0xff2010, transparent: true, opacity: 0.12, depthWrite: false, blending: T.AdditiveBlending }));
-    halo.position.set(0, headY - size.y * 0.1, 0);
+    // 4) 头部红光晕（感染灵光，收在头部附近）
+    const halo = new T.Mesh(sphGeo(W * 0.19, 12), new T.MeshBasicMaterial({ color: 0xff2010, transparent: true, opacity: 0.08, depthWrite: false, blending: T.AdditiveBlending }));
+    halo.position.set(0.0, headY - H * 0.02, 0);
     holderClone.add(halo);
-    // 5) 血迹（前胸/肩/头随机暗红斑块）
+    // 5) 血迹（前胸/肩随机暗红斑块，小而贴合身体）
     const bloodMat = lam(0x3a0e08);
-    const blobs = 2 + Math.floor(rnd() * 3);
+    const blobs = 3 + Math.floor(rnd() * 2);
     for (let i = 0; i < blobs; i++) {
-      const b = new T.Mesh(sphGeo(size.x * (0.06 + rnd() * 0.08), 8), bloodMat);
-      b.position.set((rnd() - 0.5) * size.x * 0.8, headY - size.y * (0.12 + rnd() * 0.5), (rnd() - 0.5) * size.z * 0.6 + size.z * 0.1);
-      b.scale.y = 0.5;
+      const br = 0.035 + rnd() * 0.045;
+      const b = new T.Mesh(sphGeo(br, 8), bloodMat);
+      b.scale.set(0.55, 0.8 + rnd() * 0.6, 1);
+      b.position.set(frontX - 0.005, headY - H * (0.16 + rnd() * 0.34), (rnd() - 0.5) * W * 0.42);
       holderClone.add(b);
     }
-    // 6) 前伸利爪（真人感染后指甲变异为长爪）
-    const clawMat = lam(0x2a3520);
-    const handL = new T.Vector3(-size.x * 0.28, headY - size.y * 0.4, fwdZ);
-    const handR = new T.Vector3(size.x * 0.28, headY - size.y * 0.4, fwdZ);
-    for (const hp of [handL, handR]) {
+    // 6) 前伸利爪（感染后指甲变异为长爪，朝正面 -X 伸出）
+    const clawMat = lam(0x8a7a5e);
+    const handY = headY - H * 0.36;
+    for (const s of [-1, 1]) {
       for (let i = 0; i < 3; i++) {
         const claw = new T.Mesh(new T.ConeGeometry(0.018, 0.22, 6), clawMat);
-        claw.position.set(hp.x + (i - 1) * 0.03, hp.y - 0.05, hp.z + 0.06);
-        claw.rotation.x = -Math.PI / 2;
+        claw.position.set(frontX - 0.12, handY + (i - 1) * 0.03, s * W * 0.3);
+        claw.rotation.z = Math.PI / 2;
         holderClone.add(claw);
       }
     }
@@ -2355,7 +2381,7 @@
   M.buildGunCharm = function (def) {
     const g = new T.Group();
     const col = new T.Color(def && def.color ? def.color : '#ffd15a');
-    const mMat = new T.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.55, emissive: col, emissiveIntensity: 0.5 });
+    const mMat = new T.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.55, emissive: col, emissiveIntensity: 0.28 });
     const chain = new T.MeshStandardMaterial({ color: 0xc8c8d0, roughness: 0.3, metalness: 0.9 });
     const gold = new T.MeshStandardMaterial({ color: 0xffe08a, roughness: 0.25, metalness: 0.9 });
     const id = (def && def.id) || 'charm_cat';
