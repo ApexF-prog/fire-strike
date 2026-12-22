@@ -152,6 +152,8 @@
   }
 
   function beginMatch(modeId, mapId) {
+    // 新对局重置输入/后坐力/散布残留（上一局结算时按住的左键、未归零的 bloom 不带入新局）
+    mouseDown = false; recoilPitch = 0; recoilYaw = 0; bloom = 0; lastTimeStr = '';
     NS.Modes.setup(modeId, mapId);
     NS.Render3D.loadWorld(NS.G);
     state = 'playing';
@@ -171,6 +173,7 @@
   }
   function showPause() {
     if (state !== 'playing') return;
+    NS.UI.hideScoreboard();
     $('pause').style.display = 'flex';
     NS.G.paused = true;
   }
@@ -179,6 +182,9 @@
 
   function endToLobby() {
     state = 'lobby';
+    clearTimeout(pendingMatch);
+    mouseDown = false; locked = false;
+    NS.UI.hideScoreboard();
     unlock();
     NS.Audio.ambientStop();
     NS.Render3D.dispose();
@@ -423,18 +429,20 @@
     // 弹药
     const e = NS.Modes.__eff(w);
     const ammoEl = $('ammo');
-    ammoEl.textContent = P.ammo;
-    ammoEl.classList.toggle('low', w.mag > 0 && P.ammo <= Math.max(1, Math.ceil(e.mag * 0.2)));
-    $('reserve').textContent = P.reserve;
+    const meleeW = w.cat === 'melee';
+    ammoEl.textContent = meleeW ? '—' : P.ammo;
+    ammoEl.classList.toggle('low', !meleeW && w.mag > 0 && P.ammo <= Math.max(1, Math.ceil(e.mag * 0.2)));
+    $('reserve').textContent = meleeW ? '—' : P.reserve;
     $('wpn-name').textContent = w.name;
     $('wpn-name').style.color = NS.RARITY[w.rarity].color;
     $('wpn-name').style.borderRightColor = NS.RARITY[w.rarity].color;
     $('score-a').textContent = G.score.a;
     $('score-b').textContent = G.score.b;
     const bombOn = G.cfg.bomb;
+    const zOn = !!G.cfg.zombie;
     const tagA = $('tb-tag-a'), tagB = $('tb-tag-b');
-    if (tagA) tagA.textContent = bombOn ? '潜伏者' : '佣兵';
-    if (tagB) tagB.textContent = bombOn ? '佣兵' : '潜伏';
+    if (tagA) tagA.textContent = zOn ? '人类' : (bombOn ? '潜伏者' : '佣兵');
+    if (tagB) tagB.textContent = zOn ? '幽灵' : (bombOn ? '佣兵' : '潜伏');
     let tl, tstr;
     if (bombOn && G.bombPlanted) {
       tl = Math.max(0, Math.ceil(G.bombTimer));
@@ -560,7 +568,8 @@
     // 生化模式提示
     if (G.cfg.zombie) {
       $('zombie-role').style.display = 'block';
-      $('zombie-role').textContent = P.infected ? '🧟 你是幽灵！感染所有人类' : '🧍 人类：存活到时间结束';
+      $('zombie-role').textContent = P.infected ? '你是幽灵：感染所有人类' : '人类：存活到时间结束';
+      $('zombie-role').style.color = P.infected ? '#8cf24d' : '#ffd98a';
     } else $('zombie-role').style.display = 'none';
   }
 
@@ -608,6 +617,14 @@
           if (parts[4] === 'sb') setTimeout(() => { if (NS.G) NS.UI.toggleScoreboard(NS.G); }, 420);
           if (parts[4] === 'god') { G.player.maxHp = 9999; G.player.hp = 9999; }
           if (parts[4] === 'blind') { G.blindT = 9; G.player.hp = 60; G.player.hurt = 0.16; G.damageFlash = 0.34; G.hurtAng = -1.1; G.hurtDirT = 0.75; }
+          // 调试机位：第 6 段 "x:y:ang:pitch" 直接摆放玩家相机（截图巡检地图/地标用）
+          if (parts[5]) {
+            const c = parts[5].split(':');
+            if (!isNaN(+c[0])) G.player.x = +c[0];
+            if (!isNaN(+c[1])) G.player.y = +c[1];
+            if (c[2] !== undefined && c[2] !== '' && !isNaN(+c[2])) G.player.ang = +c[2];
+            if (c[3] !== undefined && c[3] !== '' && !isNaN(+c[3])) G.player.pitch = +c[3];
+          }
         };
         NS.startMatch(NS.MODES[mid] ? mid : 'tdm', parts[3] && NS.MAPS[parts[3]] ? parts[3] : 'dust');
       }, 120);

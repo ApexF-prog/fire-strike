@@ -74,15 +74,22 @@
   function botFire(bot, target, G) {
     if (bot.stunT > 0) return; // 被闪光弹致盲
     const w = NS.weapons[bot.weapon] || NS.weapons.rifle_1;
+    const isMelee = w.cat === 'melee';
     if (bot.reloadT > 0) return;
-    if (bot.ammo <= 0) { bot.reloadT = w.reload; bot.ammo = w.mag; NS.Audio.reload(); return; }
+    // 近战 Bot：军刀 mag=0 不走弹药/换弹逻辑（此前永远卡在空仓 return，刀战 Bot 不会攻击）
+    if (!isMelee) {
+      if (bot.ammo <= 0) { bot.reloadT = w.reload; bot.ammo = w.mag; NS.Audio.reload(); return; }
+      bot.ammo--;
+    }
     bot.cooldown = 60 / w.rpm;
-    bot.ammo--;
     bot.flash = 0.06;
     const d = NS.dist(bot.x, bot.y, target.x, target.y);
-    NS.Audio.gunshot({ pitch: NS.rnd(-2, 2), kind: w.cat, dist: d, vol: 0.5 });
-    // 曳光弹道 + 枪口焰：从 Bot 枪口射向目标（玩家可见「谁在打我」）
-    if (NS.Render3D && NS.Render3D.botTracer) NS.Render3D.botTracer(bot.x, bot.y, bot.ang, target.x, target.y, bot);
+    if (isMelee) { if (NS.Audio.meleeSwing) NS.Audio.meleeSwing(); }
+    else {
+      NS.Audio.gunshot({ pitch: NS.rnd(-2, 2), kind: w.cat, dist: d, vol: 0.5 });
+      // 曳光弹道 + 枪口焰：从 Bot 枪口射向目标（玩家可见「谁在打我」）
+      if (NS.Render3D && NS.Render3D.botTracer) NS.Render3D.botTracer(bot.x, bot.y, bot.ang, target.x, target.y, bot);
+    }
     // 命中概率随距离/弹道扩散衰减；烟雾遮挡时命中率大幅降低
     let acc = NS.clamp(0.9 - (d / w.range) * 0.55 - w.spread * 4, 0.15, 0.92);
     if (NS.Modes && NS.Modes.__smokeBlocks && NS.Modes.__smokeBlocks(G, bot.x, bot.y, target.x, target.y)) acc *= 0.22;

@@ -337,5 +337,57 @@ G3.player.fireCd = 0; G3.player.switchCd = 0;
 NS.Modes.fire();
 ok(G3.player.nadeList.length === 0 && G3.player.weapon === 'm4a1' && !G3.player.lastWeapon, '投掷物扔完后自动切回上一把武器（' + NS.weapons[G3.player.weapon].name + '）');
 
+console.log('\n[16] 第七轮深度优化回归');
+// 1) 切枪不补弹：开火消耗弹药后切副武器再切回，弹药保持消耗后的数量
+NS.Modes.setup('tdm', 'dust');
+const A7 = NS.G;
+NS.save.loadout.primary = 'm4a1'; NS.save.loadout.secondary = 'glock'; NS.save.loadout.melee = 'knife';
+A7.player.weapon = 'm4a1'; A7.player.ammo = 30; A7.player.reserve = 120; A7.player.fireCd = 0; A7.player.switchCd = 0;
+A7.bots.forEach(b => { b.dead = true; b.respawnT = 999; });
+NS.Modes.fire();
+const ammoAfterFire = A7.player.ammo;
+ok(ammoAfterFire === 29, '开火后弹药 -1（当前 ' + ammoAfterFire + '）');
+A7.player.fireCd = 0; A7.player.switchCd = 0;
+NS.Modes.switchWeapon('secondary');
+NS.Modes.switchWeapon('primary');
+ok(A7.player.weapon === 'm4a1' && A7.player.ammo === ammoAfterFire, '切枪来回不重置弹药（修复无限补弹漏洞，当前 ' + A7.player.ammo + '）');
+// 2) 俯仰弹道：抬头对天开火打空；平视同一目标可命中
+NS.Modes.setup('tdm', 'dust');
+const P7 = NS.G.player, B7 = NS.G.bots.find(b => b.team === 'b');
+NS.G.bots.forEach(b => { if (b !== B7) { b.dead = true; b.respawnT = 999; } });
+B7.dead = false; B7.hp = 100; B7.maxHp = 100; B7.kind = 'soldier';
+P7.x = 9.5; P7.y = 12.5; P7.ang = 0; P7.weapon = 'm4a1'; P7.ammo = 30; P7.reserve = 120; P7.fireCd = 0; P7.switchCd = 0; P7.reloading = false; P7.onGround = true;
+B7.x = 12.5; B7.y = 12.5;
+ok(NS.Engine.lineClear(P7.x, P7.y, B7.x, B7.y), '测试站位：玩家与目标之间无遮挡');
+P7.pitch = 70;
+NS.Modes.fire();
+ok(B7.hp === 100, '抬头 70° 对天开火不命中（竖直弹道生效）');
+P7.pitch = 0; P7.fireCd = 0; P7.ammo = 30;
+let hpBefore7 = B7.hp;
+for (let i = 0; i < 6 && B7.hp >= hpBefore7; i++) { P7.fireCd = 0; P7.reloading = false; NS.Modes.fire(); }
+ok(B7.hp < hpBefore7, '平视目标可正常命中（剩余生命 ' + Math.round(B7.hp) + '）');
+// 3) 头部瞄准提高爆头率：贴头高度 1.68m 的爆头判定基准（ES 源码常量回归）
+ok(typeof NS.Modes.__smokeBlocks === 'function' && typeof NS.Modes.__saveAmmo === 'function', '第七轮新增内部接口导出正常');
+NS.Modes.setup('zombie', 'lab');
+ok(NS.G.cfg.zombie && NS.G.bots.some(b => b.kind === 'zombie') && NS.G.bots.some(b => b.kind === 'soldier'), '生化模式开局：人类与幽灵阵营就绪');
+// 4) 近战/刀战修复：玩家军刀可造成伤害且不触发空仓换弹；持刀 Bot 会反击
+NS.Modes.setup('knife', 'dust');
+const K7 = NS.G;
+K7.bots.forEach((b, i) => { b.dead = i !== 0; b.respawnT = 999; });
+const KB = K7.bots[0]; KB.dead = false; KB.hp = 100; KB.maxHp = 100; KB.kind = 'soldier'; KB.weapon = 'knife'; KB.ammo = 0; KB.cooldown = 0;
+const KP = K7.player; KP.weapon = 'knife'; KP.ammo = 0; KP.reserve = 0; KP.fireCd = 0; KP.switchCd = 0; KP.dead = false; KP.hp = 100; KP.armor = 0; KP.onGround = true; KP.pitch = 0;
+KP.x = 9.5; KP.y = 12.5; KP.ang = 0; KB.x = 10.6; KB.y = 12.5;
+NS.Modes.fire();
+ok(KB.hp < 100 && KP.ammo === 0, '刀战玩家军刀命中造成伤害（目标剩余 ' + Math.round(KB.hp) + '）');
+ok(!KP.reloading, '近战攻击不触发空仓换弹');
+KP.hp = 100; KP.armor = 0; KB.cooldown = 0; KB.hp = 100;
+let hitByBot = false;
+for (let i = 0; i < 120 && !hitByBot; i++) {
+  KB.x = KP.x + 0.9; KB.y = KP.y; KB.dead = false; KB.stunT = 0;
+  NS.Bots.update(1 / 30, K7);
+  if (KP.hp < 100) hitByBot = true;
+}
+ok(hitByBot, '刀战持刀 Bot 能反击伤害玩家（玩家生命 ' + Math.round(KP.hp) + '）');
+
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

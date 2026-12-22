@@ -1014,6 +1014,258 @@
       }
     }
 
+
+    /* ---------- 地图主题地标（五张地图各具辨识度，对标 CF 端游场景记忆点） ---------- */
+    {
+      const TH = new T.Group(); group.add(TH);
+      const em = (col, i) => new T.MeshStandardMaterial({ color: col, emissive: new T.Color(col), emissiveIntensity: i === undefined ? 1 : i, roughness: 0.42, metalness: 0.15 });
+      const LR = 6.2;
+      const corners = [[-LR, -LR], [LR, -LR], [-LR, LR], [LR, LR]];
+      const faceC = (g, x, z) => { g.position.set(x, 0, z); g.rotation.y = Math.atan2(-x, -z); TH.add(g); };
+
+      if (mapId === 'dust') {
+        /* 沙漠小镇：木质哨站水塔（2 座）+ 集市遮阳篷（2 座） */
+        const woodM = new T.MeshStandardMaterial({ map: plankTex('#9c7c4e', '#5a4224'), roughness: 0.86, metalness: 0.04 });
+        const bandM = new T.MeshStandardMaterial({ color: 0x4c5258, roughness: 0.5, metalness: 0.7 });
+        for (let k = 0; k < 2; k++) {
+          const g = new T.Group(); const c0 = corners[k * 3];
+          for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) addMesh(g, boxGeo(0.16, 6.0, 0.16), darkMetal, sx * 0.9, 3.0, sz * 0.9);
+          for (let lv = 0; lv < 3; lv++) {
+            const y = 1.2 + lv * 1.7, w = 1.8, sgn = lv % 2 ? 1 : -1;
+            addMesh(g, boxGeo(w, 0.07, 0.07), darkMetal, 0, y, 0.9 * sgn);
+            addMesh(g, boxGeo(0.07, 0.07, w), darkMetal, 0.9 * sgn, y, 0);
+            addMesh(g, boxGeo(2.3, 0.06, 0.06), darkMetal, 0, y + 0.38, 0.9).rotation.z = 0.42;
+            addMesh(g, boxGeo(0.06, 0.06, 2.3), darkMetal, 0.9 * sgn, y + 0.38, 0).rotation.x = 0.42;
+          }
+          addMesh(g, boxGeo(2.3, 0.12, 2.3), woodM, 0, 6.05, 0);
+          addMesh(g, cylGeo(1.08, 1.08, 1.5, 16), woodM, 0, 6.85, 0);
+          for (const y of [6.35, 6.85, 7.35]) addMesh(g, cylGeo(1.11, 1.11, 0.07, 16), bandM, 0, y, 0);
+          addMesh(g, cylGeo(0.05, 1.25, 0.62, 16), new T.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 0.8 }), 0, 7.95, 0);
+          addMesh(g, cylGeo(0.11, 0.11, 0.36, 8), bandM, 0, 8.3, 0);
+          addMesh(g, cylGeo(0.07, 0.07, 2.4, 8), bandM, 1.1, 6.95, 0).rotation.z = Math.PI / 2;
+          addMesh(g, cylGeo(0.07, 0.07, 6.0, 8), bandM, 2.28, 3.05, 0);
+          faceC(g, c0[0], c0[1]);
+        }
+        const canvasTex = (function () {
+          const c = cv(64, 64), q = c.getContext('2d');
+          for (let i = 0; i < 8; i++) { q.fillStyle = i % 2 ? '#b23a2c' : '#e8dcc0'; q.fillRect(i * 8, 0, 8, 64); }
+          return texOf(c, 1, 1);
+        })();
+        const clothM = new T.MeshStandardMaterial({ map: canvasTex, roughness: 0.92, metalness: 0.0, side: T.DoubleSide });
+        for (const ci of [1, 2]) {
+          const g = new T.Group(); const c0 = corners[ci];
+          for (const [sx, sz] of [[-1.25, -1.25], [1.25, -1.25], [-1.25, 1.25], [1.25, 1.25]]) {
+            const hh = 3.1 + (sx * sz > 0 ? 0.5 : 0);
+            addMesh(g, cylGeo(0.07, 0.08, hh, 8), woodM, sx, hh / 2, sz);
+          }
+          const cloth = addMesh(g, new T.BoxGeometry(3.2, 0.04, 3.3), clothM, 0, 3.38, 0); cloth.rotation.z = 0.16;
+          addMesh(g, boxGeo(3.1, 0.07, 0.07), woodM, 0, 3.2, 1.55);
+          addMesh(g, boxGeo(3.1, 0.07, 0.07), woodM, 0, 3.2, -1.55);
+          addMesh(g, boxGeo(1.7, 0.85, 0.9), woodM, 0, 0.45, 0.4);
+          for (let i = 0; i < 3; i++) addMesh(g, cylGeo(0.16, 0.2, 0.42, 10), new T.MeshStandardMaterial({ color: i % 2 ? 0xa86a3c : 0x8a6a4a, roughness: 0.85 }), -0.55 + i * 0.55, 1.1, 0.4);
+          faceC(g, c0[0], c0[1]);
+        }
+      } else if (mapId === 'factory') {
+        /* 废弃工厂：红砖大烟囱（2 座，顶部蒸汽）+ 锈蚀管廊阀组（2 处） */
+        const brickM = new T.MeshStandardMaterial({ map: plasterTex('#8a4a38', '#47231c'), roughness: 0.9, metalness: 0.03 });
+        const whiteM = new T.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.8, metalness: 0.05 });
+        for (let k = 0; k < 2; k++) {
+          const g = new T.Group(); const c0 = corners[k * 3];
+          addMesh(g, boxGeo(2.1, 0.7, 2.1), new T.MeshStandardMaterial({ color: 0x55585c, roughness: 0.8, metalness: 0.15 }), 0, 0.35, 0);
+          addMesh(g, cylGeo(0.62, 0.95, 12.2, 18), brickM, 0, 6.8, 0);
+          addMesh(g, cylGeo(0.72, 0.66, 1.3, 18), whiteM, 0, 11.2, 0);
+          addMesh(g, cylGeo(0.68, 0.72, 1.3, 18), new T.MeshStandardMaterial({ color: 0xa8302a, roughness: 0.75 }), 0, 12.4, 0);
+          addMesh(g, cylGeo(0.76, 0.7, 0.35, 18), darkMetal, 0, 13.25, 0);
+          for (let i = 0; i < 5; i++) {
+            const sp = mkGlow(0x8b8f94, 2.2 + i * 0.85, 0.30 - i * 0.045);
+            sp.position.set(Math.sin(i * 1.3) * 0.4, 14.0 + i * 1.2, Math.cos(i * 1.3) * 0.3); g.add(sp);
+          }
+          faceC(g, c0[0], c0[1]);
+        }
+        for (const ci of [1, 2]) {
+          const g = new T.Group(); const c0 = corners[ci];
+          const steelM = new T.MeshStandardMaterial({ color: 0x6a7078, roughness: 0.45, metalness: 0.75 });
+          for (let i = 0; i < 3; i++) {
+            const hh = 4.6 - i * 0.5, xx = -0.55 + i * 0.55;
+            addMesh(g, cylGeo(0.17 + i * 0.03, 0.17 + i * 0.03, hh, 12), rustMat, xx, hh / 2, 0);
+            addMesh(g, cylGeo(0.21 + i * 0.03, 0.21 + i * 0.03, 0.12, 12), steelM, xx, hh, 0);
+          }
+          addMesh(g, cylGeo(0.14, 0.14, 2.2, 10), rustMat, 0.45, 2.3, 0).rotation.z = Math.PI / 2;
+          const wheel = new T.Mesh(new T.TorusGeometry(0.3, 0.05, 8, 18), new T.MeshStandardMaterial({ color: 0xc23a2a, roughness: 0.5, metalness: 0.4 }));
+          wheel.position.set(0.3, 2.1, 0.35); g.add(wheel);
+          addMesh(g, boxGeo(0.06, 0.06, 0.5), steelM, 0.3, 2.1, 0.1);
+          addMesh(g, boxGeo(2.4, 0.12, 0.6), steelM, 0, 3.3, 0);
+          faceC(g, c0[0], c0[1]);
+        }
+      } else if (mapId === 'lab') {
+        /* 生化基地：绿色发光培养罐（2 座）+ 隔离舱/通风机组（2 座） */
+        const capM = new T.MeshStandardMaterial({ color: 0x4a5560, roughness: 0.4, metalness: 0.8 });
+        const glassT = new T.MeshStandardMaterial({ color: 0x1a5a44, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.38, emissive: new T.Color(0x1c8a5a), emissiveIntensity: 0.5 });
+        for (let k = 0; k < 2; k++) {
+          const g = new T.Group(); const c0 = corners[k * 3];
+          addMesh(g, cylGeo(1.0, 1.1, 0.5, 18), capM, 0, 0.25, 0);
+          addMesh(g, cylGeo(0.88, 0.88, 4.2, 18), glassT, 0, 2.6, 0);
+          addMesh(g, cylGeo(0.62, 0.62, 3.6, 14), em(0x35e08a, 1.15), 0, 2.6, 0);
+          addMesh(g, cylGeo(0.45, 0.45, 0.9, 12), em(0x9cffcc, 1.4), 0, 2.3, 0);
+          for (const y of [0.9, 2.6, 4.3]) addMesh(g, cylGeo(0.93, 0.93, 0.12, 18), capM, 0, y, 0);
+          addMesh(g, cylGeo(1.02, 0.72, 0.55, 18), capM, 0, 4.98, 0);
+          addMesh(g, cylGeo(0.16, 0.2, 0.6, 10), capM, 0, 5.5, 0);
+          addMesh(g, cylGeo(1.12, 1.12, 0.12, 18), hazardMat, 0, 0.06, 0);
+          for (let i = 0; i < 3; i++) { const sp = mkGlow(0x45f0a0, 2.6 + i * 0.5, 0.4 - i * 0.08); sp.position.set(0, 1.6 + i * 1.2, 0.5); g.add(sp); }
+          faceC(g, c0[0], c0[1]);
+        }
+        for (const ci of [1, 2]) {
+          const g = new T.Group(); const c0 = corners[ci];
+          const bodyM = new T.MeshStandardMaterial({ color: 0x8090a0, roughness: 0.5, metalness: 0.55 });
+          addMesh(g, rboxGeo(2.3, 2.9, 1.7, 0.12, 3), bodyM, 0, 1.45, 0);
+          addMesh(g, boxGeo(1.5, 0.9, 0.08), em(0x2fd0e8, 0.9), 0, 2.05, 0.86);
+          addMesh(g, boxGeo(0.9, 0.5, 0.08), em(0x35e08a, 0.9), 0, 1.2, 0.86);
+          for (const sx of [-0.65, 0.65]) addMesh(g, cylGeo(0.5, 0.5, 0.16, 16), darkMetal, sx, 3.05, 0).rotation.x = Math.PI / 2;
+          addMesh(g, boxGeo(1.9, 0.22, 1.3), darkMetal, 0, 3.05, 0);
+          addMesh(g, cylGeo(0.12, 0.12, 0.22, 10), em(0xffb030, 1.6), 1.02, 2.4, 0.86).rotation.x = Math.PI / 2;
+          faceC(g, c0[0], c0[1]);
+        }
+      } else if (mapId === 'ship') {
+        /* 钢铁货轮：码头龙门吊（西南）+ 红白灯塔（东北）+ 北侧货轮天际线 + 系缆桩 */
+        {
+          const g = new T.Group(); const c0 = corners[0];
+          const yel = new T.MeshStandardMaterial({ color: 0xd08a1e, roughness: 0.55, metalness: 0.45 });
+          const drk = new T.MeshStandardMaterial({ color: 0x2c3238, roughness: 0.5, metalness: 0.7 });
+          for (const sz of [-1.3, 1.3]) {
+            addMesh(g, boxGeo(0.22, 9.0, 0.22), yel, -1.2, 4.5, sz);
+            addMesh(g, boxGeo(0.22, 9.0, 0.22), yel, 1.2, 4.5, sz).rotation.z = -0.14;
+          }
+          for (const y of [2.4, 5.2, 8.4]) {
+            addMesh(g, boxGeo(2.5, 0.16, 0.16), yel, 0, y, 1.3);
+            addMesh(g, boxGeo(2.5, 0.16, 0.16), yel, 0, y, -1.3);
+            addMesh(g, boxGeo(0.16, 0.16, 2.6), yel, 0, y + 0.35, 0);
+          }
+          addMesh(g, boxGeo(0.3, 0.34, 6.6), yel, 0.3, 9.1, 1.3);
+          addMesh(g, boxGeo(0.34, 0.62, 1.5), drk, 0.3, 8.7, 0.9);
+          addMesh(g, boxGeo(0.5, 0.42, 0.6), em(0xffd060, 0.9), 0.3, 8.2, 2.6);
+          for (const sz of [3.4, 4.3]) addMesh(g, cylGeo(0.025, 0.025, 4.2, 5), drk, 0.3, 7.0, sz);
+          addMesh(g, boxGeo(0.18, 0.14, 1.9), yel, 0.3, 4.8, 3.85);
+          addMesh(g, boxGeo(1.9, 1.7, 3.0), contMats[1], 0.3, 3.85, 3.85);
+          const wl = mkGlow(0xff6a2a, 0.9, 0.8); wl.position.set(0.3, 9.7, -0.5); g.add(wl);
+          faceC(g, c0[0], c0[1]);
+        }
+        {
+          const g = new T.Group(); const c0 = corners[3];
+          const redM = new T.MeshStandardMaterial({ color: 0xb8302a, roughness: 0.7, metalness: 0.1 });
+          const whtM = new T.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.72, metalness: 0.08 });
+          for (let i = 0; i < 6; i++) addMesh(g, cylGeo(0.95 - i * 0.085, 1.05 - i * 0.085, 2.0, 16), i % 2 ? whtM : redM, 0, 1.0 + i * 2.0, 0);
+          addMesh(g, cylGeo(0.78, 0.62, 0.24, 16), darkMetal, 0, 12.1, 0);
+          addMesh(g, cylGeo(0.5, 0.5, 0.9, 12), em(0xffe9a8, 1.8), 0, 12.65, 0);
+          addMesh(g, cylGeo(0.06, 0.62, 0.6, 12), redM, 0, 13.4, 0);
+          const lg = mkGlow(0xffe6a0, 5.2, 0.75); lg.position.set(0, 12.65, 0); g.add(lg);
+          addMesh(g, rboxGeo(1.7, 0.6, 1.7, 0.2, 2), darkMetal, 0, 0.3, 0);
+          faceC(g, c0[0], c0[1]);
+        }
+        for (const ci of [1, 2]) {
+          const g = new T.Group(); const c0 = corners[ci];
+          for (const [bx2, bz2] of [[-0.9, -0.9], [0.9, 0.9]]) {
+            addMesh(g, cylGeo(0.2, 0.26, 0.55, 12), darkMetal, bx2, 0.28, bz2);
+            addMesh(g, cylGeo(0.3, 0.3, 0.1, 12), darkMetal, bx2, 0.55, bz2);
+            addMesh(g, new T.TorusGeometry(0.36, 0.07, 8, 16), rustMat, bx2, 0.63, bz2).rotation.x = Math.PI / 2;
+          }
+          const rope = addMesh(g, cylGeo(0.035, 0.035, 2.5, 6), new T.MeshStandardMaterial({ color: 0x8a7a5a, roughness: 0.95 }), 0, 0.42, 0);
+          rope.rotation.z = Math.PI / 2; rope.rotation.y = Math.PI / 4;
+          faceC(g, c0[0], c0[1]);
+        }
+        // 北侧货轮天际线（围墙外，高出屋顶）
+        {
+          const sh = new T.Group(); sh.position.set(0, 0, wz(0) - 11);
+          const hullM = new T.MeshStandardMaterial({ color: 0x26384a, roughness: 0.6, metalness: 0.4 });
+          const lowerM = new T.MeshStandardMaterial({ color: 0x8a2f26, roughness: 0.7, metalness: 0.25 });
+          const supM = new T.MeshStandardMaterial({ color: 0xd8d6cc, roughness: 0.65, metalness: 0.15 });
+          addMesh(sh, boxGeo(50, 4.6, 10), hullM, 0, 2.3, 0);
+          addMesh(sh, boxGeo(50, 1.6, 10.2), lowerM, 0, 0.8, 0);
+          addMesh(sh, boxGeo(6, 3.2, 10), hullM, 27.4, 4.4, 0).rotation.z = 0.62;
+          for (let i = 0; i < 9; i++) {
+            if (i === 4 || i === 5) continue;
+            addMesh(sh, boxGeo(3.4, 2.4, 2.2), contMats[i % contMats.length], -21 + i * 4.1, 5.9, 1.6);
+            addMesh(sh, boxGeo(3.4, 2.4, 2.2), contMats[(i + 2) % contMats.length], -21 + i * 4.1, 5.9, -1.8);
+          }
+          addMesh(sh, boxGeo(14, 9, 9), supM, 8, 9.5, 0);
+          addMesh(sh, boxGeo(9, 4.5, 8), supM, 6.5, 16, 0);
+          addMesh(sh, boxGeo(10.2, 1.0, 9.2), hullM, 8, 14.2, 0);
+          for (let i = 0; i < 7; i++) addMesh(sh, boxGeo(1.25, 0.55, 0.1), em(0xbfe4ff, 0.85), 2.5 + i * 1.7, 18.2, 4.06);
+          for (let i = 0; i < 9; i++) addMesh(sh, boxGeo(0.7, 0.4, 0.1), em(0xffd98a, 0.75), -21 + i * 4.1, 4.2, 5.06);
+          addMesh(sh, cylGeo(1.3, 1.6, 6.2, 14), lowerM, 3.2, 21.2, 0);
+          addMesh(sh, cylGeo(1.32, 1.32, 1.1, 14), hullM, 3.2, 24.0, 0);
+          addMesh(sh, cylGeo(0.16, 0.2, 7.5, 8), supM, 12.5, 18.5, 0);
+          addMesh(sh, boxGeo(3.4, 0.14, 0.4), supM, 12.5, 20.6, 0);
+          const tg = mkGlow(0xff5a2a, 1.6, 0.85); tg.position.set(12.5, 22.4, 0); sh.add(tg);
+          const sg = mkGlow(0x34383c, 6.5, 0.28); sg.position.set(3.2, 27.6, 0); sh.add(sg);
+          const sg2 = mkGlow(0x3c4044, 8.5, 0.2); sg2.position.set(6.5, 29.6, 0); sh.add(sg2);
+          TH.add(sh);
+        }
+      } else if (mapId === 'festival') {
+        /* 新春广场：四角红漆灯杆 + 广场上空成串红灯笼 + 南侧牌坊 */
+        const redLac = new T.MeshStandardMaterial({ color: 0x9c1f1a, roughness: 0.45, metalness: 0.25 });
+        const goldM = new T.MeshStandardMaterial({ color: 0xd8a838, roughness: 0.32, metalness: 0.85, emissive: new T.Color(0x8a5a10), emissiveIntensity: 0.25 });
+        const lanternM = new T.MeshStandardMaterial({ color: 0xd8261c, roughness: 0.45, metalness: 0.1, emissive: new T.Color(0xff3a22), emissiveIntensity: 0.85 });
+        const mkLantern = (parent, x, y, z, s) => {
+          const L = new T.Group(); s = s || 1;
+          const body = new T.Mesh(sphGeo(0.24, 12), lanternM); body.scale.set(1, 0.86, 1); L.add(body);
+          const capT = new T.Mesh(cylGeo(0.11, 0.11, 0.07, 10), goldM); capT.position.y = 0.2; L.add(capT);
+          const capB = new T.Mesh(cylGeo(0.11, 0.11, 0.07, 10), goldM); capB.position.y = -0.2; L.add(capB);
+          const tas = new T.Mesh(cylGeo(0.012, 0.03, 0.3, 6), goldM); tas.position.y = -0.36; L.add(tas);
+          L.add(mkGlow(0xff5a2a, 1.35, 0.5));
+          L.position.set(x, y, z); L.scale.setScalar(s); parent.add(L);
+        };
+        for (let i = 0; i < 4; i++) {
+          const g = new T.Group(); const c0 = corners[i];
+          addMesh(g, cylGeo(0.1, 0.14, 4.8, 12), redLac, 0, 2.4, 0);
+          addMesh(g, cylGeo(0.24, 0.3, 0.28, 12), goldM, 0, 0.14, 0);
+          addMesh(g, boxGeo(1.9, 0.12, 0.12), redLac, 0, 4.45, 0);
+          addMesh(g, boxGeo(0.12, 0.12, 0.9), redLac, 0, 4.45, 0.42);
+          mkLantern(g, 0.85, 3.95, 0, 1.15); mkLantern(g, -0.85, 3.95, 0, 1.15);
+          faceC(g, c0[0], c0[1]);
+        }
+        // 广场四边灯笼串：杆顶到杆顶悬链线，每边 7 只（加悬垂电线，避免灯笼悬空）
+        const wireM = new T.MeshStandardMaterial({ color: 0x1c1816, roughness: 0.8, metalness: 0.2 });
+        const upV = new T.Vector3(0, 1, 0), _d = new T.Vector3();
+        const pairs = [[0, 1], [1, 3], [3, 2], [2, 0]];
+        const tops = corners.map(c => [c[0] * 0.93, 4.42, c[1] * 0.93]);
+        const catPt = (A, B, t) => new T.Vector3(A[0] + (B[0] - A[0]) * t, A[1] - Math.sin(Math.PI * t) * 0.85, A[2] + (B[2] - A[2]) * t);
+        for (const pr of pairs) {
+          const A = tops[pr[0]], B = tops[pr[1]];
+          for (let j = 0; j < 12; j++) {
+            const p0 = catPt(A, B, j / 12), p1 = catPt(A, B, (j + 1) / 12);
+            _d.subVectors(p1, p0); const segLen = _d.length();
+            const seg = new T.Mesh(cylGeo(0.016, 0.016, 1, 5), wireM);
+            seg.scale.y = segLen;
+            seg.position.copy(p0).addScaledVector(_d, 0.5);
+            seg.quaternion.setFromUnitVectors(upV, _d.normalize());
+            TH.add(seg);
+          }
+          for (let i = 1; i <= 7; i++) {
+            const t = i / 8;
+            const x = A[0] + (B[0] - A[0]) * t, z = A[2] + (B[2] - A[2]) * t;
+            const sag = Math.sin(Math.PI * t) * 0.85;
+            mkLantern(TH, x, A[1] - sag - 0.42, z, 0.86);
+          }
+        }
+        // 南侧牌坊（广场南沿）
+        {
+          const g = new T.Group(); g.position.set(0, 0, 5.6);
+          for (const sx of [-2.3, 2.3]) {
+            addMesh(g, cylGeo(0.18, 0.22, 5.4, 12), redLac, sx, 2.7, 0);
+            addMesh(g, cylGeo(0.34, 0.4, 0.5, 12), goldM, sx, 0.25, 0);
+          }
+          addMesh(g, boxGeo(5.8, 0.34, 0.34), redLac, 0, 4.55, 0);
+          addMesh(g, boxGeo(6.6, 0.16, 0.16), redLac, 0, 5.55, 0);
+          addMesh(g, boxGeo(1.9, 0.8, 0.2), new T.MeshStandardMaterial({ color: 0x1c1a18, roughness: 0.5, metalness: 0.4 }), 0, 4.95, 0.05);
+          addMesh(g, boxGeo(1.54, 0.54, 0.06), goldM, 0, 4.95, 0.17);
+          addMesh(g, rboxGeo(6.9, 0.24, 0.9, 0.1, 2), goldM, 0, 5.78, 0);
+          for (const sx of [-3.2, 3.2]) addMesh(g, rboxGeo(0.4, 0.46, 0.9, 0.12, 2), goldM, sx, 5.96, 0).rotation.z = sx > 0 ? 0.42 : -0.42;
+          mkLantern(g, -1.4, 4.05, 0.24, 0.95); mkLantern(g, 1.4, 4.05, 0.24, 0.95);
+          TH.add(g);
+        }
+      }
+    }
+
     return { group: group, sky: P.sky, fog: P.fog };
   };
 

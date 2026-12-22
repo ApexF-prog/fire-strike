@@ -75,6 +75,7 @@
         dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
         velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: NS.save.settings.fov || 66,
         grenades: 0, nadeList: [], aiming: false, zoomLvl: 0, lastWeapon: null, inspectT: 0, crouch: false, crouchH: 0, landT: 0, walk: false, hits: 0, headshots: 0, shotsFired: 0, damageDealt: 0,
+        ammoCache: {},
       },
       bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.zombie ? (cfg.goalVal || 120) : (cfg.goal === 'kill' ? 180 : (cfg.bomb ? 110 : 120)),
       projectiles: [], bombPlanted: false, bombTimer: 0, bombX: 0, bombY: 0, plantProg: 0, bombTotal: 35,
@@ -211,14 +212,16 @@
       playerThrow(G, P, w.id);
       return;
     }
-    if (P.ammo <= 0) { NS.Audio.empty(); P.reloading = true; P.reloadT = s.reload; P.reloadTotal = s.reload; return; }
+    const isMelee = w.cat === 'melee';
+    // 近战武器 mag=0：不消耗弹药、不触发空仓/换弹（此前刀战/近战攻击被空仓分支拦截，永远打不出伤害）
+    if (!isMelee && P.ammo <= 0) { NS.Audio.empty(); P.reloading = true; P.reloadT = s.reload; P.reloadTotal = s.reload; return; }
 
     P.fireCd = 60 / s.rpm;
-    P.ammo--;
+    if (!isMelee) P.ammo--;
     P.flash = 0.06;
     P.shotsFired = (P.shotsFired || 0) + 1;
-    // 后坐力 + 弹道散布（CF 手感核心）
-    if (NS.addRecoil) NS.addRecoil(w);
+    // 后坐力 + 弹道散布（CF 手感核心；近战挥砍不抬镜）
+    if (NS.addRecoil && !isMelee) NS.addRecoil(w);
     if (NS.Render3D && NS.Render3D.tracer) NS.Render3D.tracer(P.x, P.y, P.ang, P.pitch);
     if (NS.Render3D && NS.Render3D.impact && w.cat !== 'melee') NS.Render3D.impact(P.x, P.y, P.ang, P.pitch, s.range);
     if (w.cat === 'melee') NS.Audio.meleeSwing();
@@ -243,36 +246,57 @@
   Modes.__smokeBlocks = smokeBlocks;
   function shootOnce(G, P, w, s) {
     // 命中判定：找最近且在弹道锥形内的敌人
-    let hit = null, hd = 1e9;
+    let hit = null, hd = 1e9, hitVy = 0;
+    const isMelee = w.cat === 'melee';
+    // 竖直弹道：子弹沿视线俯仰角飞行，在目标距离处的高度决定命中/爆头（抬头打空、低头打地、平视打上身）
+    const pitRad = (P.pitch || 0) * Math.PI / 180;
+    const eyeH = 1.62 - 0.56 * (P.crouchH !== undefined ? P.crouchH : (P.crouch ? 1 : 0));
     for (const bot of G.bots) {
       if (bot.dead) continue;
       if (cfg(G).zombie) { if (bot.team === P.team) continue; } else if (bot.team === P.team) continue;
       const d = NS.dist(P.x, P.y, bot.x, bot.y);
       if (d > s.range) continue;
+      // 竖直命中带：人类身高 0~1.86m，生化幽灵 0~2.05m；刀战挥砍不受俯仰限制
+      if (!isMelee) {
+        const vy = eyeH + Math.tan(pitRad) * d;
+        const topH = bot.kind === 'zombie' ? 2.05 : 1.86;
+        if (vy < 0.06 || vy > topH) continue;
+        const ang = Math.atan2(bot.y - P.y, bot.x - P.x);
+        const diff = Math.abs(NS.angNorm(ang - P.ang));
+        // 弹道锥：静态最准，移动扩大（文档 5.1.1）
+        const moving = !!NS._moving;
+        const bloomNow = NS.getBloom ? NS.getBloom() : 0;
+        let spreadMul = 1;
+        if (moving) spreadMul = 3;           // 移动射击散布 x3
+        if (!P.onGround) spreadMul = 5;      // 跳跃射击 x5
+        if (P.crouch) spreadMul = 0.7;       // 蹲伏 -30%
+        const aimMul = P.aiming ? 0.35 : 1;
+        const cone = (s.spread * 6 + bloomNow * 0.15) * spreadMul * aimMul + 0.02;
+        if (diff > cone) continue;
+        if (!NS.Engine.lineClear(P.x, P.y, bot.x, bot.y)) continue;
+        if (smokeBlocks(G, P.x, P.y, bot.x, bot.y)) continue; // 烟团内不可见
+        if (d < hd) { hd = d; hit = bot; hitVy = vy; }
+        continue;
+      }
       const ang = Math.atan2(bot.y - P.y, bot.x - P.x);
       const diff = Math.abs(NS.angNorm(ang - P.ang));
-      // 弹道锥：静态最准，移动扩大（文档 5.1.1）
-      const moving = !!NS._moving;
-      const bloomNow = NS.getBloom ? NS.getBloom() : 0;
-      let spreadMul = 1;
-      if (moving) spreadMul = 3;           // 移动射击散布 x3
-      if (!P.onGround) spreadMul = 5;      // 跳跃射击 x5
-      if (P.crouch) spreadMul = 0.7;       // 蹲伏 -30%
-      const aimMul = P.aiming ? 0.35 : 1;
-      const cone = (w.cat === 'melee' ? 0.5 : (s.spread * 6 + bloomNow * 0.15) * spreadMul * aimMul + 0.02);
+      const cone = 0.5;
       if (diff > cone) continue;
       if (!NS.Engine.lineClear(P.x, P.y, bot.x, bot.y)) continue;
-      if (smokeBlocks(G, P.x, P.y, bot.x, bot.y)) continue; // 烟团内不可见
-      if (d < hd) { hd = d; hit = bot; }
+      if (smokeBlocks(G, P.x, P.y, bot.x, bot.y)) continue;
+      if (d < hd) { hd = d; hit = bot; hitVy = 1.2; }
     }
     if (!hit) return;
     let dmg = s.dmg * (0.9 + Math.random() * 0.2);
-    // 暴击 / 爆头
+    // 暴击 / 爆头：竖直瞄准越贴近头部（头心 1.68m / 幽灵 1.74m）爆头率越高
     let isCrit = false, isHead = false;
-    if (w.cat !== 'melee') {
-      const headChance = 0.1 + (w.skills && w.skills.includes('crit') ? 0.25 : 0);
-      if (Math.random() < headChance) { isCrit = true; dmg *= 2; }
-      if (Math.random() < (0.08 + (w.skills && w.skills.includes('headshot') ? 0.2 : 0))) { isHead = true; dmg *= (w.skills && w.skills.includes('headshot') ? 2 : 1.6); }
+    if (!isMelee) {
+      const headY = hit.kind === 'zombie' ? 1.74 : 1.68;
+      const aimHead = NS.clamp(1 - Math.abs(hitVy - headY) / 0.34, 0, 1);
+      const critChance = 0.06 + (w.skills && w.skills.includes('crit') ? 0.22 : 0) + aimHead * 0.14;
+      const headChance = 0.05 + (w.skills && w.skills.includes('headshot') ? 0.2 : 0) + aimHead * 0.5;
+      if (Math.random() < critChance) { isCrit = true; dmg *= 2; }
+      if (Math.random() < headChance) { isHead = true; dmg *= (w.skills && w.skills.includes('headshot') ? 2 : 1.6); }
     }
     G._pendingHead = isHead || isCrit;
     P.hits = (P.hits || 0) + 1;
@@ -306,8 +330,9 @@
     let id = (P.lastWeapon && NS.weapons[P.lastWeapon] && !NS.weapons[P.lastWeapon].throw) ? P.lastWeapon : null;
     if (!id) id = (lo.primary && NS.weapons[lo.primary]) ? lo.primary : 'm4a1';
     const w = NS.weapons[id]; if (!w) return;
+    saveAmmo(P, P.weapon);
     P.weapon = id; P.aiming = false; P.zoomLvl = 0; P.lastWeapon = null; P.reloading = false;
-    const e = effStats(w); P.ammo = e.mag; P.reserve = e.mag * 4; P.switchCd = 0.35;
+    loadAmmo(P, w); P.switchCd = 0.35;
     NS.Audio.switchW();
   }
   // 玩家投出一枚投掷物（从携带列表取）
@@ -336,6 +361,20 @@
     return true;
   }
 
+  /* 每把武器独立弹药状态：切枪不补弹（修复 1↔2/Q/滚轮 无限补弹漏洞） */
+  function saveAmmo(P, id) {
+    if (!id || !NS.weapons[id] || NS.weapons[id].throw) return;
+    if (!P.ammoCache) P.ammoCache = {};
+    P.ammoCache[id] = { ammo: P.ammo, reserve: P.reserve };
+  }
+  function loadAmmo(P, w) {
+    if (w.throw) { P.ammo = 1; P.reserve = 0; return; }
+    const c = P.ammoCache && P.ammoCache[w.id];
+    if (c) { P.ammo = c.ammo; P.reserve = c.reserve; }
+    else { const e = effStats(w); P.ammo = e.mag; P.reserve = e.mag * 4; }
+  }
+  Modes.__saveAmmo = saveAmmo;
+
   /* 切枪 */
   Modes.switchWeapon = function (slot) {
     const G = NS.G; if (!G || G.player.dead) return;
@@ -349,11 +388,11 @@
     if (!id || !NS.weapons[id]) return;
     if (P.weapon === id) return;
     if (P.weapon && NS.weapons[P.weapon] && !NS.weapons[P.weapon].throw) P.lastWeapon = P.weapon;
+    saveAmmo(P, P.weapon);
     const w = NS.weapons[id];
     P.weapon = id;
     P.aiming = false; P.zoomLvl = 0;
-    if (w.throw) { P.ammo = 1; P.reserve = 0; }
-    else { const e = effStats(w); P.ammo = e.mag; P.reserve = e.mag * 4; }
+    loadAmmo(P, w);
     P.reloading = false;
     P.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
     NS.Audio.switchW();
@@ -373,10 +412,10 @@
     if (lw.throw && !(P.nadeList && P.nadeList.length)) last = (lo.primary && NS.weapons[lo.primary]) ? lo.primary : 'm4a1';
     if (last === P.weapon) return;
     const prev = P.weapon;
+    saveAmmo(P, prev);
     const w = NS.weapons[last];
     P.weapon = last; P.aiming = false; P.zoomLvl = 0;
-    if (w.throw) { P.ammo = 1; P.reserve = 0; }
-    else { const e = effStats(w); P.ammo = e.mag; P.reserve = e.mag * 4; }
+    loadAmmo(P, w);
     P.reloading = false;
     P.switchCd = w.skills && w.skills.includes('fastdraw') ? 0.15 : 0.3;
     if (prev && NS.weapons[prev]) {
@@ -496,6 +535,7 @@
         P.x = s.x; P.y = s.y; P.ang = s.ang || 0; P.dead = false; P.hp = P.maxHp; P.armor = P.maxArmor || 100;
         const w = NS.weapons[P.weapon]; const e = effStats(w);
         P.ammo = e.mag; P.reserve = e.mag * 4; P.reloading = false;
+        P.ammoCache = {}; // 重生补给：所有武器弹药重置（含切枪缓存）
       }
     }
 

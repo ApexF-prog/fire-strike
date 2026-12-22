@@ -228,11 +228,11 @@
     const bags = [1, 2, 3, 4, 5, 6, 7].map(k => `<button data-bag="${k}" class="${k === cfBag ? 'on' : ''}">${k}</button>`).join('');
     const itemTab = cfEquipTab === 'item';
     const equipBody = itemTab
-      ? `<div class="cf-items">${[['防弹衣', 'AC +100', '⛨'], ['防弹头盔', 'HS-01', '⛑'], ['C4 爆破装置', '爆破模式', '✹'], ['高爆手雷', '× 1', '✚'], ['连杀徽章', '荣耀', '★']].map(([a, b, c]) => `<div class="cf-item"><i>${c}</i><span>${a}</span><b>${b}</b></div>`).join('')}</div><div class="cf-autosave"><i>🔒</i>功能道具自动生效</div>`
+      ? `<div class="cf-items">${[['防弹衣', 'AC +100', '⛨'], ['防弹头盔', 'HS-01', '⛑'], ['C4 爆破装置', '爆破模式', '✹'], ['高爆手雷', '× 1', '✚'], ['连杀徽章', '荣耀', '★']].map(([a, b, c]) => `<div class="cf-item"><i>${c}</i><span>${a}</span><b>${b}</b></div>`).join('')}</div><div class="cf-autosave"><i>▣</i>功能道具自动生效</div>`
       : `<div class="cf-bag-tabs">${bags}</div>
          <div class="cf-wcards" id="cf-wcards">${bagInnerHtml()}</div>
          <div class="cf-throw" id="cf-throw">${throwSlotsHtml()}</div>
-         <div class="cf-autosave"><i>🔒</i>背包自动保存 · 当前背包 ${cfBag}</div>`;
+         <div class="cf-autosave"><i>▣</i>背包自动保存 · 当前背包 ${cfBag}</div>`;
     return `
     <div class="cf-home">
       <aside class="cf-left">
@@ -296,7 +296,7 @@
       cfBag = +b.dataset.bag;
       el.querySelectorAll('[data-bag]').forEach(x => x.classList.toggle('on', +x.dataset.bag === cfBag));
       const wc = $('cf-wcards'); if (wc) wc.innerHTML = bagInnerHtml();
-      const as = el.querySelector('.cf-autosave'); if (as) as.innerHTML = '<i>🔒</i>背包自动保存 · 当前背包 ' + cfBag;
+      const as = el.querySelector('.cf-autosave'); if (as) as.innerHTML = '<i>▣</i>背包自动保存 · 当前背包 ' + cfBag;
     }));
     el.querySelectorAll('[data-eqt]').forEach(b => b.addEventListener('click', () => { cfEquipTab = b.dataset.eqt; UI.show('home'); }));
     el.querySelectorAll('[data-rt]').forEach(b => b.addEventListener('click', () => {
@@ -1285,8 +1285,8 @@
     const day = NS.save.checkin.day, last = NS.save.checkin.last;
     const canClaim = last !== todayStr();
     const rewards = [
-      ['500 金币', ''], ['800 金币', '💎5'], ['1000 金币', '💎10'], ['1500 金币', '💎15'],
-      ['2000 金币', '💎20'], ['2500 金币', '💎30'], ['3000 金币', '🔪英雄刀'],
+      ['500 金币', ''], ['800 金币', '◆5'], ['1000 金币', '◆10'], ['1500 金币', '◆15'],
+      ['2000 金币', '◆20'], ['2500 金币', '◆30'], ['3000 金币', '✦英雄刀'],
     ];
     const grid = rewards.map((r, i) => {
       const claimed = i < day;
@@ -1309,7 +1309,7 @@
       const def = NS.MISSION_POOL.find(d => d.id === m.id);
       const pct = Math.min(100, (m.prog / def.need * 100) | 0);
       return `<div class="mission"><div>${def.name}</div><div class="bar"><i style="width:${pct}%"></i></div>
-        <div>${m.prog}/${def.need} · 奖励 ${def.reward.gp ? def.reward.gp + '金币' : ''}${def.reward.diamond ? ' +' + def.reward.diamond + '💎' : ''}</div>
+        <div>${m.prog}/${def.need} · 奖励 ${def.reward.gp ? def.reward.gp + '金币' : ''}${def.reward.diamond ? ' +' + def.reward.diamond + '◆' : ''}</div>
         <button class="mini-btn" data-claim="${m.id}" ${m.claimed || m.prog < def.need ? 'disabled' : ''}>${m.claimed ? '已领取' : '领取'}</button></div>`;
     }).join('');
     return `<h2>每日任务</h2><div class="mission-list">${list || '暂无任务'}</div>`;
@@ -1317,7 +1317,7 @@
   function bindMission(el) {
     el.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () => {
       const r = NS.Eco.claimMission(b.dataset.claim);
-      if (r) { UI.toast('领取成功！+' + (r.gp || 0) + '金币' + (r.diamond ? ' +' + r.diamond + '💎' : '')); NS.saveSave(NS.save); UI.show('mission'); }
+      if (r) { UI.toast('领取成功！+' + (r.gp || 0) + '金币' + (r.diamond ? ' +' + r.diamond + '◆' : '')); NS.saveSave(NS.save); UI.show('mission'); }
     }));
   }
 
@@ -1445,14 +1445,14 @@
   UI.toggleScoreboard = function (G) {
     const el = $('scoreboard-panel'); if (!el || !G) return;
     const P = G.player;
-    const bombOn = !!G.cfg.bomb;
-    const nameA = bombOn ? '潜伏者' : '佣兵', nameB = bombOn ? '佣兵' : '潜伏者';
+    const bombOn = !!G.cfg.bomb, zOn = !!G.cfg.zombie;
+    const nameA = zOn ? '人类' : (bombOn ? '潜伏者' : '佣兵'), nameB = zOn ? '幽灵' : (bombOn ? '佣兵' : '潜伏者');
     const head = `<div class="sb-row sb-head"><span class="sb-rank">#</span><span class="sb-name">玩家</span><span class="sb-k">击杀</span><span class="sb-d">死亡</span><span class="sb-hs">爆头</span><span class="sb-dmg">伤害</span></div>`;
     const meRow = { name: '你', k: P.kills || 0, d: P.deaths || 0, hs: P.headshots || 0, dmg: P.damageDealt || 0, me: true };
     let body = '';
     if (G.cfg.team) {
       const teamRows = (team) => {
-        const arr = G.bots.filter(b => b.team === team && b.kind !== 'zombie').map(b => ({ name: (b.kind === 'zombie' ? '☠ ' : '') + (b.name || '敌人'), k: b.kills || 0, d: b.deaths || 0, hs: b.headshots || 0, dmg: b.dmgDealt || 0, me: false }));
+        const arr = G.bots.filter(b => b.team === team && (zOn || b.kind !== 'zombie')).map(b => ({ name: (b.kind === 'zombie' ? '☠ ' : '') + (b.name || '敌人'), k: b.kills || 0, d: b.deaths || 0, hs: b.headshots || 0, dmg: b.dmgDealt || 0, me: false }));
         if (P.team === team) arr.push(meRow);
         arr.sort((a, b) => (b.k - a.k) || (b.dmg - a.dmg));
         return sbRows(arr, nameA);

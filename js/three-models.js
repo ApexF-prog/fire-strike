@@ -2270,32 +2270,38 @@
     /* ----- 背饰（双翼 / 推进翼）----- */
     const back = look.back;
     if (back) {
-      const BCOL = { back_angel: 0xfff1c8, back_devil: 0x8a2be2, back_flame: 0xff6a2a, back_thunder: 0x5fc8ff, back_mech: 0x7fb4ff }[back] || 0xbfe8ff;
-      const metal = back === 'back_mech' ? 0.85 : (back === 'back_devil' ? 0.55 : 0.25);
-      const wm = mat(BCOL, 0.32, metal, BCOL, back === 'back_angel' ? 0.35 : 0.85);
-      const wg = glow(BCOL, back === 'back_flame' ? 0.5 : 0.36);
+      const BCOL = { back_angel: 0xf3e6c4, back_devil: 0x7a2bd6, back_flame: 0xff5a1e, back_thunder: 0x4fc0ff, back_mech: 0x6fb0ff }[back] || 0xbfe8ff;
+      const metal = back === 'back_mech' ? 0.85 : (back === 'back_devil' ? 0.6 : 0.3);
+      const wm = mat(BCOL, 0.3, metal, BCOL, back === 'back_angel' ? 0.16 : 0.7);
+      const wg = glow(BCOL, back === 'back_flame' ? 0.42 : 0.24);
       if (back === 'back_mech') {
         for (const sx of [-1, 1]) {
-          bx(0.08, 0.34, 0.04, mat(0x6a7a92, 0.3, 0.9), sx * 0.17, 1.42, -0.19, 0, 0, sx * -0.18);
-          bx(0.3, 0.075, 0.03, wm, sx * 0.34, 1.52, -0.21, 0, 0, sx * 0.42);
-          bx(0.26, 0.06, 0.03, wm, sx * 0.33, 1.38, -0.22, 0, 0, sx * -0.3);
-          cy(0.055, 0.07, 0.2, mat(0x3a465c, 0.35, 0.85), sx * 0.19, 1.26, -0.2, 0, 0, 0, 12);
-          cy(0.055, 0.055, 0.02, wg, sx * 0.19, 1.15, -0.2, 0, 0, 0, 12);
-        }
-        cy(0.07, 0.07, 0.08, mat(0x51607a, 0.35, 0.85), 0, 1.44, -0.18, Math.PI / 2, 0, 0, 12);
-      } else {
-        for (const sx of [-1, 1]) {
-          for (let i = 0; i < 4; i++) {
-            const a = 0.95 - i * 0.3;
-            const len = 0.6 - i * 0.075;
-            const cx = sx * (0.16 + Math.cos(a) * len * 0.5);
-            const cyy = 1.46 + Math.sin(a) * len * 0.5;
-            bx(len, 0.115 - i * 0.012, 0.032, wm, cx, cyy, -0.2 - i * 0.012, 0, 0, sx * a);
-            bx(len * 0.7, 0.035, 0.036, wg, cx + sx * 0.02, cyy - 0.03, -0.19 - i * 0.012, 0, 0, sx * a);
+          cy(0.04, 0.055, 0.4, mat(0x6a7a92, 0.3, 0.9), sx * 0.17, 1.38, -0.19, 0, 0, sx * -0.16, 10);
+          cy(0.075, 0.05, 0.22, mat(0x3a465c, 0.35, 0.85), sx * 0.19, 1.22, -0.2, 0, 0, 0, 12);
+          cy(0.055, 0.055, 0.03, wg, sx * 0.19, 1.11, -0.2, 0, 0, 0, 12);
+          for (let i = 0; i < 3; i++) {
+            const a = 0.62 - i * 0.34, len = 0.46 - i * 0.05;
+            const cx = sx * (0.19 + Math.cos(a) * len * 0.5), cyy = 1.5 + Math.sin(a) * len * 0.5;
+            bx(len, 0.07, 0.028, wm, cx, cyy, -0.21 - i * 0.02, 0, 0, sx * a);
           }
-          if (back === 'back_angel') sp(0.07, wm, sx * 0.2, 1.42, -0.2, 1, 1.4, 0.5);
-          if (back === 'back_devil') {
-            sp(0.085, mat(0x2a0a4a, 0.5, 0.5, 0x5a1aa0, 0.5), sx * 0.2, 1.4, -0.19, 1, 1.3, 0.5);
+        }
+        cy(0.07, 0.07, 0.09, mat(0x51607a, 0.35, 0.85), 0, 1.45, -0.18, Math.PI / 2, 0, 0, 12);
+      } else {
+        // 羽翼：每侧 5 根由长到短的锥形羽片扇形展开（替代原先的白色薄板）
+        for (const sx of [-1, 1]) {
+          sp(0.075, back === 'back_devil' ? mat(0x2a0a4a, 0.5, 0.5, 0x5a1aa0, 0.45) : wm, sx * 0.16, 1.5, -0.185, 1, 1.25, 0.55);
+          for (let i = 0; i < 5; i++) {
+            const a = 0.86 - i * 0.27;                 // 最上最斜 → 最下最平
+            const len = 0.78 - i * 0.085;
+            const bx0 = sx * 0.15, by0 = 1.47 - i * 0.012;
+            const cx = bx0 + sx * Math.cos(a) * len * 0.5;
+            const cyy = by0 + Math.sin(a) * len * 0.5;
+            const f = new T.Mesh(cylGeo(0.006, 0.06, len, 7), wm);
+            f.position.set(cx, cyy, -0.2 - i * 0.016); f.rotation.z = sx * (a - Math.PI / 2); f.scale.z = 0.5;
+            f.castShadow = true; g.add(f);
+            // 羽缘能量线
+            const fg = new T.Mesh(cylGeo(0.002, 0.024, len * 0.82, 6), wg);
+            fg.position.set(cx, cyy, -0.184 - i * 0.016); fg.rotation.z = f.rotation.z; fg.scale.z = 0.4; g.add(fg);
           }
         }
       }
@@ -2338,8 +2344,10 @@
         cy(0.001, 0.045, 0.07, cm, cx2, cy2 - 0.16, cz2 + 0.01, 0, 0, 0, 8);
       }
     }
-    // 士兵 GLB 的正面为本地 -Z：整体翻转 180°，使正面装饰朝前、双翼位于背后
-    g.rotation.y = Math.PI;
+    // 士兵 GLB 的正面为本地 -X（第一人称手臂/枪口均朝 -X）：本组按「+Z 为正面」建模，
+    // 绕 Y 轴旋转 -90° 后 +Z→-X，与模型本地坐标系完全对齐（大厅舞台/decoGrp 与模型共用同一旋转）。
+    // 之前误用 +180°，导致背饰翻到身前、头饰转到脑后（大厅角色胸前出现白色板片）。
+    g.rotation.y = -Math.PI / 2;
     return g;
   };
 

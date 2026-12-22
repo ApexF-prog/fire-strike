@@ -448,6 +448,7 @@
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };
     } else if (c.kind !== bot.kind || c.team !== bot.team || needRebuild()) {
       scene.remove(c.model);
+      disposeMaterials(c.model); // 角色重建（感染/换队/GLB 就绪）时释放旧模型私有材质，避免泄漏
       const p = buildParts(bot);
       p.root.userData.kind = bot.kind;
       c = charMap[bot.id] = { model: p.root, parts: p, kind: bot.kind, team: bot.team, lastX: bot.x, lastY: bot.y, phase: 0 };
