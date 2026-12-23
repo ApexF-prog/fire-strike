@@ -488,5 +488,164 @@ ok(PT10.potential.refreshes === 2 && PT10.potential.choices[0].id !== pc10, '第
 NS.Modes.choosePotential(0);
 ok(!PT10.potential.pending && !!PT10.potential.last, '第十轮：选择潜能后关闭面板并生效');
 
+/* ============================================================
+ * [19] 第十一轮：生化感染规则 / 技能弹药结算 / 友军伤害 / 视野
+ * ============================================================ */
+console.log('\n[19] 第十一轮：深度漏洞修复');
+ok(NS.save.settings && NS.save.settings.fov === 75, '第十一轮：默认 FOV=75（对标 CF 端游默认视野）');
+NS.Modes.setup('knife', 'dust');
+ok(NS.Modes.meleeLocked() === true, '第十一轮：刀战模式近战锁定');
+NS.Modes.setup('tdm', 'dust');
+ok(NS.Modes.meleeLocked() === false, '第十一轮：常规模式不锁定枪械');
+
+// 玩家在生化模式被感染 → 强制幽灵近战、无法切枪/投雷/换弹
+NS.Modes.setup('zombie', 'lab');
+const Z11 = NS.G;
+Z11.onInfect(Z11.bots.find(b => b.team === 'b'));
+ok(Z11.player.infected === true && Z11.player.kind === 'zombie' && Z11.player.maxHp === 300, '第十一轮：玩家被感染后变为 300 血幽灵');
+ok(NS.Modes.meleeLocked() === true, '第十一轮：感染后自动进入近战锁定');
+Z11.player.nadeList = ['gr_1']; Z11.player.weapon = 'knife';
+const nadeLen11 = Z11.projectiles.length;
+let lockOk11 = true;
+try { NS.Modes.switchWeapon('primary'); NS.Modes.quickSwitch(); NS.Modes.cycleWeapon(1); NS.Modes.throwGrenade(); } catch (e) { lockOk11 = false; }
+ok(lockOk11 && Z11.player.weapon === 'knife' && Z11.projectiles.length === nadeLen11, '第十一轮：感染后无法切枪/切换/投雷');
+Z11.player.ammo = 0; Z11.player.reloading = false; Z11.player.fireCd = 0; Z11.player.switchCd = 0;
+NS.Modes.reload();
+ok(Z11.player.reloading === false, '第十一轮：感染后无法换弹');
+
+// 幽灵猎手阵亡 → 以人类士兵重生，不会变异为幽灵
+NS.Modes.setup('zombie', 'lab');
+const Z11b = NS.G;
+NS.Modes.__transformPlayer(Z11b, 'hunter');
+ok(Z11b.player.kind === 'hunter' && Z11b.player.weapon === 'hunter_blade', '第十一轮：变身幽灵猎手后持猎手刃');
+Z11b.onPlayerDeath(Z11b.bots.find(b => b.team === 'b'));
+ok(Z11b.player._respawnHuman === true && Z11b.player.infected === false, '第十一轮：猎手阵亡不变异为幽灵');
+Z11b.player.respawnT = 0.04; Z11b.timeLeft = 100; Z11b.allowRespawn = true;
+for (let i = 0; i < 4; i++) NS.Modes.update(0.05);
+ok(Z11b.player.kind === 'soldier' && Z11b.player.team === 'a' && Z11b.player.maxHp === 100 && Z11b.player.weapon !== 'hunter_blade', '第十一轮：猎手重生恢复人类士兵与主武器');
+
+// 猎手 bot 阵亡重生为人类士兵（修复无限猎手）
+NS.Modes.setup('zombie', 'lab');
+const Z11c = NS.G;
+const hb11 = Z11c.bots.find(b => b.team === 'a' && b.kind === 'soldier');
+hb11.kind = 'hunter'; hb11.team = 'b'; hb11.role = 'hunter'; hb11.weapon = 'hunter_blade'; hb11.maxHp = 900;
+hb11.dead = true; hb11.deathAnim = 0; hb11.respawnT = 0.001; Z11c.allowRespawn = true;
+NS.Bots.update(0.016, Z11c); NS.Bots.update(0.016, Z11c);
+ok(!hb11.dead && hb11.kind === 'soldier' && hb11.team === 'a' && hb11.maxHp === 100 && hb11.weapon !== 'hunter_blade', '第十一轮：猎手 Bot 阵亡重生为人类士兵');
+
+// 幽灵隔墙无法抓人 / 相邻才能感染
+NS.Modes.setup('zombie', 'lab');
+const ZW = NS.G;
+const zw11 = ZW.bots.find(b => b.kind === 'zombie');
+const hw11 = ZW.bots.find(b => b.team === 'a' && b.kind === 'soldier');
+for (const b of ZW.bots) if (b !== zw11 && b !== hw11) { b.dead = true; b.respawnT = 99; }
+ZW.player.dead = true; ZW.player.respawnT = 99;
+zw11.dead = false; zw11.hp = 300; zw11.cooldown = 0;
+hw11.dead = false; hw11.hp = 100; hw11.stunT = 99; hw11.kind = 'soldier'; hw11.team = 'a';
+ZW.allowRespawn = false;
+zw11.x = hw11.x + 1.25; zw11.y = hw11.y;
+const origClear11 = NS.Engine.lineClear;
+NS.Engine.lineClear = (x1, y1, x2, y2) => {
+  const a = (Math.abs(x1 - zw11.x) < 0.01 && Math.abs(y1 - zw11.y) < 0.01) || (Math.abs(x2 - zw11.x) < 0.01 && Math.abs(y2 - zw11.y) < 0.01);
+  return a ? false : origClear11(x1, y1, x2, y2);
+};
+for (let i = 0; i < 6; i++) NS.Bots.update(0.05, ZW);
+NS.Engine.lineClear = origClear11;
+ok(hw11.hp === 100 && hw11.kind === 'soldier', '第十一轮：幽灵隔墙无法抓挠/感染');
+zw11.x = hw11.x + 0.85; zw11.y = hw11.y; zw11.cooldown = 0; hw11.hp = 100;
+NS.Bots.update(0.05, ZW); NS.Bots.update(0.05, ZW);
+ok(hw11.hp < 100 || hw11.kind === 'zombie', '第十一轮：无遮挡贴身时幽灵可以造成伤害');
+
+// 人类 bot 被幽灵击倒 → 原地感染为幽灵（不计击杀、不死亡）
+NS.Modes.setup('zombie', 'lab');
+const ZI = NS.G;
+const zi11 = ZI.bots.find(b => b.kind === 'zombie');
+const hi11 = ZI.bots.find(b => b.team === 'a' && b.kind === 'soldier');
+hi11.hp = 1; hi11.dead = false;
+NS.Bots.applyDamage(hi11, 999, zi11, ZI);
+ok(hi11.kind === 'zombie' && hi11.team === 'b' && hi11.hp === 300 && !hi11.dead, '第十一轮：人类 Bot 被幽灵击倒后原地感染为 300 血幽灵');
+
+/* ---- 弹药/技能结算（选一段连续无遮挡的走廊做弹道测试） ---- */
+function openLine11(G, span) {
+  const m = G.map;
+  for (let y = 1; y < m.length - 1; y++) for (let x = 2; x < m[0].length - span - 2; x++) {
+    let good = true;
+    for (let k = 0; k <= span; k++) if (m[y][x + k] !== 0) { good = false; break; }
+    if (!good) continue;
+    const px = x + 0.5, py = y + 0.5;
+    if (NS.Engine.canMove(px, py, 0.3) && NS.Engine.canMove(px + span - 0.5, py, 0.3) && NS.Engine.lineClear(px, py, px + span - 0.5, py)) return { x: px, y: py };
+  }
+  return { x: 2.5, y: 2.5 };
+}
+function armPlayer11(G, weaponId) {
+  const P = G.player;
+  P.dead = false; P.infected = false; P.team = 'a'; P.weapon = weaponId; P.ammo = 60; P.reserve = 120;
+  P.reloading = false; P.fireCd = 0; P.switchCd = 0; P.pitch = 0; P.crouch = false; P.aiming = false;
+  P.pendingSwing = null; P.kind = 'soldier';
+  const w = NS.weapons[weaponId];
+  P.ammo = w.mag ? w.mag * 2 : 10;
+}
+function isolateBots11(G, keep) {
+  for (const b of G.bots) {
+    if (keep.includes(b)) continue;
+    b.dead = true; b.respawnT = 999; b.hp = 0;
+  }
+}
+NS.Modes.setup('tdm', 'dust');
+const TG = NS.G; TG.allowRespawn = false;
+const op = openLine11(TG, 10);
+const tgA = TG.bots.find(b => b.team !== TG.player.team);
+const tgB = TG.bots.find(b => b.team !== TG.player.team && b !== tgA);
+isolateBots11(TG, [tgA, tgB]);
+for (const b of [tgA, tgB]) { b.dead = false; b.dead = false; b.kind = 'soldier'; b.team = tgA.team; b.maxHp = 99999; b.hp = 99999; b.stunT = 99; b.hurt = 0; b.shieldT = 0; }
+TG.player.x = op.x; TG.player.y = op.y; TG.player.ang = 0;
+tgA.x = op.x + 3; tgA.y = op.y; tgB.x = op.x + 5; tgB.y = op.y;
+
+// 普通步枪不穿透：只伤第一个
+armPlayer11(TG, 'm4a1');
+tgA.hp = 99999; tgB.hp = 99999; const dmgA0 = TG.player.damageDealt || 0;
+NS.Modes.fire();
+ok(tgA.hp < 99999 && tgB.hp === 99999, '第十一轮：普通步枪只命中最近目标');
+
+// 三连发：按实际击发数扣弹
+const bw11 = NS.weaponList.find(w => w.skills && w.skills.includes('burst') && w.cat !== 'melee' && !w.throw);
+armPlayer11(TG, bw11.id);
+TG.player.ammo = 10; NS.Modes.fire();
+ok(TG.player.ammo === 7, '第十一轮：三连发一次扣除 3 发弹药（剩余 ' + TG.player.ammo + '）');
+TG.player.ammo = 2; TG.player.fireCd = 0; NS.Modes.fire();
+ok(TG.player.ammo === 0, '第十一轮：三连发弹药不足时只打剩余发数并归零');
+
+// 霰弹枪：多颗弹丸独立结算（近距伤害明显高于单发）
+const sg11 = NS.weaponList.find(w => w.cat === 'shotgun' && w.pellets >= 8);
+armPlayer11(TG, sg11.id);
+const sgStats = NS.Modes.__eff(sg11);
+tgA.x = op.x + 1.0; tgA.y = op.y; tgB.x = op.x + 5; tgB.hp = 99999;
+tgA.hp = 99999; const dd0 = TG.player.damageDealt || 0;
+TG.player.ammo = 8; TG.player.fireCd = 0;
+NS.Modes.fire();
+const sgDealt = (TG.player.damageDealt || 0) - dd0;
+ok(sgDealt >= Math.floor(sgStats.dmg * sgStats.pellets * 0.7), '第十一轮：霰弹枪多颗弹丸独立结算（本次伤害 ' + sgDealt + '）');
+
+// 穿甲弹：可贯穿并命中第二名目标（伤害衰减 40%）
+const pw11 = NS.weaponList.find(w => w.cat === 'rifle' && w.skills && w.skills.includes('penetrate')) || NS.weapons.hero_m4thunder;
+armPlayer11(TG, pw11.id);
+tgA.x = op.x + 3; tgA.y = op.y; tgB.x = op.x + 5; tgB.y = op.y;
+tgA.hp = 99999; tgB.hp = 99999; tgA.dead = false; tgB.dead = false;
+const dd1 = TG.player.damageDealt || 0;
+NS.Modes.fire();
+const hitA = 99999 - tgA.hp, hitB = 99999 - tgB.hp;
+ok(hitA > 0 && hitB > 0 && hitB < hitA, '第十一轮：穿甲弹贯穿命中第二名目标且伤害衰减（' + hitA + ' → ' + hitB + '）');
+
+// 己方燃烧区不伤队友、仍伤敌人
+NS.Modes.setup('tdm', 'dust');
+const FG = NS.G; FG.allowRespawn = false;
+const fA = FG.bots.find(b => b.team === 'a'), fB = FG.bots.find(b => b.team === 'b');
+isolateBots11(FG, [fA, fB]);
+const fp = openLine11(FG, 4);
+for (const b of [fA, fB]) { b.dead = false; b.kind = 'soldier'; b.stunT = 999; b.hp = 100; b.maxHp = 100; b.x = fp.x + 1.5; b.y = fp.y; }
+FG.fireZones.push({ x: fp.x + 1.5, y: fp.y, r: 4, ttl: 3, tick: 0, team: 'a', dmg: 12 });
+NS.Modes.update(0.05);
+ok(fA.hp === 100 && fB.hp < 100, '第十一轮：己方燃烧区不伤队友、仍对敌方生效（队友 ' + Math.round(fA.hp) + ' / 敌方 ' + Math.round(fB.hp) + '）');
+
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

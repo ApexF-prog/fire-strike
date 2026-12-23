@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17;overflow:hidden}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;bottom:8px;color:#0f0;font:11px monospace;z-index:9;background:rgba(0,0,0,0.7);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'); var logs = [];
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+  var shot = (location.hash || '#claw').slice(1);
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    var canvas = document.getElementById('game');
+    NS.Render3D.init(canvas);
+    NS.Models3D.loadSoldierGltf('', function () {
+      NS.Modes.setup(shot === 'claw' || shot === 'hunter' || shot === 'ultimate' ? 'zombie' : 'tdm', 'dust');
+      var G = NS.G, P = G.player;
+      NS.Render3D.loadWorld(G);
+      P.x = 15; P.y = 15; P.ang = 0; P.pitch = -2; P.dead = false; P.hp = 100; P.flash = 0; P.aiming = false;
+      var bots = G.bots;
+      for (var i = 0; i < bots.length; i++) { bots[i].dead = true; bots[i].deathAnim = 0; bots[i].respawnT = 999; }
+      if (shot === 'claw') {
+        // 玩家已感染为幽灵：应显示变异利爪视图模型
+        P.kind = 'zombie'; P.role = 'zombie'; P.infected = true; P.team = 'b'; P.weapon = 'knife'; P.maxHp = 300; P.hp = 300;
+        bots[0].team = 'a'; bots[0].kind = 'soldier'; bots[0].weapon = 'm4a1'; bots[0].x = 17.0; bots[0].y = 14.7; bots[0].ang = Math.PI; bots[0].dead = false; bots[0].respawnT = 0;
+        bots[1].team = 'b'; bots[1].kind = 'zombie'; bots[1].weapon = 'knife'; bots[1].x = 15.9; bots[1].y = 16.1; bots[1].ang = Math.PI; bots[1].dead = false; bots[1].respawnT = 0;
+        P.flash = 0;
+      } else if (shot === 'hunter') {
+        P.kind = 'hunter'; P.role = 'hunter'; P.weapon = 'hunter_blade'; P.maxHp = 600; P.hp = 600;
+        bots[0].team = 'b'; bots[0].kind = 'zombie'; bots[0].weapon = 'knife'; bots[0].x = 16.8; bots[0].y = 14.8; bots[0].ang = Math.PI; bots[0].dead = false; bots[0].respawnT = 0;
+        P.flash = 0;
+      } else if (shot === 'ultimate') {
+        P.kind = 'ultimate'; P.role = 'ultimate'; P.weapon = 'ultimate_blade'; P.maxHp = 900; P.hp = 900;
+        bots[0].team = 'b'; bots[0].kind = 'terminator'; bots[0].weapon = 'knife'; bots[0].x = 16.9; bots[0].y = 14.8; bots[0].ang = Math.PI; bots[0].dead = false; bots[0].respawnT = 0;
+        P.flash = 0;
+      } else if (shot === 'idle') {
+        P.weapon = 'knife'; P.kind = 'soldier';
+      }
+      for (var f = 0; f < 4; f++) NS.Render3D.frame(G, 0.012);
+      stEl.style.display = 'none';
+      var s = NS.Render3D.stats();
+      document.title = 'DONE calls=' + s.calls + ' tris=' + s.tris;
+    });
+  } catch (e) { st('INIT ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); document.title = 'DONE err'; }
+</script>
+</body></html>

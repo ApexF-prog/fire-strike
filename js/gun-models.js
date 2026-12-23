@@ -1227,6 +1227,90 @@
 
     function buildMelee() {
       const n = w.name || '';
+      /* 第一人称生化幽灵利爪（玩家感染后手持）：青灰病态皮肤 + 修长指骨 + 角质利爪 + 荧光毒脉 */
+      if (w.id === 'zombie_claw') {
+        const matSkinM = PBR(0x5a6b3c, { rough: 0.8, metal: 0.1, envI: 0.08, k: 0.06, tex: false });
+        const matSkinD = PBR(0x2f3b1e, { rough: 0.86, metal: 0.1, envI: 0.06, k: 0.045, tex: false });
+        const matTalon = PBR(0x0e0c0a, { rough: 0.3, metal: 0.5, envI: 0.24, k: 0.8, tex: false });
+        const matVein = new T.MeshBasicMaterial({ color: 0x9dff4a, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+        const matRag = PBR(0x2c2018, { rough: 0.92, metal: 0.05, envI: 0.06, k: 0.35, tex: false });
+        function clawHand(side) {
+          const ox = side * 0.128;
+          // 残破袖口 + 病态前臂（外侧深色肌肉棱）
+          RB(0.105, 0.3, 0.09, 0.038, matSkinD, ox, -0.245, -0.008, 0, 0, side * -0.08);
+          RB(0.13, 0.07, 0.115, 0.028, matRag, ox, -0.335, -0.01, 0, 0, side * -0.08);
+          for (let i = 0; i < 3; i++) RB(0.134, 0.01, 0.12, 0.004, matSkinD, ox, -0.3 - i * 0.022, -0.01, 0, 0, side * -0.08);
+          // 手腕骨节 + 手背 / 掌骨
+          SP(0.055, matSkinD, ox + side * 0.004, -0.1, 0.0, 1.25, 0.72, 0.62);
+          RB(0.1, 0.1, 0.066, 0.03, matSkinM, ox, -0.055, 0, 0, 0, side * -0.06);
+          RB(0.082, 0.028, 0.074, 0.011, matSkinD, ox - side * 0.004, -0.06, 0.004, 0, 0, side * 0.16);
+          // 四指：指节 + 前曲指尖 + 长角质利爪
+          const fin = [[-0.036, 0.15, -0.3], [-0.012, 0.2, -0.1], [0.014, 0.19, 0.12], [0.038, 0.14, 0.34]];
+          for (let i = 0; i < 4; i++) {
+            const fx = ox + side * fin[i][0], len = fin[i][1], ang = side * fin[i][2];
+            RB(0.027, len * 0.5, 0.03, 0.011, matSkinM, fx + Math.sin(ang) * len * 0.24, 0.06 + len * 0.24, 0.004, 0, 0, ang);
+            SP(0.0185, matSkinD, fx + Math.sin(ang) * len * 0.03, 0.085, 0.008, 1.15, 0.9, 0.9);
+            SP(0.0165, matSkinM, fx + Math.sin(ang) * len * 0.5, 0.07 + len * 0.5, 0.01, 1.1, 0.95, 0.9);
+            RB(0.023, len * 0.2, 0.026, 0.009, matSkinD, fx + Math.sin(ang) * len * 0.56, 0.068 + len * 0.56, 0.012, -0.22, 0, ang);
+            CONE(0.0155, len * 0.44, matTalon, fx + Math.sin(ang) * len * 0.78, 0.1 + len * 0.8, 0.05, -0.5, 0, ang, 8);
+          }
+          // 拇指（内侧外张）
+          RB(0.027, 0.075, 0.034, 0.012, matSkinM, ox - side * 0.062, -0.012, 0.012, 0, 0, -side * 0.85);
+          CONE(0.016, 0.085, matTalon, ox - side * 0.108, 0.04, 0.026, -0.4, 0, -side * 1.15, 8);
+          // 手背荧光毒脉 + 指缝微光
+          XY([[0.0, -0.055], [0.016, -0.018], [0.005, 0.038], [0.018, 0.085], [0.003, 0.088], [-0.012, 0.04], [0.001, -0.014], [-0.013, -0.05]].map(function (p) { return [p[0] + ox, p[1]]; }), 0.012, matVein, 0, 0, 0.041, { bt: 0.001, bs: 0.001 });
+          SP(0.012, matVein, ox, 0.012, 0.046, 1, 1.6, 0.5);
+        }
+        clawHand(-1); clawHand(1);
+        return;
+      }
+      /* 幽灵猎手·双刃：双手各持一柄银白弧刃，冰蓝刃光 + 能量护环 */
+      if (w.id === 'hunter_blade') {
+        const matSilver = PBR(0xd4e0ec, { rough: 0.24, metal: 0.76, envI: 0.5, k: 0.34 });
+        const matIce = new T.MeshBasicMaterial({ color: 0x86e9ff, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+        const matGrip = PBR(0x1a2430, { rough: 0.62, metal: 0.32, envI: 0.28, k: 0.85, tex: false });
+        for (const s of [-1, 1]) {
+          const gx = s * 0.085;
+          CY(0.013, 0.016, 0.16, matGrip, gx, -0.12, 0, 'y', 16);
+          TOR(0.026, 0.006, matSilver, gx, -0.045, 0, Math.PI / 2, 0, 0, 0, 18);
+          SP(0.019, matSilver, gx, -0.205, 0, 1, 0.85, 1);
+          TOR(0.017, 0.004, matIce, gx, -0.15, 0, Math.PI / 2, 0, 0, 0, 16);
+          // 弧形主刃（朝外微弯、刃尖上挑）
+          XY([[0.0, -0.035], [s * 0.03, 0.02], [s * 0.058, 0.14], [s * 0.064, 0.26], [s * 0.046, 0.36], [s * 0.078, 0.46], [s * 0.052, 0.485], [s * 0.014, 0.385], [-s * 0.014, 0.26], [-s * 0.024, 0.12], [-s * 0.016, 0.02]].map(function (p) { return [p[0] + gx, p[1]]; }), 0.014, matSilver, 0, 0, 0, { r: 0.004, bt: 0.003, bs: 0.002 });
+          // 冰蓝刃光（外侧刃口）
+          XY([[s * 0.052, 0.13], [s * 0.064, 0.26], [s * 0.046, 0.36], [s * 0.078, 0.46], [s * 0.052, 0.485], [s * 0.026, 0.39], [s * 0.036, 0.36], [s * 0.054, 0.26], [s * 0.046, 0.14]].map(function (p) { return [p[0] + gx, p[1]]; }), 0.016, matIce, 0, 0, 0.002, { bt: 0.001, bs: 0.001 });
+          SP(0.016, matIce, gx + s * 0.004, 0.01, 0.012, 1, 1.4, 0.6);
+        }
+        coreOrb(0, -0.045, 0.03, 0.016);
+        return;
+      }
+      /* 终极猎手·绯刃：宽大重刃 —— 暗红刃身 + 熔金刃脊 + 赤焰刃口 + 龙牙护手 */
+      if (w.id === 'ultimate_blade') {
+        const matCrimson = PBR(0x5a1418, { rough: 0.36, metal: 0.68, envI: 0.42, k: 0.44 });
+        const matGoldB = PBR(0xf0b860, { rough: 0.3, metal: 0.82, envI: 0.5, k: 0.34 });
+        const matFlameB = new T.MeshBasicMaterial({ color: 0xff6a2a, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+        const matGripD = PBR(0x201418, { rough: 0.66, metal: 0.3, envI: 0.26, k: 0.85, tex: false });
+        CY(0.018, 0.021, 0.3, matGripD, 0, -0.19, 0, 'y', 18);
+        for (let i = 0; i < 5; i++) TOR(0.0225, 0.004, matGoldB, 0, -0.08 - i * 0.05, 0, Math.PI / 2, 0, 0, 0, 18);
+        CONE(0.026, 0.07, matGoldB, 0, -0.36, 0, Math.PI, 0, 0, 10);
+        RB(0.19, 0.034, 0.05, 0.012, matGoldB, 0, -0.02, 0);
+        for (const s of [-1, 1]) {
+          CONE(0.018, 0.11, matGoldB, s * 0.085, 0.04, 0.012, -0.5, 0, s * -0.7, 8);
+          CONE(0.014, 0.075, matCrimson, s * 0.055, 0.022, -0.015, 0.45, 0, s * -0.5, 8);
+        }
+        SP(0.03, matFlameB, 0, -0.02, 0.032, 1.1, 1.1, 0.55);
+        // 宽大重刃（宽刃收尖的火焰轮廓）
+        XY([[-0.052, 0.0], [0.052, 0.0], [0.082, 0.12], [0.094, 0.26], [0.068, 0.38], [0.094, 0.5], [0.036, 0.62], [0.0, 0.66], [-0.036, 0.62], [-0.094, 0.5], [-0.068, 0.38], [-0.094, 0.26], [-0.082, 0.12]], 0.024, matCrimson, 0, 0, 0, { r: 0.012, bt: 0.006, bs: 0.004 });
+        // 熔金刃脊（中脊血槽 + 菱形核心）
+        XY([[-0.018, 0.03], [0.018, 0.03], [0.024, 0.25], [0.012, 0.44], [0.0, 0.56], [-0.012, 0.44], [-0.024, 0.25]], 0.034, matGoldB, 0, 0, 0, { r: 0.006, bt: 0.002, bs: 0.002 });
+        XY([[0.0, 0.2], [0.016, 0.3], [0.0, 0.4], [-0.016, 0.3]], 0.038, matFlameB, 0, 0, 0, { bt: 0.001, bs: 0.001 });
+        // 赤焰刃口（两侧高亮刃缘）
+        for (const s of [-1, 1]) {
+          XY([[0.078, 0.13], [0.094, 0.26], [0.068, 0.38], [0.094, 0.5], [0.036, 0.62], [0.0, 0.66], [0.0, 0.638], [0.03, 0.602], [0.082, 0.5], [0.057, 0.38], [0.082, 0.26], [0.066, 0.145]].map(function (p) { return [p[0] * s, p[1]]; }), 0.03, matFlameB, 0, 0, 0.001, { bt: 0.0008, bs: 0.0008 });
+        }
+        SP(0.022, matFlameB, 0, 0.55, 0.02, 1, 1.8, 0.6);
+        return;
+      }
       // 刀柄通用
       function hilt(len, mat, trim) {
         CY(0.015, 0.017, len, mat, 0, -(len / 2), 0, 'y', 18);

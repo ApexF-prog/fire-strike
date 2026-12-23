@@ -16,7 +16,8 @@
   let charMap = {};        // bot.id -> {model, parts, kind, lastX, lastY, phase}
   let viewmodel = null;    // 第一人称枪模
   let viewArms = null;     // 第一人称手臂 + 战术手套
-  let viewmodelWpn = null; // 当前武器 id
+  let viewmodelWpn = null; // 当前武器 id（生化幽灵时为 '#claw'）
+  const GHOST_CLAW_W = { id: 'zombie_claw', name: '幽灵利爪', cat: 'melee', rarity: 2, dmg: 0, skills: [] }; // 生化幽灵第一人称利爪伪武器
   let adsAnim = 0;         // 开镜过渡（0 腰射 → 1 开镜）
   let muzzleGlow = null;   // 枪口发光 sprite
   let muzzleFlame = null;  // 枪口外层火焰 sprite
@@ -853,20 +854,24 @@
       return;
     }
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
-    if (!viewmodel || viewmodelWpn !== P.weapon) {
+    // 生化幽灵玩家：第一人称切换为变异利爪（不与人类佣兵共用军刀视图模型）
+    const ghostView = !!(P.kind === 'zombie' || P.kind === 'terminator');
+    const viewW = ghostView ? GHOST_CLAW_W : w;
+    const viewKey = ghostView ? '#claw' : P.weapon;
+    if (!viewmodel || viewmodelWpn !== viewKey) {
       if (viewmodel) { camera.remove(viewmodel); disposeMerged(viewmodel); disposeMaterials(viewmodel); }
       if (viewArms) { camera.remove(viewArms); disposeMerged(viewArms); }
       const VC0 = viewCfg(w);
-      viewmodel = NS.Models3D.buildGun(w);
+      viewmodel = NS.Models3D.buildGun(viewW);
       viewmodel.scale.setScalar(VC0.scale);
       viewmodel.rotation.y = Math.PI + VC0.yaw; // 枪口朝前（-Z），并向准星方向内收（FPS 三分之二侧面视角）
       viewmodel.rotation.z = -0.05;
       viewmodel.position.set(VC0.baseX, VC0.baseY, VC0.baseZ);
       camera.add(viewmodel);
-      viewArms = NS.Models3D.buildArmsView ? NS.Models3D.buildArmsView(w) : null;
+      viewArms = (!ghostView && NS.Models3D.buildArmsView) ? NS.Models3D.buildArmsView(w) : null;
       if (viewArms) { viewArms.scale.setScalar(VC0.scale); viewArms.rotation.y = VC0.yaw; viewArms.position.set(VC0.baseX, VC0.baseY, VC0.baseZ); camera.add(viewArms); }
       // 枪械挂饰（装饰页佩戴的挂饰直接挂在枪身护木侧，随枪模一起摆动）
-      const charmDef = (NS.Eco && NS.Eco.deco) ? NS.Eco.deco('charm') : null;
+      const charmDef = (!ghostView && NS.Eco && NS.Eco.deco) ? NS.Eco.deco('charm') : null;
       if (charmDef && NS.Models3D.buildGunCharm) {
         const cg = NS.Models3D.buildGunCharm(charmDef);
         cg.scale.setScalar(0.95);
@@ -878,7 +883,7 @@
       if (viewmodel.userData.core) viewmodel.userData.core.userData.keep = true; // 能量核心需保留独立节点做脉动动画
       mergeStatic(viewmodel, { keep: o => !!(o.userData && o.userData.core) });
       if (viewArms) mergeStatic(viewArms);
-      viewmodelWpn = P.weapon;
+      viewmodelWpn = viewKey;
     }
     viewmodel.visible = true;
     if (viewArms) viewArms.visible = true;

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;bottom:8px;color:#0f0;font:12px monospace;z-index:99;background:rgba(0,0,0,0.82);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="toast"></div><div id="banner"><div class="b-main"></div><div class="b-sub"></div></div><div id="potential-panel" style="display:none"><span id="pt-stage"></span><span id="pt-refresh"></span><div class="pt-card" data-i="0"><b></b><p></p><button class="pt-re"></button></div><div class="pt-card" data-i="1"><b></b><p></p><button class="pt-re"></button></div></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'), logs = [], pass = 0, total = 0;
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  function ck(name, cond, detail) { total++; if (cond) { pass++; st('PASS ' + name + (detail ? ' | ' + detail : '')); } else st('FAIL ' + name + (detail ? ' | ' + detail : '')); }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+  function frames(G, n) { for (var i = 0; i < n; i++) NS.Render3D.frame(G, 0.016); }
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    NS.Render3D.init(document.getElementById('game'));
+    // 默认视野 & 新第一人称模型构建
+    NS.Modes.setup('tdm', 'dust');
+    var T = NS.G;
+    ck('默认 FOV=75', T.player.fov === 75, 'fov=' + T.player.fov);
+    var m1 = NS.Models3D.buildGun({ id: 'hunter_blade', name: '幽灵猎手·双刃', cat: 'melee', rarity: 3 });
+    var m2 = NS.Models3D.buildGun({ id: 'ultimate_blade', name: '终极猎手·绯刃', cat: 'melee', rarity: 3 });
+    var m3 = NS.Models3D.buildGun({ id: 'zombie_claw', name: '幽灵利爪', cat: 'melee', rarity: 2 });
+    ck('猎手双刃/终极绯刃/幽灵利爪模型可构建', m1 && m1.children.length > 5 && m2 && m2.children.length > 5 && m3 && m3.children.length > 5,
+      [m1, m2, m3].map(function (m) { return m ? m.children.length : 0; }).join('/'));
+    NS.Models3D.loadSoldierGltf('', function () {
+      try {
+        // 视角一：感染后的幽灵玩家（应切到利爪视图模型、近战锁定）
+        NS.Modes.setup('zombie', 'dust');
+        var Z = NS.G, P = Z.player;
+        Z.onInfect(Z.bots.find(function (b) { return b.team === 'b'; }));
+        ck('感染后 meleeLocked', NS.Modes.meleeLocked() === true && P.kind === 'zombie' && P.maxHp === 300);
+        NS.Modes.switchWeapon('primary'); NS.Modes.quickSwitch(); NS.Modes.cycleWeapon(1); NS.Modes.throwGrenade();
+        ck('感染后无法切枪/投雷', P.weapon === 'knife');
+        P.ammo = 0; P.reloading = false; P.fireCd = 0; P.switchCd = 0; NS.Modes.reload();
+        ck('感染后无法换弹', P.reloading === false);
+        NS.Render3D.loadWorld(Z);
+        frames(Z, 4);
+        ck('幽灵第一人称利爪渲染不报错', true, 'calls=' + NS.Render3D.stats().calls);
+
+        // 视角二：幽灵猎手 / 终极猎手第一人称双刃
+        NS.Modes.setup('zombie', 'dust');
+        var ZH = NS.G;
+        NS.Modes.__transformPlayer(ZH, 'hunter');
+        NS.Render3D.loadWorld(ZH); frames(ZH, 3);
+        ck('幽灵猎手第一人称渲染', ZH.player.weapon === 'hunter_blade');
+        NS.Modes.setup('zombie', 'dust');
+        var ZU = NS.G;
+        NS.Modes.__transformPlayer(ZU, 'ultimate');
+        NS.Render3D.loadWorld(ZU); frames(ZU, 3);
+        ck('终极猎手第一人称渲染', ZU.player.weapon === 'ultimate_blade');
+
+        // 猎手阵亡 → 重生人类并重新渲染
+        NS.Modes.setup('zombie', 'dust');
+        var ZR = NS.G;
+        NS.Modes.__transformPlayer(ZR, 'hunter');
+        ZR.onPlayerDeath(ZR.bots.find(function (b) { return b.team === 'b'; }));
+        ck('猎手阵亡标记人类重生', ZR.player._respawnHuman === true && ZR.player.infected === false);
+        ZR.player.respawnT = 0.04; ZR.timeLeft = 100; ZR.allowRespawn = true;
+        for (var i = 0; i < 4; i++) NS.Modes.update(0.05);
+        NS.Render3D.loadWorld(ZR); frames(ZR, 3);
+        ck('猎手重生为人类士兵并正常渲染', ZR.player.kind === 'soldier' && ZR.player.team === 'a' && ZR.player.maxHp === 100 && ZR.player.weapon !== 'hunter_blade', ZR.player.weapon);
+
+        // 幽灵 bot 阵亡重生为人类士兵
+        NS.Modes.setup('zombie', 'dust');
+        var ZB = NS.G;
+        var hb = ZB.bots.find(function (b) { return b.team === 'a' && b.kind === 'soldier'; });
+        hb.kind = 'hunter'; hb.team = 'b'; hb.role = 'hunter'; hb.weapon = 'hunter_blade'; hb.maxHp = 900;
+        hb.dead = true; hb.deathAnim = 0; hb.respawnT = 0.001; ZB.allowRespawn = true;
+        NS.Bots.update(0.016, ZB); NS.Bots.update(0.016, ZB);
+        ck('猎手 Bot 重生为人类士兵', !hb.dead && hb.kind === 'soldier' && hb.team === 'a' && hb.maxHp === 100 && hb.weapon !== 'hunter_blade');
+
+        // 人类 Bot 被幽灵击倒 → 感染为幽灵，渲染不报错
+        NS.Modes.setup('zombie', 'dust');
+        var ZI = NS.G;
+        var zed = ZI.bots.find(function (b) { return b.kind === 'zombie'; });
+        var hum = ZI.bots.find(function (b) { return b.team === 'a' && b.kind === 'soldier'; });
+        hum.hp = 1; hum.dead = false;
+        NS.Bots.applyDamage(hum, 999, zed, ZI);
+        ck('人类 Bot 被感染为 300 血幽灵', hum.kind === 'zombie' && hum.team === 'b' && hum.hp === 300 && !hum.dead);
+        NS.Render3D.loadWorld(ZI); frames(ZI, 3);
+        ck('感染转换后渲染不报错', true, 'calls=' + NS.Render3D.stats().calls);
+
+        // 弹药 / 技能结算
+        NS.Modes.setup('tdm', 'dust');
+        var G = NS.G; G.allowRespawn = false;
+        var bw = NS.weaponList.find(function (w) { return w.skills && w.skills.includes('burst') && w.cat !== 'melee' && !w.throw; });
+        G.player.weapon = bw.id; G.player.ammo = 10; G.player.fireCd = 0; G.player.switchCd = 0; G.player.reloading = false; G.player.dead = false;
+        NS.Modes.fire();
+        ck('三连发扣除 3 发弹药', G.player.ammo === 7, 'ammo=' + G.player.ammo);
+        G.player.ammo = 2; G.player.fireCd = 0; NS.Modes.fire();
+        ck('三连发余弹不足只扣剩余', G.player.ammo === 0);
+        NS.Render3D.loadWorld(G); frames(G, 3);
+        ck('三连发视图模型渲染正常', true);
+
+        st('RESULT ' + pass + '/' + total + ' PASS');
+        st('DONE'); document.title = 'DONE';
+      } catch (e) { st('RUN ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); document.title = 'DONE'; }
+    });
+  } catch (e) { st('INIT ERR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(0, 3).join(' <- ')); document.title = 'DONE'; }
+</script>
+</body></html>

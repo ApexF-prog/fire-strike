@@ -19,6 +19,14 @@
     return s;
   }
 
+  /* 强制近战锁定：刀战模式，或生化模式中玩家已变为幽灵 / 猎手 / 终极猎手（禁止切枪、扔雷、换弹） */
+  function meleeLocked(G) {
+    const P = G && G.player; if (!P) return false;
+    if (G.cfg.meleeOnly) return true;
+    return !!(G.cfg.zombie && (P.infected || P.kind === 'hunter' || P.kind === 'ultimate' || P.kind === 'zombie' || P.kind === 'terminator'));
+  }
+  Modes.meleeLocked = function () { return NS.G ? meleeLocked(NS.G) : false; };
+
   /* ---------- 生化潜能：人类 / 幽灵两套二选一池 ----------
    * 规则参考 CF 生化潜能模式：每 30 秒一次，最多 4 次，第 4 次由战斗经验解锁。 */
   const POTENTIALS = {
@@ -170,7 +178,7 @@
         ammo: 30, reserve: 120, reloading: false, reloadT: 0, fireCd: 0, switchCd: 0,
         dead: false, respawnT: 0, kills: 0, deaths: 0, infected: false, streak: 0, streakTimer: 0,
         kind: 'soldier', role: 'soldier', pendingSwing: null, comboLeft: 0, comboElapsed: 0,
-        velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: NS.save.settings.fov || 66,
+        velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: (NS.save.settings.fov && NS.save.settings.fov !== 66) ? NS.save.settings.fov : 75,
         grenades: 0, nadeList: [], aiming: false, zoomLvl: 0, lastWeapon: null, inspectT: 0, crouch: false, crouchH: 0, landT: 0, walk: false, hits: 0, headshots: 0, shotsFired: 0, damageDealt: 0,
         ammoCache: {},
       },
@@ -293,19 +301,32 @@
       else Eco_inc('death', 0);
     };
     G.onInfect = (src) => {
-      // 玩家被感染 → 转为幽灵（原阵营/装备清空，避免感染后仍持枪）
+      // 幽灵猎手 / 终极猎手阵亡不变异（重生时恢复人类士兵）；已被感染的玩家再次阵亡保持幽灵身份重生
+      const P0 = G.player;
+      if (P0.kind === 'hunter' || P0.kind === 'ultimate') { P0._respawnHuman = true; return; }
+      if (P0.infected) return;
+      // 玩家被感染 → 转为幽灵（原阵营/装备/投掷物清空，避免感染后仍持枪或扔雷）
       G.player.infected = true;
       G.player.team = 'b';
       G.player.kind = 'zombie'; G.player.role = 'zombie';
       G.player.maxHp = 300; G.player.hp = 300;
       G.player.weapon = 'knife'; G.player.ammo = 0; G.player.reserve = 0;
       G.player.ammoCache = {}; G.player.reloading = false; G.player.pendingSwing = null;
+      G.player.nadeList = []; G.player.grenades = 0; G.player.lastWeapon = null;
+      G.player.aiming = false; G.player.zoomLvl = 0; G.player.comboLeft = 0;
       if (NS.UI && NS.UI.toast) NS.UI.toast('你被感染了 · 现在感染所有人类');
     };
     G.onBotInfect = (zombie, human) => {
-      if (human.dead) return;
-      human.kind = 'zombie'; human.team = 'b'; human.maxHp = 300; human.hp = 300; human.weapon = 'knife';
-      human.ammo = 0; human.noRespawn = false; human.shieldT = 0; human.role = 'zombie';
+      if (!human || human.dead) return;
+      // 人类 bot 被幽灵击倒 → 原地转化为幽灵（满血 300、军刀），不再记入击杀/连杀
+      human.kind = 'zombie'; human.team = 'b'; human.role = 'zombie';
+      human.maxHp = 300; human.hp = 300; human.weapon = 'knife';
+      human.ammo = 0; human.dead = false; human.deathAnim = 0; human.respawnT = 0;
+      human.noRespawn = false; human.shieldT = 0;
+      human.crouch = false; human.crouchT = 0; human.reactT = 0.35; human.cover = null; human.hideT = 0;
+      human.lastHitBy = null; human._lastTarget = null; human.burstLeft = 0; human.pauseT = 0;
+      if (NS.UI && NS.UI.killfeed) NS.UI.killfeed(zombie && zombie.name ? zombie.name : '幽灵', (human.name || '佣兵') + ' 被感染', '感染', { ally: false });
+      if (NS.UI && NS.UI.toast) NS.UI.toast((human.name || '佣兵') + ' 被感染为幽灵');
     };
 
     NS.G = G;
@@ -320,6 +341,8 @@
     if (P.dead || P.reloading || P.switchCd > 0 || P.fireCd > 0) return;
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
     const s = effStats(w);
+    // 幽灵 / 猎手 / 终极猎手 / 刀战：不能使用枪械与投掷物
+    if (meleeLocked(G) && w.cat !== 'melee') return;
 
     if (w.throw) { // 投掷（按武器类型生效：高爆 / 燃烧 / 闪光 / 烟雾）
       playerThrow(G, P, w.id);
@@ -331,7 +354,10 @@
     if (P.ammo <= 0) { NS.Audio.empty(); P.reloading = true; P.reloadT = s.reload; P.reloadTotal = s.reload; return; }
 
     P.fireCd = 60 / s.rpm;
-    if (!isMelee) P.ammo--;
+    // 三连发：每轮点射按实际击发数扣弹（弹药不足时打完剩余弹药后自动换弹）
+    const burst = w.skills && w.skills.includes('burst') ? 3 : 1;
+    const shots = Math.min(burst, P.ammo);
+    P.ammo = Math.max(0, P.ammo - shots);
     P.flash = 0.06;
     P.shotsFired = (P.shotsFired || 0) + 1;
     // 后坐力 + 弹道散布（CF 手感核心；近战挥砍不抬镜）
@@ -340,8 +366,7 @@
     if (NS.Render3D && NS.Render3D.impact && w.cat !== 'melee') NS.Render3D.impact(P.x, P.y, P.ang, P.pitch, s.range);
     if (w.cat === 'melee') NS.Audio.meleeSwing();
     else NS.Audio.gunshot({ pitch: NS.rnd(-1, 1), kind: w.cat, dist: 0, vol: 0.8 });
-    const burst = w.skills && w.skills.includes('burst') ? 3 : 1;
-    for (let b = 0; b < burst; b++) shootOnce(G, P, w, s);
+    for (let b = 0; b < shots; b++) shootOnce(G, P, w, s);
   }
 
   // 烟雾遮挡：视线线段是否穿过烟团
@@ -359,76 +384,109 @@
   }
   Modes.__smokeBlocks = smokeBlocks;
   function shootOnce(G, P, w, s, dmgMul, heavy) {
-    // 命中判定：找最近且在弹道锥形内的敌人
-    let hit = null, hd = 1e9, hitVy = 0;
     const isMelee = w.cat === 'melee';
+    const cfgv = cfg(G);
     // 竖直弹道：子弹沿视线俯仰角飞行，在目标距离处的高度决定命中/爆头（抬头打空、低头打地、平视打上身）
     const pitRad = (P.pitch || 0) * Math.PI / 180;
     const eyeH = 1.62 - 0.56 * (P.crouchH !== undefined ? P.crouchH : (P.crouch ? 1 : 0));
-    for (const bot of G.bots) {
-      if (bot.dead) continue;
-      if (cfg(G).zombie) { if (bot.team === P.team) continue; } else if (bot.team === P.team) continue;
-      const d = NS.dist(P.x, P.y, bot.x, bot.y);
-      if (d > s.range) continue;
-      // 竖直命中带：人类身高 0~1.86m，生化幽灵 0~2.05m；刀战挥砍不受俯仰限制
-      if (!isMelee) {
-        const vy = eyeH + Math.tan(pitRad) * d;
-        const topH = bot.kind === 'zombie' ? 2.05 : 1.86;
-        if (vy < 0.06 || vy > topH) continue;
+    const moving = !!NS._moving;
+    const bloomNow = NS.getBloom ? NS.getBloom() : 0;
+    // 弹道锥：静态最准，移动扩大（文档 5.1.1）
+    let spreadMul = 1;
+    if (moving) spreadMul = 3;           // 移动射击散布 x3
+    if (!P.onGround) spreadMul = 5;      // 跳跃射击 x5
+    if (P.crouch) spreadMul = 0.7;       // 蹲伏 -30%
+    const aimMul = P.aiming ? 0.35 : 1;
+    const isShotgun = !isMelee && w.cat === 'shotgun';
+    // 霰弹每颗弹丸的独立散射角（随移动/跳跃扩大，蹲伏/开镜收束）
+    const pelletSpread = (0.105 + s.spread * 0.55) * spreadMul * aimMul;
+    const penetrate = !isMelee && !!(w.skills && w.skills.includes('penetrate'));
+
+    // 沿当前弹道扫描合法目标，按距离升序返回（穿甲弹取前两名依次贯穿）
+    function scan(angOff) {
+      const out = [];
+      for (const bot of G.bots) {
+        if (bot.dead) continue;
+        if (cfgv.zombie) { if (bot.team === P.team) continue; } else if (bot.team === P.team) continue;
+        const d = NS.dist(P.x, P.y, bot.x, bot.y);
+        if (d > s.range) continue;
+        let vy = 1.2;
+        if (!isMelee) {
+          vy = eyeH + Math.tan(pitRad) * d;
+          const topH = bot.kind === 'zombie' ? 2.05 : 1.86;
+          if (vy < 0.06 || vy > topH) continue;
+        }
         const ang = Math.atan2(bot.y - P.y, bot.x - P.x);
-        const diff = Math.abs(NS.angNorm(ang - P.ang));
-        // 弹道锥：静态最准，移动扩大（文档 5.1.1）
-        const moving = !!NS._moving;
-        const bloomNow = NS.getBloom ? NS.getBloom() : 0;
-        let spreadMul = 1;
-        if (moving) spreadMul = 3;           // 移动射击散布 x3
-        if (!P.onGround) spreadMul = 5;      // 跳跃射击 x5
-        if (P.crouch) spreadMul = 0.7;       // 蹲伏 -30%
-        const aimMul = P.aiming ? 0.35 : 1;
-        const cone = (s.spread * 6 + bloomNow * 0.15) * spreadMul * aimMul + 0.02;
+        const diff = Math.abs(NS.angNorm(ang - P.ang - (angOff || 0)));
+        let cone;
+        if (isMelee) cone = heavy ? 0.62 : 0.5;
+        else if (isShotgun) cone = 0.026 + 0.26 / Math.max(1.5, d); // 单颗弹丸判定：躯干角宽
+        else cone = (s.spread * 6 + bloomNow * 0.15) * spreadMul * aimMul + 0.02;
         if (diff > cone) continue;
         if (!NS.Engine.lineClear(P.x, P.y, bot.x, bot.y)) continue;
         if (smokeBlocks(G, P.x, P.y, bot.x, bot.y)) continue; // 烟团内不可见
-        if (d < hd) { hd = d; hit = bot; hitVy = vy; }
-        continue;
+        out.push({ bot: bot, d: d, vy: vy });
       }
-      const ang = Math.atan2(bot.y - P.y, bot.x - P.x);
-      const diff = Math.abs(NS.angNorm(ang - P.ang));
-      const cone = heavy ? 0.62 : 0.5;
-      if (diff > cone) continue;
-      if (!NS.Engine.lineClear(P.x, P.y, bot.x, bot.y)) continue;
-      if (smokeBlocks(G, P.x, P.y, bot.x, bot.y)) continue;
-      if (d < hd) { hd = d; hit = bot; hitVy = 1.2; }
+      out.sort((a, b) => a.d - b.d);
+      return out;
     }
-    if (!hit) return;
-    let dmg = s.dmg * (0.9 + Math.random() * 0.2) * (dmgMul || 1);
-    // 猎手专属近战对幽灵额外伤害
-    if (w.hidden && (hit.kind === 'zombie' || hit.kind === 'terminator')) dmg *= 1.7;
-    if (G._longRange && d > 35) dmg *= 1.5;
-    if (P.infected && w.id === 'knife') dmg *= 2.2 * (G._zDmg || 1) * (G._zAtk || 1);
-    // 暴击 / 爆头：竖直瞄准越贴近头部（头心 1.68m / 幽灵 1.74m）爆头率越高
-    let isCrit = false, isHead = false;
-    if (!isMelee) {
-      const headY = hit.kind === 'zombie' ? 1.74 : 1.68;
-      const aimHead = NS.clamp(1 - Math.abs(hitVy - headY) / 0.34, 0, 1);
-      const critChance = 0.06 + (w.skills && w.skills.includes('crit') ? 0.22 : 0) + aimHead * 0.14;
-      const headChance = 0.05 + (w.skills && w.skills.includes('headshot') ? 0.2 : 0) + aimHead * 0.5;
-      if (Math.random() < critChance) { isCrit = true; dmg *= 2; }
-      if (Math.random() < headChance) { isHead = true; dmg *= (w.skills && w.skills.includes('headshot') ? 2 : 1.6); }
+
+    const pellets = isMelee ? 1 : Math.max(1, (s.pellets | 0) || 1);
+    const acc = new Map(); // bot -> { dmg, head, crit }：同一次射击的多颗弹丸合并结算
+    let anyHit = false, anyHead = false, anyCrit = false;
+    for (let p = 0; p < pellets; p++) {
+      const angOff = pellets > 1 ? (Math.random() * 2 - 1) * pelletSpread : 0;
+      const cands = scan(angOff);
+      if (!cands.length) continue;
+      const list = penetrate ? cands.slice(0, 2) : [cands[0]];
+      for (let ci = 0; ci < list.length; ci++) {
+        const hit = list[ci], bot = hit.bot;
+        let dmg = s.dmg * (0.9 + Math.random() * 0.2) * (dmgMul || 1);
+        // 猎手专属近战对幽灵额外伤害
+        if (w.hidden && (bot.kind === 'zombie' || bot.kind === 'terminator')) dmg *= 1.7;
+        if (G._longRange && hit.d > 35) dmg *= 1.5;
+        if (P.infected && w.id === 'knife') dmg *= 2.2 * (G._zDmg || 1) * (G._zAtk || 1);
+        if (ci > 0) dmg *= 0.6; // 穿甲弹：穿透后的后续目标伤害衰减 40%
+        // 暴击 / 爆头：竖直瞄准越贴近头部（头心 1.68m / 幽灵 1.74m）爆头率越高
+        let isCrit = false, isHead = false;
+        if (!isMelee) {
+          const headY = bot.kind === 'zombie' ? 1.74 : 1.68;
+          const aimHead = NS.clamp(1 - Math.abs(hit.vy - headY) / 0.34, 0, 1);
+          const critChance = 0.06 + (w.skills && w.skills.includes('crit') ? 0.22 : 0) + aimHead * 0.14;
+          const headChance = 0.05 + (w.skills && w.skills.includes('headshot') ? 0.2 : 0) + aimHead * 0.5;
+          if (Math.random() < critChance) { isCrit = true; dmg *= 2; }
+          if (Math.random() < headChance) { isHead = true; dmg *= (w.skills && w.skills.includes('headshot') ? 2 : 1.6); }
+        }
+        let e = acc.get(bot);
+        if (!e) { e = { bot: bot, dmg: 0, head: false, crit: false }; acc.set(bot, e); }
+        e.dmg += dmg;
+        if (isHead) e.head = true;
+        if (isCrit) e.crit = true;
+        anyHit = true;
+        if (isHead) anyHead = true;
+        if (isCrit) anyCrit = true;
+      }
     }
-    G._pendingHead = isHead || isCrit;
+    if (!anyHit) return;
+    let total = 0;
+    for (const e of acc.values()) {
+      const dmgR = Math.round(e.dmg);
+      if (dmgR <= 0) continue;
+      G._pendingHead = e.head || e.crit;
+      NS.Bots.applyDamage(e.bot, dmgR, P, G);
+      total += dmgR;
+      if (e.head || e.crit) P.headshots = (P.headshots || 0) + 1;
+    }
+    if (total <= 0) return;
     P.hits = (P.hits || 0) + 1;
-    if (isHead || isCrit) P.headshots = (P.headshots || 0) + 1;
-    NS.Bots.applyDamage(hit, Math.round(dmg), P, G);
     // 伤害飘字：命中敌方时在准星附近弹出伤害数字（爆头/暴击金色，端游式打击反馈）
-    if (NS.UI && NS.UI.floatDamage) NS.UI.floatDamage(Math.round(dmg), isHead || isCrit);
-    P.damageDealt = (P.damageDealt || 0) + Math.round(dmg);
-    if (w.skills && w.skills.includes('lifesteal')) P.hp = Math.min(P.maxHp, P.hp + Math.round(dmg * 0.08));
+    if (NS.UI && NS.UI.floatDamage) NS.UI.floatDamage(total, anyHead || anyCrit);
+    P.damageDealt = (P.damageDealt || 0) + total;
+    if (w.skills && w.skills.includes('lifesteal')) P.hp = Math.min(P.maxHp, P.hp + Math.round(total * 0.08));
     G.hitmarker = 0.08; G.killMark = false;
-    G.headshot = isHead || isCrit; // 爆头/暴击时 HUD 命中标记变金色
-    if (w.cat === 'melee') NS.Audio.meleeHit(); else NS.Audio.hitmark(isHead || isCrit);
-    if (isHead) Eco_inc('headshot', 1);
-    if (w.cat === 'melee' || w.cat === 'knife') Eco_inc('knifeKill', 0); // 击杀在 onKill 记
+    G.headshot = anyHead || anyCrit; // 爆头/暴击时 HUD 命中标记变金色
+    if (w.cat === 'melee') NS.Audio.meleeHit(); else NS.Audio.hitmark(anyHead || anyCrit);
+    if (anyHead) Eco_inc('headshot', 1);
   }
   function cfg(G) { return G.cfg; }
 
@@ -471,7 +529,11 @@
     G.projectiles.push({ x: P.x + dirX * 0.5, y: P.y + dirY * 0.5, dirX, dirY, dist: 0, maxDist: sp.range, dmg: sp.dmg, fuse: sp.fuse, team: P.team, kind: sp.kind, nadeId: id, radius: sp.radius });
   }
   function autoBack(G, P) {
-    if (G.cfg.meleeOnly) { P.weapon = P.weapon && NS.weapons[P.weapon] && NS.weapons[P.weapon].cat === 'melee' ? P.weapon : 'knife'; P.ammo = 0; P.reserve = 0; P.reloading = false; return; }
+    if (meleeLocked(G)) {
+      P.weapon = P.kind === 'hunter' ? 'hunter_blade' : (P.kind === 'ultimate' ? 'ultimate_blade' : 'knife');
+      P.ammo = 0; P.reserve = 0; P.reloading = false; P.lastWeapon = null;
+      return;
+    }
     const lo = NS.save.loadout || {};
     let id = (P.lastWeapon && NS.weapons[P.lastWeapon] && !NS.weapons[P.lastWeapon].throw) ? P.lastWeapon : null;
     if (!id) id = (lo.primary && NS.weapons[lo.primary]) ? lo.primary : 'm4a1';
@@ -483,7 +545,7 @@
   }
   // 玩家投出一枚投掷物（从携带列表取）
   function playerThrow(G, P, explicitId) {
-    if (P.dead || G.cfg.meleeOnly) return false;
+    if (P.dead || meleeLocked(G)) return false;
     const list = P.nadeList || (P.nadeList = []);
     let id = explicitId;
     if (!id) {
@@ -524,8 +586,11 @@
   /* 切枪 */
   Modes.switchWeapon = function (slot) {
     const G = NS.G; if (!G || G.player.dead) return;
-    if (G.cfg.meleeOnly && slot !== 'melee') return;
     const P = G.player;
+    if (meleeLocked(G)) {
+      if (slot !== 'melee') return;
+      if (P.kind === 'hunter' || P.kind === 'ultimate') return; // 猎手专属双刃不可被普通近战覆盖
+    }
     let id;
     if (slot === 'grenade') {
       const list = P.nadeList || [];
@@ -548,7 +613,7 @@
   /* Q 快速切枪（切回上一把武器，主武器/副武器/近战/投掷物均可互换） */
   Modes.quickSwitch = function () {
     const G = NS.G; if (!G || G.player.dead) return;
-    if (G.cfg.meleeOnly) return;
+    if (meleeLocked(G)) return;
     const P = G.player;
     const lo = NS.save.loadout || {};
     let last = P.lastWeapon;
@@ -576,7 +641,7 @@
   /* 滚轮切枪：主武器 → 副武器 → 近战 → 投掷物 循环 */
   Modes.cycleWeapon = function (dir) {
     const G = NS.G; if (!G || G.player.dead) return;
-    if (G.cfg.meleeOnly) return;
+    if (meleeLocked(G)) return;
     const P = G.player;
     const lo = NS.save.loadout || {};
     const order = ['primary', 'secondary', 'melee'];
@@ -624,7 +689,7 @@
 
   /* G 投掷手雷（快捷投掷当前第一枚投掷物） */
   Modes.throwGrenade = function () {
-    const G = NS.G; if (!G || G.cfg.meleeOnly) return;
+    const G = NS.G; if (!G) return;
     if (G.player.kind === 'ultimate') {
       const P = G.player;
       if (P.dead || P.comboLeft > 0) return;
@@ -633,6 +698,7 @@
       if (NS.UI && NS.UI.toast) NS.UI.toast('四连斩！');
       return;
     }
+    if (meleeLocked(G)) return; // 刀战 / 幽灵 / 猎手禁止投雷
     playerThrow(G, G.player);
   };
 
@@ -645,7 +711,7 @@
   /* 换弹 */
   function reload(G) {
     const P = G.player;
-    if (P.reloading || P.dead) return;
+    if (P.reloading || P.dead || meleeLocked(G)) return;
     const w = NS.weapons[P.weapon]; if (!w || w.mag <= 0) return;
     const e = effStats(w);
     if (P.reserve <= 0 || P.ammo >= e.mag) return;
@@ -702,6 +768,16 @@
     if (P.dead) {
       P.respawnT -= dt;
       if (P.respawnT <= 0 && G.allowRespawn) {
+        // 猎手 / 终极猎手阵亡后以人类士兵身份重生（CF 生化规则）
+        if (P._respawnHuman) {
+          P._respawnHuman = false;
+          P.kind = 'soldier'; P.role = 'soldier'; P.team = 'a'; P.infected = false;
+          P.maxHp = 100; P.armor = P.maxArmor || 100;
+          const lo0 = NS.save.loadout || {};
+          P.weapon = (lo0.primary && NS.weapons[lo0.primary]) ? lo0.primary : 'm4a1';
+          P.ammoCache = {};
+          if (NS.UI && NS.UI.toast) NS.UI.toast('已重返战场 · 人类佣兵');
+        }
         const s = pickOpenSpawn(G.map, G.spawns[P.infected ? 'b' : 'a'], { x: G.map[0].length / 2, y: G.map.length / 2 });
         P.x = s.x; P.y = s.y; P.ang = s.ang || 0; P.dead = false; P.hp = P.maxHp; P.armor = P.maxArmor || 100;
         const w = NS.weapons[P.weapon]; const e = effStats(w);
@@ -780,6 +856,7 @@
         fz.tick = 0.45;
         for (const bot of G.bots) {
           if (bot.dead) continue;
+          if (G.cfg.team && bot.team === fz.team) continue; // 己方燃烧区不伤队友
           if (NS.dist(fz.x, fz.y, bot.x, bot.y) < fz.r) NS.Bots.applyDamage(bot, fz.dmg, G.player, G);
         }
         if (!P.dead && fz.team !== P.team && NS.dist(fz.x, fz.y, P.x, P.y) < fz.r) {
@@ -907,6 +984,7 @@
     const radius = pr.radius || 4.2;
     for (const bot of G.bots) {
       if (bot.dead) continue;
+      if (G.cfg.team && bot.team === pr.team) continue; // 己方手雷不伤队友（TDM / 生化人类阵营）
       const d = NS.dist(px, py, bot.x, bot.y);
       if (d < radius && NS.Engine.lineClear(px, py, bot.x, bot.y)) NS.Bots.applyDamage(bot, Math.round(pr.dmg * (1 - d / radius)), G.player, G);
     }
@@ -1017,10 +1095,11 @@
         if (G.score.a >= goal) { G.result = 'win'; G.ended = true; }
         else if (G.score.b >= goal) { G.result = 'lose'; G.ended = true; }
       } else {
-        // ffa/knife：以玩家击杀数或最高击杀判定
+        // ffa/knife：以玩家击杀数或最高击杀判定（时间到：击杀数不低于全场最高即胜，平局判玩家胜）
+        const topBot = Math.max(0, ...G.bots.map(b => b.kills));
         if (G.player.kills >= goal) { G.result = 'win'; G.ended = true; }
-        else if (G.timeLeft <= 0) { G.result = G.player.kills >= goal * 0.5 ? 'win' : 'lose'; G.ended = true; }
-        else { const topBot = Math.max(0, ...G.bots.map(b => b.kills)); if (topBot >= goal) { G.result = 'lose'; G.ended = true; } }
+        else if (G.timeLeft <= 0) { G.result = G.player.kills >= topBot ? 'win' : 'lose'; G.ended = true; }
+        else if (topBot >= goal) { G.result = 'lose'; G.ended = true; }
       }
       if (!G.ended && G.timeLeft <= 0) { G.result = G.score.a >= G.score.b ? 'win' : 'lose'; G.ended = true; }
     }

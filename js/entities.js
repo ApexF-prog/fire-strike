@@ -166,6 +166,11 @@
     if (target.hp <= 0) {
       target.hp = 0;
       if (target === G.player) { if (G.onPlayerDeath) { G.onPlayerDeath(src); } return; }
+      // 生化：普通人类士兵被幽灵击倒 → 立即感染为幽灵（猎手/终极猎手免疫，不记击杀）
+      if (G.cfg && G.cfg.zombie && src && (src.kind === 'zombie' || src.kind === 'terminator') && target.kind === 'soldier' && G.onBotInfect) {
+        G.onBotInfect(src, target);
+        return;
+      }
       Bots.kill(target, src, G);
     }
   }
@@ -189,6 +194,10 @@
     const spawns = G.spawns || [];
     const s = NS.pick(spawns[bot.team] || spawns.b || [{ x: 2, y: 2 }]);
     bot.x = s.x + NS.rnd(-0.5, 0.5); bot.y = s.y + NS.rnd(-0.5, 0.5);
+    // 生化：幽灵猎手 / 终极猎手阵亡后以人类士兵身份重返战场（猎手不会变异成幽灵，避免无限猎手）
+    if (G.cfg.zombie && (bot.kind === 'hunter' || bot.kind === 'ultimate')) {
+      bot.kind = 'soldier'; bot.role = 'soldier'; bot.team = 'a'; bot.maxHp = 100; bot.shieldT = 0;
+    }
     bot.dead = false; bot.hp = bot.maxHp; bot.ammo = NS.weapons[bot.weapon] ? NS.weapons[bot.weapon].mag : 30;
     bot.reloadT = 0; bot.cooldown = 0; bot.deathAnim = 0;
     bot.reactT = 0; bot.burstLeft = 0; bot.pauseT = 0; bot.hideT = 0; bot.tacCd = 0; bot.cover = null;
@@ -240,13 +249,15 @@
           const d = NS.dist(bot.x, bot.y, t.x, t.y);
           bot.speed = (term ? 3.0 : 3.6) + (bot.hp < 40 ? 0.6 : 0);
           const reach = term ? 1.75 : 1.3;
-          if (d < reach) {
+          // 必须无遮挡才能抓挠：此前隔墙也能抓人感染
+          if (d < reach && NS.Engine.lineClear(bot.x, bot.y, t.x, t.y)) {
             if (bot.cooldown <= 0) {
               bot.cooldown = term ? 0.65 : 0.8;
               bot.flash = 0.1;
-              const dmg = (term ? 26 : 18) * (G._botPotBuff ? 1 + G._botPotBuff * 2 : 1);
-              if (t === G.player) { applyDamage(t, dmg, bot, G); if (G.onInfect) G.onInfect(bot); }
-              else { applyDamage(t, dmg + 4, bot, G); if (G.onBotInfect) G.onBotInfect(bot, t); }
+              let dmg = (term ? 26 : 18) * (G._botPotBuff ? 1 + G._botPotBuff * 2 : 1);
+              // 幽灵猎手 / 终极猎手对爪击有减伤；感染判定在 applyDamage / onPlayerDeath 内按“被击倒”统一结算
+              if (t.kind === 'hunter' || t.kind === 'ultimate') dmg *= 0.85;
+              applyDamage(t, t === G.player ? dmg : dmg + 4, bot, G);
               NS.Audio.zombie(d);
             }
           } else {

@@ -75,7 +75,7 @@
     missions: { last: '', list: [], done: {} },
     activities: {},
     stats: { kills: 0, matches: 0, wins: 0, deaths: 0, bestKills: 0, playTime: 0 },
-    settings: { vol: 0.7, sens: 1.0, fov: 66, quality: 'high' },
+    settings: { vol: 0.7, sens: 1.0, fov: 75, quality: 'high', crosshair: '#57f04d' },
     tutorial: false,
   };
   function deepMerge(base, over) {

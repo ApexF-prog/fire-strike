@@ -37,11 +37,11 @@
       // ---------- 刀战 ----------
       NS.Modes.setup('knife', 'dust');
       var K = NS.G;
-      ck('刀战玩家强制军刀', K.player.weapon === 'knife');
+      ck('刀战玩家强制近战', NS.weapons[K.player.weapon] && NS.weapons[K.player.weapon].cat === 'melee', K.player.weapon);
       ck('刀战无投掷物', K.player.nadeList.length === 0 && K.player.grenades === 0);
       ck('刀战全部Bot持刀', K.bots.every(function (b) { return b.weapon === 'knife'; }));
       NS.Modes.switchWeapon('primary'); NS.Modes.quickSwitch(); NS.Modes.cycleWeapon(1); NS.Modes.throwGrenade();
-      ck('刀战禁止切枪/掷雷', K.player.weapon === 'knife' && K.player.nadeList.length === 0);
+      ck('刀战禁止切枪/掷雷', NS.weapons[K.player.weapon] && NS.weapons[K.player.weapon].cat === 'melee' && K.player.nadeList.length === 0, K.player.weapon);
       // Bot 重生仍持刀
       var kb = K.bots[0]; kb.dead = true; kb.respawnT = 0; NS.Bots.update(0.016, K);
       ck('刀战Bot重生仍持刀', kb.weapon === 'knife', kb.weapon);
