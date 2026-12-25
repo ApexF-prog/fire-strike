@@ -23,10 +23,16 @@
   Engine.mapW = () => mapW;
   Engine.mapH = () => mapH;
 
+  // tile 4 = 地下通道/狗洞地面：可行走（渲染为带顶棚的暗道）；其余非 0 格均为实心
   function isWall(x, y) {
     if (x < 0 || y < 0 || x >= mapW || y >= mapH) return 1;
-    return map[y | 0][x | 0] || 0;
+    const v = map[y | 0][x | 0] || 0;
+    return v === 4 ? 0 : v;
   }
+  Engine.tileAt = function (x, y) {
+    if (x < 0 || y < 0 || x >= mapW || y >= mapH) return 1;
+    return map[y | 0][x | 0] || 0;
+  };
   function hitProp(x, y, pad) {
     for (let i = 0; i < props.length; i++) {
       const p = props[i];

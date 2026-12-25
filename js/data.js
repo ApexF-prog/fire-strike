@@ -207,131 +207,263 @@
     return { list, map };
   }
 
-  /* ---------- 地图（ASCII 网格，可复现、保证可玩） ---------- */
+  /* ---------- 地图（CF 风格大地图：多街区 + 楼群 + 地下通道 + 掩体） ---------- */
   const MAPS = {
-    dust: { name: '沙漠小镇', size: 30, seed: 101, legend: { '#': 1, 'C': 2, 'M': 3 } },
-    factory: { name: '废弃工厂', size: 30, seed: 202, legend: { '#': 1, 'C': 2, 'M': 3 } },
-    lab: { name: '生化基地', size: 30, seed: 303, legend: { '#': 1, 'C': 2, 'M': 3 } },
-    ship: { name: '钢铁货轮', size: 30, seed: 404, legend: { '#': 1, 'C': 2, 'M': 3 } },
-    festival: { name: '新春广场', size: 30, seed: 505, legend: { '#': 1, 'C': 2, 'M': 3 } },
+    dust: { name: '沙漠小镇', size: 40, seed: 101, style: 'dust' },
+    factory: { name: '废弃工厂', size: 42, seed: 202, style: 'factory' },
+    lab: { name: '生化基地', size: 40, seed: 303, style: 'lab' },
+    ship: { name: '钢铁货轮', size: 42, seed: 404, style: 'ship' },
+    festival: { name: '新春广场', size: 40, seed: 505, style: 'festival' },
   };
 
-  /* 程序化生成地图：以「街区 + 楼群 + 掩体」的方式生成，保证连通、可玩、有建筑感
-   *  - 纵横街道（6 格宽一循环）永远留空 → 全图连通、不会卡死
-   *  - 每个街区内部放置 2~4 格宽的真实体量建筑（墙=1）
-   *  - 木箱堆(2)/金属集装箱(3) 成组摆放，留出绕行空间
+  /* 程序化生成地图：CF 风格的「多街区 + 双车道主路 + 高楼 + 地下通道 + 大量掩体」布局
+   *  - 3 纵 3 横双格主路（4m 宽）把地图切成 4x4 街区，全图四通八达
+   *  - 街区内布置 2~5 格多栋建筑（tile 1 普通楼 / tile 5 高层楼），楼间留 1 格巷道
+   *  - 隧道（tile 4）穿过街区、两端接主路：可通行的带顶棚暗道（渲染为地下通道/狗洞）
+   *  - 木箱(2)/集装箱(3) 沿墙与巷道大量堆放，作为对枪掩体
+   *  - 双方基地分置左下/右上，直线距离约 80~90m，开局不会互相看见
+   *  - 元数据挂在数组属性 map.meta 上（道路/隧道/包点/出生区/统计），逻辑与渲染共用
    */
-  function buildMap(seed, size) {
-    const rnd = NS.mulberry32(seed);
+  function buildMap(seed, size, mapId) {
+    mapId = mapId || 'dust';
+    const N = size, mid = N >> 1;
+    const rnd = NS.mulberry32((seed || 101) ^ NS.hash32(mapId + '_v3'));
     const g = [];
-    for (let y = 0; y < size; y++) {
-      g[y] = [];
-      for (let x = 0; x < size; x++) g[y][x] = 0;
-    }
-    // 边界墙
-    for (let x = 0; x < size; x++) { g[0][x] = 1; g[size - 1][x] = 1; }
-    for (let y = 0; y < size; y++) { g[y][0] = 1; g[y][size - 1] = 1; }
+    for (let y = 0; y < N; y++) { g[y] = []; for (let x = 0; x < N; x++) g[y][x] = 0; }
+    for (let x = 0; x < N; x++) { g[0][x] = 1; g[N - 1][x] = 1; }
+    for (let y = 0; y < N; y++) { g[y][0] = 1; g[y][N - 1] = 1; }
 
-    const mid = size >> 1;
-    const isCenter = (x, y) => Math.abs(x - mid) < 3 && Math.abs(y - mid) < 3; // 中央广场
-    const isSpawn = (x, y) => {
-      const cs = [[1, 1], [size - 2, size - 2], [1, size - 2], [size - 2, 1]];
-      for (const [cx, cy] of cs) if (Math.abs(x - cx) <= 1 && Math.abs(y - cy) <= 1) return true;
+    const STYLE = {
+      dust:     { tall: 0.12, crate: 0.22, container: 0.55 },
+      factory:  { tall: 0.18, crate: 0.26, container: 0.85 },
+      lab:      { tall: 0.24, crate: 0.16, container: 0.45 },
+      ship:     { tall: 0.14, crate: 0.22, container: 0.95 },
+      festival: { tall: 0.14, crate: 0.26, container: 0.55 },
+    }[mapId] || { tall: 0.14, crate: 0.2, container: 0.6 };
+
+    // 3 纵 3 横双格宽道路
+    const lines = [Math.floor(N * 0.26), mid - 1, Math.floor(N * 0.74) - 1].map(v => Math.max(2, Math.min(N - 4, v)));
+    const roadX = new Set(), roadY = new Set();
+    for (const v of lines) { roadX.add(v); roadX.add(v + 1); roadY.add(v); roadY.add(v + 1); }
+    const isRoad = (x, y) => roadX.has(x) || roadY.has(y);
+    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) if (isRoad(x, y)) g[y][x] = 0;
+
+    // 区间切分：道路之间形成 4x4 街区
+    const cuts = [];
+    let prev = 1;
+    for (const v of lines) { if (v - 1 >= prev) cuts.push([prev, v - 1]); prev = v + 2; }
+    cuts.push([prev, N - 2]);
+
+    // 出生基地（左下 / 右上）与包点（左中 / 右中，按地图类型上下错开）
+    const spawnA = { x0: 2, x1: Math.max(4, lines[0] - 3), y0: N - 6, y1: N - 2 };
+    const spawnB = { x0: Math.min(N - 5, lines[2] + 4), x1: N - 3, y0: 2, y1: 6 };
+    const flip = (mapId === 'factory' || mapId === 'ship');
+    const sites = {
+      a: { x: Math.max(3, Math.min(N - 4, lines[0] + 3)), y: Math.max(3, Math.min(N - 4, mid + (flip ? 3 : -3))) },
+      b: { x: Math.max(3, Math.min(N - 4, lines[2] - 2)), y: Math.max(3, Math.min(N - 4, mid + (flip ? -3 : 3))) },
+    };
+    for (const k of ['a', 'b']) {
+      const s = sites[k];
+      for (let t = 0; t < 6 && isRoad(s.x, s.y); t++) s.x += (k === 'a' ? 1 : -1);
+      for (let t = 0; t < 6 && isRoad(s.x, s.y); t++) s.y += (k === 'a' ? 1 : -1);
+    }
+    const inSpawn = (x, y, pad) => {
+      pad = pad || 0;
+      for (const z of [spawnA, spawnB]) if (x >= z.x0 - pad && x <= z.x1 + pad && y >= z.y0 - pad && y <= z.y1 + pad) return true;
       return false;
     };
-    const inRect = (x, y, rx, ry, rw, rh) => x >= rx && x < rx + rw && y >= ry && y < ry + rh;
-
-    // 街区划分：街道 = 坐标 % 6 === 0 的整行/整列（宽 1 格），街区 = 两条街道之间（5x5）
-    const blocks = [];
-    for (let by = 1; by < size - 1; by += 6) {
-      for (let bx = 1; bx < size - 1; bx += 6) {
-        const bw = Math.min(5, size - 1 - bx);
-        const bh = Math.min(5, size - 1 - by);
-        if (bw < 3 || bh < 3) continue;
-        blocks.push({ bx, by, bw, bh });
+    const nearSite = (x, y, r) => Math.hypot(x - sites.a.x, y - sites.a.y) <= r || Math.hypot(x - sites.b.x, y - sites.b.y) <= r;
+    // 包点广场清空（半径 2.6）
+    for (const k of ['a', 'b']) {
+      const s = sites[k];
+      for (let y = s.y - 2; y <= s.y + 2; y++) for (let x = s.x - 2; x <= s.x + 2; x++) {
+        if (x > 1 && y > 1 && x < N - 2 && y < N - 2 && Math.hypot(x - s.x, y - s.y) <= 2.6 && !isRoad(x, y)) g[y][x] = 0;
       }
     }
 
-    const canPlace = (rx, ry, rw, rh) => {
-      if (rx < 2 || ry < 2 || rx + rw > size - 2 || ry + rh > size - 2) return false;
-      for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) {
-        if (g[y][x] !== 0) return false;
-        if (isCenter(x, y) || isSpawn(x, y)) return false;
-        if (x % 6 === 0 || y % 6 === 0) return false; // 街道必须畅通
+    // 街区列表
+    const blocks = [];
+    for (let j = 0; j < cuts.length; j++) for (let i = 0; i < cuts.length; i++) {
+      blocks.push({ x0: cuts[i][0], x1: cuts[i][1], y0: cuts[j][0], y1: cuts[j][1], i: i, j: j });
+    }
+    const blockReserved = (b) => {
+      for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
+        if (inSpawn(x, y, 1) || nearSite(x, y, 3.2)) return true;
+      }
+      return false;
+    };
+
+    // 隧道：穿过街区内部、两端直接接主路（内部格 tile 4，可通行）
+    const tunnels = [];
+    const carveTunnel = (vertical, filter) => {
+      // 隧道街区必须在内部，不能贴着地图边界（否则一端成死胡同）
+      const cand = blocks.filter(b => !blockReserved(b) && filter(b) && b.x0 >= 2 && b.y0 >= 2 && b.x1 <= N - 3 && b.y1 <= N - 3).filter(b => vertical
+        ? (b.y1 - b.y0) >= 5 && (b.x1 - b.x0) >= 4
+        : (b.x1 - b.x0) >= 5 && (b.y1 - b.y0) >= 4);
+      if (!cand.length) return null;
+      const b = cand[Math.floor(rnd() * cand.length)];
+      if (vertical) {
+        const tx = Math.max(b.x0 + 2, Math.min(b.x1 - 2, Math.floor((b.x0 + b.x1) / 2)));
+        for (let y = b.y0; y <= b.y1; y++) if (g[y][tx] === 0) g[y][tx] = 4;
+        return { x: tx, y0: b.y0, y1: b.y1, vertical: true };
+      }
+      const ty = Math.max(b.y0 + 2, Math.min(b.y1 - 2, Math.floor((b.y0 + b.y1) / 2)));
+      for (let x = b.x0; x <= b.x1; x++) if (g[ty][x] === 0) g[ty][x] = 4;
+      return { y: ty, x0: b.x0, x1: b.x1, vertical: false };
+    };
+    const tV = carveTunnel(true, b => b.j <= 1);
+    if (tV) tunnels.push(tV);
+    const tH = carveTunnel(false, b => b.i >= 2);
+    if (tH) tunnels.push(tH);
+    // 另一条互补方向（部分地图有第二条横向/纵向暗道，增加绕后路线）
+    if (mapId === 'factory' || mapId === 'lab') {
+      const tV2 = carveTunnel(true, b => b.j >= 2);
+      if (tV2) tunnels.push(tV2);
+    }
+    const inTunnel = (x, y) => g[y] && g[y][x] === 4;
+    const nearTunnel = (x, y) => {
+      for (const t of tunnels) {
+        if (t.vertical) { if (Math.abs(x - t.x) <= 2 && y >= t.y0 - 2 && y <= t.y1 + 2) return true; }
+        else { if (Math.abs(y - t.y) <= 2 && x >= t.x0 - 2 && x <= t.x1 + 2) return true; }
+      }
+      return false;
+    };
+
+    // 建筑占用网格（含 1 格间距）
+    const occ = [];
+    for (let y = 0; y < N; y++) occ[y] = new Array(N).fill(0);
+    const reservedCell = (x, y) => isRoad(x, y) || inSpawn(x, y, 0) || inTunnel(x, y) || nearTunnel(x, y) || nearSite(x, y, 3.2);
+    const canPlaceBuilding = (x, y, w, h) => {
+      if (x < 2 || y < 2 || x + w > N - 2 || y + h > N - 2) return false;
+      for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) {
+        if (xx < 0 || yy < 0 || xx >= N || yy >= N) return false;
+        if (occ[yy][xx]) return false;
+        if (xx >= x && xx < x + w && yy >= y && yy < y + h && reservedCell(xx, yy)) return false;
       }
       return true;
     };
-    const fill = (rx, ry, rw, rh, t) => {
-      for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) g[y][x] = t;
-    };
 
-    // ---- 1) 楼群：每个街区一栋，带随机退界/内院 ----
+    let buildingCount = 0, tallCount = 0, crateCells = 0, contCells = 0;
     for (const b of blocks) {
-      const r = rnd();
-      // 每个街区类型：0.58 建筑 / 0.24 木箱堆 / 0.18 金属集装箱区
-      if (r < 0.60) {
-        // 建筑体量 2x2 ~ 3x3（最大 5 格街区留 1 格退界），偶尔做 L 形
-        const bw = 2 + (rnd() < 0.42 ? 1 : 0);
-        const bh = 2 + (rnd() < 0.42 ? 1 : 0);
-        const ox = b.bx + 1 + Math.floor(rnd() * Math.max(1, b.bw - bw - 1));
-        const oy = b.by + 1 + Math.floor(rnd() * Math.max(1, b.bh - bh - 1));
-        if (canPlace(ox, oy, bw, bh)) {
-          fill(ox, oy, bw, bh, 1);
-          // 内院（3x3 建筑中间留一格露天天井 → 形状不再是死方块）
-          if (bw === 3 && bh === 3 && rnd() < 0.34) g[oy + 1][ox + 1] = 0;
-          // L 形切角
-          if (bw >= 3 && bh >= 3 && rnd() < 0.30) {
-            const cx = rnd() < 0.5 ? ox : ox + bw - 1;
-            const cy = rnd() < 0.5 ? oy : oy + bh - 1;
-            g[cy][cx] = 0;
-          }
+      const ix0 = b.x0 + 1, ix1 = b.x1 - 1, iy0 = b.y0 + 1, iy1 = b.y1 - 1;
+      const iw = ix1 - ix0 + 1, ih = iy1 - iy0 + 1;
+      if (iw < 2 || ih < 2) continue;
+      let placedHere = 0;
+      for (let k = 0; k < 30; k++) {
+        const maxW = Math.min(6, iw), maxH = Math.min(6, ih);
+        const bw = 2 + Math.floor(rnd() * Math.max(1, maxW - 1));
+        const bh = 2 + Math.floor(rnd() * Math.max(1, maxH - 1));
+        if (bw > iw || bh > ih) continue;
+        const ox = ix0 + Math.floor(rnd() * (iw - bw + 1));
+        const oy = iy0 + Math.floor(rnd() * (ih - bh + 1));
+        if (!canPlaceBuilding(ox, oy, bw, bh)) continue;
+        const tall = rnd() < STYLE.tall || (placedHere === 0 && rnd() < STYLE.tall * 2.4);
+        let wrote = 0;
+        for (let yy = oy; yy < oy + bh; yy++) for (let xx = ox; xx < ox + bw; xx++) {
+          g[yy][xx] = tall ? 5 : 1; wrote++;
         }
-      } else if (r < 0.84) {
-        // 木箱堆：2x2 / 2x1 / 1x2，并在一侧加一个散箱
-        const horiz = rnd() < 0.5;
-        const w = horiz ? 3 : 2, h = horiz ? 2 : 3;
-        const ox = b.bx + 1 + Math.floor(rnd() * Math.max(1, b.bw - w - 1));
-        const oy = b.by + 1 + Math.floor(rnd() * Math.max(1, b.bh - h - 1));
-        if (canPlace(ox, oy, w, h)) fill(ox, oy, w, h, 2);
+        for (let yy = oy - 1; yy <= oy + bh; yy++) for (let xx = ox - 1; xx <= ox + bw; xx++) {
+          if (yy >= 0 && yy < N && xx >= 0 && xx < N) occ[yy][xx] = 1;
+        }
+        if (wrote) { buildingCount++; placedHere++; if (tall) tallCount++; }
+      }
+    }
+
+    // 隧道两侧补墙：保证暗道被建筑夹住、不露天
+    for (const t of tunnels) {
+      if (t.vertical) {
+        for (let y = t.y0; y <= t.y1; y++) for (const dx of [-1, 1]) {
+          const nx = t.x + dx;
+          if (nx > 1 && nx < N - 2 && g[y][nx] === 0 && !isRoad(nx, y) && !inSpawn(nx, y, 0) && !nearSite(nx, y, 3)) g[y][nx] = 1;
+        }
       } else {
-        // 金属集装箱：长条 3x1 或 1x3
-        const horiz = rnd() < 0.5;
-        const w = horiz ? 3 : 1, h = horiz ? 1 : 3;
-        const ox = b.bx + 1 + Math.floor(rnd() * Math.max(1, b.bw - w - 1));
-        const oy = b.by + 1 + Math.floor(rnd() * Math.max(1, b.bh - h - 1));
-        if (canPlace(ox, oy, w, h)) {
-          fill(ox, oy, w, h, 3);
-          // 集装箱旁再放 1 个木箱
-          const tx = ox + (horiz ? 0 : 2), ty = oy + (horiz ? 2 : 0);
-          if (canPlace(tx, ty, 1, 1)) g[ty][tx] = 2;
+        for (let x = t.x0; x <= t.x1; x++) for (const dy of [-1, 1]) {
+          const ny = t.y + dy;
+          if (ny > 1 && ny < N - 2 && g[ny][x] === 0 && !isRoad(x, ny) && !inSpawn(x, ny, 0) && !nearSite(x, ny, 3)) g[ny][x] = 1;
         }
       }
     }
 
-    // ---- 2) 街道旁散落的单箱/路障（不挡街道主干，只贴着街区边缘）----
-    for (let y = 2; y < size - 2; y++) {
-      for (let x = 2; x < size - 2; x++) {
-        if (g[y][x] !== 0 || isCenter(x, y) || isSpawn(x, y)) continue;
-        // 只放在街区内部（非街道），且 4 邻中有墙 → 像贴墙堆放的补给箱
-        if (x % 6 === 0 || y % 6 === 0) continue;
-        if (rnd() > 0.05) continue;
-        const nWall = (g[y - 1] && g[y - 1][x] === 1) + (g[y + 1] && g[y + 1][x] === 1) +
-                      (g[y][x - 1] === 1) + (g[y][x + 1] === 1);
-        if (nWall >= 1) g[y][x] = 2;
+    // 掩体：木箱(2) / 集装箱(3) —— 贴着建筑与街区边缘堆放，不堵主路、不进出生区与隧道口
+    const coverOK = (x, y) => {
+      if (x < 2 || y < 2 || x >= N - 2 || y >= N - 2) return false;
+      if (g[y][x] !== 0) return false;
+      if (isRoad(x, y)) return false;
+      if (inSpawn(x, y, 1) || nearSite(x, y, 2.6) || nearTunnel(x, y)) return false;
+      return true;
+    };
+    const adjBuilding = (x, y) => {
+      const isB = (v) => v >= 1 && v !== 4;
+      return (x > 0 && isB(g[y][x - 1])) || (x < N - 1 && isB(g[y][x + 1])) || (y > 0 && isB(g[y - 1][x])) || (y < N - 1 && isB(g[y + 1][x]));
+    };
+    for (const b of blocks) {
+      // 集装箱：沿街区边缘横/竖放 2~3 格
+      if (rnd() < STYLE.container) {
+        const horiz = rnd() < 0.5, len = 2 + (rnd() < 0.45 ? 1 : 0);
+        for (let tries = 0; tries < 10; tries++) {
+          const x = b.x0 + Math.floor(rnd() * (b.x1 - b.x0 + 1));
+          const y = b.y0 + Math.floor(rnd() * (b.y1 - b.y0 + 1));
+          let ok = true, touch = false;
+          for (let i = 0; i < len; i++) {
+            const cx = x + (horiz ? i : 0), cy = y + (horiz ? 0 : i);
+            if (!coverOK(cx, cy)) { ok = false; break; }
+            if (adjBuilding(cx, cy)) touch = true;
+          }
+          if (!ok || !touch) continue;
+          for (let i = 0; i < len; i++) g[y + (horiz ? 0 : i)][x + (horiz ? i : 0)] = 3;
+          contCells += len;
+          break;
+        }
+      }
+      // 木箱：沿巷道散放单箱 / 双联箱
+      const tries = Math.ceil((b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1) * STYLE.crate);
+      for (let k = 0; k < tries; k++) {
+        const x = b.x0 + Math.floor(rnd() * (b.x1 - b.x0 + 1));
+        const y = b.y0 + Math.floor(rnd() * (b.y1 - b.y0 + 1));
+        if (!coverOK(x, y) || !adjBuilding(x, y)) continue;
+        g[y][x] = 2; crateCells++;
+        if (rnd() < 0.45) {
+          const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+          const d = dirs[Math.floor(rnd() * 4)];
+          const nx = x + d[0], ny = y + d[1];
+          if (coverOK(nx, ny) && adjBuilding(nx, ny) && (Math.abs(nx - x) + Math.abs(ny - y)) === 1) { g[ny][nx] = 2; crateCells++; }
+        }
+      }
+    }
+    // 包点广场边沿补木箱作对枪掩体（离包点中心 2 格）
+    for (const k of ['a', 'b']) {
+      const s = sites[k];
+      for (const d of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
+        const cx = s.x + d[0], cy = s.y + d[1];
+        if (cx > 2 && cy > 2 && cx < N - 3 && cy < N - 3 && g[cy][cx] === 0 && !isRoad(cx, cy)) { g[cy][cx] = 2; crateCells++; }
       }
     }
 
-    // ---- 3) 四个角出生点空地（最后兜底清空）----
-    [[1, 1], [size - 2, size - 2], [1, size - 2], [size - 2, 1]].forEach(([cx, cy]) => {
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = cx + dx, ny = cy + dy;
-        if (nx > 0 && ny > 0 && nx < size - 1 && ny < size - 1) g[ny][nx] = 0;
-      }
-    });
-    // 中央 5x5 广场保持空旷（只有中心靶标），清掉任何意外落点
-    for (let y = mid - 2; y <= mid + 2; y++) for (let x = mid - 2; x <= mid + 2; x++) {
-      if (x > 0 && y > 0 && x < size - 1 && y < size - 1) g[y][x] = 0;
+    // 出生基地：清空，并在基地角落放两只木箱作掩体（距出生中心 > 2 格）
+    for (const z of [spawnA, spawnB]) {
+      for (let y = z.y0; y <= z.y1; y++) for (let x = z.x0; x <= z.x1; x++) g[y][x] = 0;
     }
+    const addCrate = (x, y) => { if (x > 1 && y > 1 && x < N - 2 && y < N - 2 && g[y][x] === 0) { g[y][x] = 2; crateCells++; } };
+    addCrate(spawnA.x0, spawnA.y0);
+    addCrate(spawnA.x1, spawnA.y0);
+    addCrate(spawnB.x0, spawnB.y1);
+    addCrate(spawnB.x1, spawnB.y1);
+    // 地图中心保持空旷（兼容旧测试/出生选点）
+    for (let y = mid - 2; y <= mid + 2; y++) for (let x = mid - 2; x <= mid + 2; x++) {
+      if (x > 0 && y > 0 && x < N - 1 && y < N - 1 && !inTunnel(x, y)) g[y][x] = 0;
+    }
+
+    g.meta = {
+      style: mapId, size: N, mid: mid,
+      roads: { x: Array.from(roadX).sort((a, b) => a - b), y: Array.from(roadY).sort((a, b) => a - b), lines: lines },
+      tunnels: tunnels.map(t => t.vertical ? { x: t.x, y0: t.y0, y1: t.y1, vertical: true } : { y: t.y, x0: t.x0, x1: t.x1, vertical: false }),
+      sites: { a: { x: sites.a.x, y: sites.a.y }, b: { x: sites.b.x, y: sites.b.y } },
+      spawns: {
+        a: { x0: spawnA.x0, y0: spawnA.y0, x1: spawnA.x1, y1: spawnA.y1 },
+        b: { x0: spawnB.x0, y0: spawnB.y0, x1: spawnB.x1, y1: spawnB.y1 },
+      },
+      stats: { buildings: buildingCount, tall: tallCount, crates: crateCells, containers: contCells, tunnels: tunnels.length },
+    };
     return g;
   }
 
@@ -394,6 +526,8 @@
 
   /* 爆破点 A/B（逻辑与渲染共用，确定性）：坐标即逻辑世界坐标（格中心），与 three-world 地面喷涂对齐 */
   function bombSites(map) {
+    // 新地图：包点在生成阶段已确定（左/右街区广场），与渲染贴花一致
+    if (map && map.meta && map.meta.sites) return { a: map.meta.sites.a, b: map.meta.sites.b };
     const size = map.length, mid = size >> 1;
     function freeNear(gx, gy) {
       for (let r = 0; r < 8; r++) {
@@ -414,11 +548,27 @@
     const size = map.length, mid = size >> 1;
     const rnd = NS.mulberry32(NS.hash32(mapId + '_props'));
     const out = [];
-    const solid = (x, y) => (x < 0 || y < 0 || x >= size || y >= size) ? true : map[y][x] !== 0;
+    // tile 4 为地下通道地面：不算实心
+    const solid = (x, y) => {
+      if (x < 0 || y < 0 || x >= size || y >= size) return true;
+      const v = map[y][x];
+      return v !== 0 && v !== 4;
+    };
+    const isTunnelCell = (x, y) => x >= 0 && y >= 0 && x < size && y < size && map[y][x] === 4;
+    const meta = map.meta;
     const isSpawn = (x, y) => {
+      if (meta && meta.spawns) {
+        const zs = [meta.spawns.a, meta.spawns.b];
+        for (const z of zs) if (x >= z.x0 - 1 && x <= z.x1 + 1 && y >= z.y0 - 1 && y <= z.y1 + 1) return true;
+        return false;
+      }
       const cs = [[1, 1], [size - 2, size - 2], [1, size - 2], [size - 2, 1]];
       for (const [cx, cy] of cs) if (Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 2) return true;
       return false;
+    };
+    const isSite = (x, y) => {
+      if (!meta || !meta.sites) return false;
+      return Math.hypot(x - meta.sites.a.x, y - meta.sites.a.y) < 2.8 || Math.hypot(x - meta.sites.b.x, y - meta.sites.b.y) < 2.8;
     };
     const isCenter = (x, y) => Math.abs(x - mid) <= 3 && Math.abs(y - mid) <= 3;
     const mix = {
@@ -439,15 +589,15 @@
     // 1) 贴墙掩体：沿街边/墙根摆放，向墙体一侧偏移，留出通道
     for (let y = 2; y < size - 2; y++) {
       for (let x = 2; x < size - 2; x++) {
-        if (solid(x, y)) continue;
-        if (isCenter(x, y) || isSpawn(x, y)) continue;
+        if (solid(x, y) || isTunnelCell(x, y)) continue;
+        if (isCenter(x, y) || isSpawn(x, y) || isSite(x, y)) continue;
         // 找一个实心邻居
         const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => solid(x + dx, y + dy));
         if (!nb.length) continue;
-        if (rnd() > 0.40) continue;
-        if (out.length >= 30) break;
+        if (rnd() > 0.44) continue;
+        if (out.length >= 46) break;
         const kind = pickKind();
-        const lane = (x % 6 === 0 || y % 6 === 0);
+        const lane = (x % 6 === 0 || y % 6 === 0) || (meta && meta.roads && (meta.roads.x.indexOf(x) >= 0 || meta.roads.y.indexOf(y) >= 0));
         let r = radiusOf[kind];
         if (lane && r > 0.28) r = 0.28;
         const d = nb[Math.floor(rnd() * nb.length)];
@@ -460,19 +610,29 @@
       }
     }
 
-    // 2) 军车：沿某条街边停 1 辆（占 3 格长、可绕行）
+    // 2) 军车：停在主路靠边一侧（只占一条车道，另一条仍可通行）
     {
-      for (let tries = 0; tries < 24; tries++) {
+      const rlines = meta && meta.roads ? meta.roads.lines : null;
+      for (let tries = 0; tries < 30; tries++) {
         const horiz = rnd() < 0.5;
-        const gy = Math.round((4 + rnd() * (size - 8)) / 6) * 6;
-        const gx = 4 + Math.floor(rnd() * (size - 10));
-        const cx = horiz ? gx + 1.5 : gx + 0.5, cy = horiz ? gy + 0.5 : gy + 1.5;
+        let gx, gy, cx, cy;
+        if (rlines) {
+          const line = rlines[Math.floor(rnd() * rlines.length)];
+          const along = 6 + Math.floor(rnd() * (size - 13));
+          if (horiz) { gx = along; gy = line; cx = along + 1.0; cy = line + (rnd() < 0.5 ? 0.35 : 1.65); }
+          else { gx = line; gy = along; cx = line + (rnd() < 0.5 ? 0.35 : 1.65); cy = along + 1.0; }
+        } else {
+          gy = Math.round((4 + rnd() * (size - 8)) / 6) * 6;
+          gx = 4 + Math.floor(rnd() * (size - 10));
+          cx = horiz ? gx + 1.5 : gx + 0.5; cy = horiz ? gy + 0.5 : gy + 1.5;
+        }
         if (Math.abs(cx - mid) < 4 && Math.abs(cy - mid) < 4) continue;
         if (isSpawn(Math.floor(cx), Math.floor(cy))) continue;
+        // 车身沿道路方向占 3 格：要求该方向 3 格均为空地且不是隧道
         let ok = true;
         for (let k = -1; k <= 1; k++) {
-          const fx = horiz ? gx + 1 + k : gx, fy = horiz ? gy : gy + 1 + k;
-          if (fx < 2 || fy < 2 || fx >= size - 2 || fy >= size - 2 || solid(fx, fy)) { ok = false; break; }
+          const fx = gx + (horiz ? k : 0), fy = gy + (horiz ? 0 : k);
+          if (fx < 2 || fy < 2 || fx >= size - 2 || fy >= size - 2 || solid(fx, fy) || isTunnelCell(fx, fy)) { ok = false; break; }
         }
         if (!ok) continue;
         if (out.some(p => Math.hypot(p.x - cx, p.y - cy) < 2.4)) continue;
@@ -489,7 +649,8 @@
         for (let rad = 4; rad <= 7 && placed < 2; rad++) {
           const gx = Math.round(mid + sx * rad) + 0.5, gy = Math.round(mid + sy * rad) + 0.5;
           if (gx < 2 || gy < 2 || gx >= size - 2 || gy >= size - 2) continue;
-          if (solid(gx | 0, gy | 0)) continue;
+          if (solid(gx | 0, gy | 0) || isTunnelCell(gx | 0, gy | 0)) continue;
+          if (isSpawn(gx | 0, gy | 0) || isSite(gx | 0, gy | 0)) continue;
           if (out.some(p => Math.hypot(p.x - gx, p.y - gy) < p.r + 0.7)) continue;
           out.push({ x: gx, y: gy, r: radiusOf.watchtower, kind: 'watchtower', rot: Math.atan2(-sy, -sx), s: 1 });
           placed++;
@@ -502,7 +663,7 @@
       let placed = 0;
       for (let tries = 0; tries < 90 && placed < 3; tries++) {
         const x = 2 + Math.floor(rnd() * (size - 4)), y = 2 + Math.floor(rnd() * (size - 4));
-        if (solid(x, y) || isCenter(x, y) || isSpawn(x, y)) continue;
+        if (solid(x, y) || isTunnelCell(x, y) || isCenter(x, y) || isSpawn(x, y) || isSite(x, y)) continue;
         if (x % 6 === 0 || y % 6 === 0) continue;
         const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => solid(x + dx, y + dy));
         if (!nb.length) continue;

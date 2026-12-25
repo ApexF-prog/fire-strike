@@ -177,40 +177,111 @@ const fuse0 = NS.G.projectiles[0].fuse;
 for (let i = 0; i < 60; i++) NS.Modes.update(1 / 30);
 ok(NS.G.projectiles.length === 0 || NS.G.projectiles[0].fuse < fuse0, '手雷引信随时间递减');
 
-console.log('\n[9] 爆破模式 2.0');
+console.log('\n[9] 爆破模式 3.0（回合制 5v5 · 一命制 · 观战）');
+function bombPrep(G) {
+  // 仅保留 1 名远处置零机动的防守者，其余 Bot 全部退出本回合，便于精确验证流程
+  let keep = null;
+  for (const b of G.bots) {
+    if (b.team === 'b' && !keep) { keep = b; continue; }
+    b.dead = true; b.respawnT = 999;
+  }
+  if (keep) {
+    keep.dead = false; keep.hp = keep.maxHp; keep.speed = 0; keep.cooldown = 999; keep.reactT = 999;
+    keep.x = G.map[0].length - 3.5; keep.y = G.map.length - 3.5;
+    if (!NS.Engine.canMove(keep.x, keep.y, 0.3)) { keep.x = keep.x - 1; keep.y = keep.y - 1; }
+  }
+  return keep;
+}
 NS.Modes.setup('bomb', 'dust');
 const B = NS.G;
 ok(B.bombSites && B.bombSites.a && B.bombSites.b, '爆破模式生成 A/B 两个包点');
-ok(B.timeLeft <= 110, '爆破回合时长 110 秒');
-// 把玩家放到包点 A
-B.bots.forEach(b => { b.dead = true; b.respawnT = 999; });
-B.player.x = B.bombSites.a.x; B.player.y = B.bombSites.a.y;
-B.plantKey = true;
-for (let i = 0; i < 30; i++) NS.Modes.update(1 / 30);
-ok(B.plantProg > 0 && !B.bombPlanted, '按住 E 安放进度递增');
-for (let i = 0; i < 90; i++) NS.Modes.update(1 / 30);
-ok(B.bombPlanted && B.bombSite === 'a', '按住 E 约 3.2 秒后在 A 点成功安放 C4');
-ok(B.bombTimer > 30 && B.bombTimer <= 35, '安放后进入 35 秒倒计时');
-// 防守方 bot 贴近 C4 拆包
-const def = B.bots.find(b => b.team === 'b' && b.kind === 'soldier');
-def.dead = false; def.x = B.bombX; def.y = B.bombY; def.hp = 100; def.speed = 0; def.cooldown = 999;
-for (let i = 0; i < 60; i++) NS.Modes.update(1 / 30);
-ok(B.defuseProg > 0, '防守方 bot 贴近 C4 开始拆包');
-for (let i = 0; i < 130; i++) NS.Modes.update(1 / 30);
-ok(B.ended && B.result === 'lose' && B.bombDefused, '拆包 5 秒完成 → 潜伏者判负');
-// 再次开局：B 点安放且无人拆包 → 引爆获胜
+ok(B.timeLeft <= 110 && B.timeLeft > 100, '爆破回合时长 110 秒');
+ok(B.allowRespawn === false, '爆破一命制：关闭自动复活');
+ok(B.bots.filter(b => b.team === 'a').length === 4 && B.bots.filter(b => b.team === 'b').length === 5, '爆破 5v5：玩家+4 潜伏者 vs 5 保卫者');
+ok(B.round === 1 && B.roundsToWin === 5 && B.score.a === 0 && B.score.b === 0, '爆破先胜 5 回合制，初始第 1 回合 0:0');
+ok((B.player.protectT || 0) > 2.5, '开局出生保护 3 秒');
+// 出生保护期间免疫伤害
+const hpProt = B.player.hp;
+NS.Bots.applyDamage(B.player, 80, B.bots.find(b => b.team === 'b'), B);
+ok(B.player.hp === hpProt, '出生保护期间免疫敌方伤害');
+B.player.protectT = 0;
+// 阵亡 → 观战队友，不复活
+{
+  const SM = NS.G;
+  const aliveMates = SM.bots.filter(b => b.team === 'a' && !b.dead);
+  const foe = SM.bots.find(b => b.team === 'b');
+  NS.Bots.applyDamage(SM.player, 999, foe, SM);
+  ok(SM.player.dead, '玩家阵亡后保持死亡状态');
+  ok(SM.spectate && SM.spectate.team === 'a' && !SM.spectate.dead, '阵亡后自动切到存活队友视角观战');
+  const before = SM.spectate;
+  NS.Modes.cycleSpectate(1);
+  ok(aliveMates.length <= 1 || SM.spectate !== before, '观战视角可切换存活队友');
+  for (let i = 0; i < 90; i++) NS.Modes.update(1 / 30);
+  ok(SM.player.dead && !SM.allowRespawn, '爆破阵亡 3 秒后不会自动复活（一命制）');
+  ok(SM.round === 1, '仍有队友存活时回合继续');
+}
+// 重新开局：安放 C4 → 拆包 → 回合结束 → 下一回合自动复位
 NS.Modes.setup('bomb', 'dust');
-const B2 = NS.G;
-B2.bots.forEach(b => { b.dead = true; b.respawnT = 999; });
-B2.player.x = B2.bombSites.b.x; B2.player.y = B2.bombSites.b.y;
-B2.plantKey = true;
+const B1 = NS.G;
+bombPrep(B1);
+B1.player.protectT = 0;
+B1.player.x = B1.bombSites.a.x; B1.player.y = B1.bombSites.a.y;
+B1.plantKey = true;
+for (let i = 0; i < 30; i++) NS.Modes.update(1 / 30);
+ok(B1.plantProg > 0 && !B1.bombPlanted, '按住 E 安放进度递增');
+for (let i = 0; i < 90; i++) NS.Modes.update(1 / 30);
+ok(B1.bombPlanted && B1.bombSite === 'a', '按住 E 约 3.2 秒后在 A 点成功安放 C4');
+ok(B1.bombTimer > 30 && B1.bombTimer <= 35, '安放后进入 35 秒倒计时');
+// 防守方 bot 贴近 C4 拆包
+const def = B1.bots.find(b => b.team === 'b' && b.kind === 'soldier');
+def.dead = false; def.x = B1.bombX; def.y = B1.bombY; def.hp = 100; def.speed = 0; def.cooldown = 999; def.reactT = 0;
+B1.player.x = B1.bombSites.b.x; B1.player.y = B1.bombSites.b.y; // 玩家离开包点避免互射干扰
+for (let i = 0; i < 60; i++) NS.Modes.update(1 / 30);
+ok(B1.defuseProg > 0, '防守方 bot 贴近 C4 开始拆包');
+for (let i = 0; i < 130; i++) NS.Modes.update(1 / 30);
+ok(B1.roundOver && B1.roundResult && B1.roundResult.reason === 'defuse' && B1.score.b === 1, '拆包 5 秒完成 → 保卫者拿下本回合');
+ok(!B1.ended, '单回合结束不等于整场结束（回合制）');
 for (let i = 0; i < 120; i++) NS.Modes.update(1 / 30);
-ok(B2.bombPlanted && B2.bombSite === 'b', 'B 点安放成功');
-const farDef = B2.bots.find(b => b.team === 'b' && b.kind === 'soldier');
-farDef.dead = false; farDef.x = 28.5; farDef.y = 28.5; farDef.hp = 100; farDef.speed = 0; farDef.cooldown = 999;
+ok(B1.round === 2 && !B1.roundOver && !B1.bombPlanted && B1.score.b === 1, '回合计时结束后自动进入第 2 回合并重置 C4/比分');
+ok(B1.player.dead === false && B1.bots.every(b => !b.dead), '新回合双方全部复活归位（每回合一条命）');
+// 第 2 回合：B 点安放且无人拆包 → 引爆 → 潜伏者胜
+bombPrep(B1);
+B1.player.protectT = 0;
+B1.player.x = B1.bombSites.b.x; B1.player.y = B1.bombSites.b.y;
+B1.plantKey = true;
+for (let i = 0; i < 120; i++) NS.Modes.update(1 / 30);
+ok(B1.bombPlanted && B1.bombSite === 'b', 'B 点安放成功');
+const farDef = B1.bots.find(b => b.team === 'b' && b.kind === 'soldier');
+farDef.dead = false; farDef.speed = 0; farDef.cooldown = 999; farDef.reactT = 999; farDef.hp = 100;
+farDef.x = B1.bombSites.a.x; farDef.y = B1.bombSites.a.y;
+B1.player.x = 3.5; B1.player.y = 3.5;
 for (let i = 0; i < 1100; i++) NS.Modes.update(1 / 30);
-ok(B2.ended && B2.result === 'win', 'C4 倒计时归零引爆 → 潜伏者获胜');
-ok(B2.bombTimer === 0 || B2.bombTimer < 0.1, '引爆后炸弹计时归零');
+ok(B1.roundOver && B1.roundResult.reason === 'explode' && B1.score.a === 1, 'C4 倒计时归零引爆 → 潜伏者拿下本回合');
+ok(B1.bombTimer === 0 || B1.bombTimer < 0.1, '引爆后炸弹计时归零');
+for (let i = 0; i < 120; i++) NS.Modes.update(1 / 30);
+// 第 3 回合：全歼防守方 → 潜伏者胜；之后再赢 2 回合 → 先胜 5 回合整场获胜
+bombPrep(B1);
+B1.player.protectT = 0;
+B1.bots.filter(b => b.team === 'b').forEach(b => NS.Bots.applyDamage(b, 999, B1.player, B1));
+NS.Modes.update(1 / 30);
+ok(B1.roundOver && B1.roundResult && B1.roundResult.reason === 'elim' && B1.score.a === 2, '防守方全灭 → 潜伏者拿下回合（存活判定）');
+for (let r = 0; r < 5; r++) {
+  if (B1.ended) break;
+  for (let i = 0; i < 120 && B1.roundOver; i++) NS.Modes.update(1 / 30);
+  if (B1.ended) break;
+  B1.player.protectT = 0;
+  B1.bots.filter(b => b.team === 'b').forEach(b => NS.Bots.applyDamage(b, 999, B1.player, B1));
+  NS.Modes.update(1 / 30);
+  for (let i = 0; i < 120 && B1.roundOver && !B1.ended; i++) NS.Modes.update(1 / 30);
+}
+ok(B1.score.a >= 5 && B1.ended && B1.result === 'win', '先胜 5 回合 → 整场结算为胜利（' + B1.score.a + ':' + B1.score.b + '）');
+// 未下包时间耗尽 → 保卫者胜
+NS.Modes.setup('bomb', 'dust');
+const B3 = NS.G;
+bombPrep(B3);
+B3.timeLeft = 0.1;
+for (let i = 0; i < 10; i++) NS.Modes.update(1 / 30);
+ok(B3.roundOver && B3.roundResult && B3.roundResult.reason === 'time' && B3.score.b === 1, '未下包且回合时间耗尽 → 保卫者获胜');
 
 console.log('\n[10] 补给掉落与拾取');
 NS.Modes.setup('tdm', 'dust');
@@ -392,17 +463,21 @@ const K7 = NS.G;
 K7.bots.forEach((b, i) => { b.dead = i !== 0; b.respawnT = 999; });
 const KB = K7.bots[0]; KB.dead = false; KB.hp = 100; KB.maxHp = 100; KB.kind = 'soldier'; KB.weapon = 'knife'; KB.ammo = 0; KB.cooldown = 0;
 const KP = K7.player; KP.weapon = 'knife'; KP.ammo = 0; KP.reserve = 0; KP.fireCd = 0; KP.switchCd = 0; KP.dead = false; KP.hp = 100; KP.armor = 0; KP.onGround = true; KP.pitch = 0;
-KP.x = 9.5; KP.y = 12.5; KP.ang = 0; KB.x = 10.6; KB.y = 12.5;
+const kmid7 = K7.map.meta ? K7.map.meta.mid : 15;
+KP.x = kmid7 + 0.5; KP.y = kmid7 + 0.5; KP.ang = 0; KB.x = kmid7 + 1.6; KB.y = kmid7 + 0.5;
 NS.Modes.fire();
 ok(KB.hp < 100 && KP.ammo === 0, '刀战玩家军刀命中造成伤害（目标剩余 ' + Math.round(KB.hp) + '）');
 ok(!KP.reloading, '近战攻击不触发空仓换弹');
 KP.hp = 100; KP.armor = 0; KB.cooldown = 0; KB.hp = 100;
 let hitByBot = false;
-for (let i = 0; i < 120 && !hitByBot; i++) {
-  KB.x = KP.x + 0.9; KB.y = KP.y; KB.dead = false; KB.stunT = 0;
-  NS.Bots.update(1 / 30, K7);
-  if (KP.hp < 100) hitByBot = true;
-}
+vm.runInContext('var _rk7 = Math.random; Math.random = () => 0.2', ctx); // 固定随机源：命中率判定必中，排除偶发全空枪
+try {
+  for (let i = 0; i < 120 && !hitByBot; i++) {
+    KB.x = KP.x + 0.9; KB.y = KP.y; KB.dead = false; KB.stunT = 0;
+    NS.Bots.update(1 / 30, K7);
+    if (KP.hp < 100) hitByBot = true;
+  }
+} finally { vm.runInContext('Math.random = _rk7', ctx); }
 ok(hitByBot, '刀战持刀 Bot 能反击伤害玩家（玩家生命 ' + Math.round(KP.hp) + '）');
 
 console.log('\n[17] 第八轮：Bot 战术 / 掩体 / 音频接口');
@@ -474,7 +549,10 @@ const kb10 = G10.bots[0];
 kb10.dead = true; kb10.respawnT = 0; NS.Bots.update(1 / 60, G10);
 ok(!kb10.dead && kb10.weapon === 'knife', '第十轮：刀战 Bot 重生仍是军刀（修复拿枪打人的根因）');
 const kt = G10.bots.find(b => b.team === 'b' && !b.dead);
-kt.x = G10.player.x + 1; kt.y = G10.player.y; kt.hp = 100; kt.dead = false;
+const kmid = G10.map.meta ? G10.map.meta.mid : 15;
+G10.player.x = kmid + 0.5; G10.player.y = kmid + 0.5;
+kt.x = kmid + 1.5; kt.y = kmid + 0.5; kt.hp = 100; kt.dead = false;
+kt.speed = 0; kt.stunT = 999; kt.cooldown = 999; kt.reactT = 999;
 G10.player.ang = 0; G10.player.pitch = 0; G10.player.fireCd = 0; G10.player.pendingSwing = null; kt.hurt = 0;
 ok(NS.Modes.meleeAttack(G10, true) && G10.player.pendingSwing && G10.player.pendingSwing.heavy, '第十轮：右键重击进入前摇');
 const khp0 = kt.hp;
@@ -484,6 +562,15 @@ NS.Modes.setup('zombie', 'lab');
 const Z10 = NS.G;
 ok(Z10.bots.filter(b => b.kind === 'terminator').length === 1, '第十轮：生化模式有 1 名终结者');
 ok(Z10.bots.filter(b => b.team === 'a' && b.kind === 'soldier').length === 5, '第十轮：多人生化有 5 名人类队友');
+// 清空拾取范围内的角色，避免补给箱刷新在脚下被瞬间捡走导致断言随机失败
+const zmid = Z10.map.meta ? Z10.map.meta.mid : 15;
+Z10.player.x = zmid + 0.5; Z10.player.y = zmid + 0.5;
+// 将全部 Bot 移到中央空场并冻结，避免补给箱落在出生点脚下被瞬间捡走（测试随机性）
+Z10.bots.forEach((b, i) => {
+  b.x = zmid + 0.5 + ((i % 3) - 1) * 1.1;
+  b.y = zmid + 0.5 + (((i / 3) | 0) - 1) * 1.1;
+  b.speed = 0; b.stunT = 999; b.cooldown = 999;
+});
 Z10.timeLeft = 140; NS.Modes.update(0.016);
 ok(Z10.pickups.some(p => p.type === 'hunter'), '第十轮：投放幽灵猎手补给箱');
 const hb10 = Z10.pickups.find(p => p.type === 'hunter');
@@ -691,6 +778,120 @@ armPlayer11(R12, bw12.id);
 R12.player.shotsFired = 0; R12.player.ammo = 10;
 NS.Modes.fire();
 ok(R12.player.shotsFired === 3 && R12.player.ammo === 7, '第十二轮：三连发命中率统计按实际击发数计（3 发）');
+
+console.log('\n[20] 第十四轮：大地图结构 · 地下通道 · NPC 强度');
+{
+  const ids = ['dust', 'factory', 'lab', 'ship', 'festival'];
+  const stat = {};
+  let okSize = true, okBld = true, okTun = true, okRoad = true, okConn = true, okSite = true, okCover = true, okWalk = true;
+  for (const id of ids) {
+    const def = NS.MAPS[id];
+    const m = NS.buildMap(def.seed, def.size, id);
+    const meta = m.meta;
+    if (!meta || m.length < 40 || m[0].length < 40) { okSize = false; continue; }
+    const st = meta.stats;
+    stat[id] = st;
+    if (st.buildings < 12 || st.tall < 2) okBld = false;
+    if (st.tunnels < 2 || !meta.tunnels.length) okTun = false;
+    if (!meta.roads || meta.roads.x.length !== 6 || meta.roads.y.length !== 6) okRoad = false;
+    else {
+      // 主路（双格宽）与中心 5x5 广场必须全部是可通行地面
+      for (const k of meta.roads.x) for (let y = 1; y < m.length - 1; y++) { const v = m[y][k]; if (v === 1 || v === 5 || v === 2 || v === 3) okRoad = false; }
+      for (const k of meta.roads.y) for (let x = 1; x < m[0].length - 1; x++) { const v = m[k][x]; if (v === 1 || v === 5 || v === 2 || v === 3) okRoad = false; }
+    }
+    if (st.crates < 40 || st.containers < 6) okCover = false;
+    // 隧道内部存在 tile 4，且引擎判定为可通行
+    const props = NS.genProps(m, id);
+    NS.Engine.setMap(m); NS.Engine.setProps(props);
+    let tunnelCells = 0, walked = false;
+    for (const t of meta.tunnels) {
+      if (t.vertical) {
+        for (let y = t.y0; y <= t.y1; y++) if (m[y][t.x] === 4) { tunnelCells++; if (!walked && NS.Engine.canMove(t.x + 0.5, y + 0.5, 0.25)) walked = true; }
+      } else {
+        for (let x = t.x0; x <= t.x1; x++) if (m[t.y][x] === 4) { tunnelCells++; if (!walked && NS.Engine.canMove(x + 0.5, t.y + 0.5, 0.25)) walked = true; }
+      }
+    }
+    if (tunnelCells < 4 || !walked) okWalk = false;
+    // BFS：从潜伏者基地到保卫者基地必须连通（可走地面或地下通道）
+    const sa = meta.spawns.a, sb = meta.spawns.b;
+    const sx = (sa.x0 + sa.x1) >> 1, sy = (sa.y0 + sa.y1) >> 1, tx = (sb.x0 + sb.x1) >> 1, ty = (sb.y0 + sb.y1) >> 1;
+    const seen = new Uint8Array(m.length * m[0].length);
+    const q = [sy * m[0].length + sx]; seen[q[0]] = 1;
+    const pass = (x, y) => { const v = m[y][x]; return v === 0 || v === 4; };
+    if (!pass(sx, sy) || !pass(tx, ty)) okConn = false;
+    for (let h = 0; h < q.length; h++) {
+      const cur = q[h], cx = cur % m[0].length, cy = (cur / m[0].length) | 0;
+      if (cx === tx && cy === ty) break;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= m[0].length || ny >= m.length) continue;
+        const ni = ny * m[0].length + nx;
+        if (seen[ni] || !pass(nx, ny)) continue;
+        seen[ni] = 1; q.push(ni);
+      }
+    }
+    if (!seen[ty * m[0].length + tx]) okConn = false;
+    // 包点：位于空地、远离双方基地、A/B 相距足够远
+    for (const k of ['a', 'b']) {
+      const s = meta.sites[k];
+      if (!s || m[s.y][s.x] !== 0) okSite = false;
+      if (Math.hypot(s.x - sx, s.y - sy) < 10 || Math.hypot(s.x - tx, s.y - ty) < 10) okSite = false;
+    }
+    if (Math.hypot(meta.sites.a.x - meta.sites.b.x, meta.sites.a.y - meta.sites.b.y) < 12) okSite = false;
+    if (!props || props.length < 24) okCover = false;
+  }
+  const brief = ids.map(id => id + ':' + (stat[id] ? stat[id].buildings + '楼/' + stat[id].tall + '高/' + stat[id].crates + '箱/' + stat[id].containers + '柜/' + stat[id].tunnels + '道' : 'X')).join(' ');
+  ok(okSize, '五张地图均为 40×40 以上大地图（' + brief + '）');
+  ok(okBld, '每张地图至少 12 栋建筑且含 2 栋以上高楼');
+  ok(okRoad, '每张地图 3 纵 3 横双格主路，路面全程畅通');
+  ok(okCover, '每张地图掩体充足（木箱≥40、集装箱≥6、圆形场景掩体≥24）');
+  ok(okTun, '每张地图至少 2 条地下通道');
+  ok(okWalk, '地下通道 tile 4 存在且引擎判定可通行');
+  ok(okConn, '双方出生基地经地面/地下通道连通（BFS 可达）');
+  ok(okSite, 'A/B 包点位于空地并远离双方出生基地');
+  // 同种子同地图生成结果固定可复现
+  const ma = JSON.stringify(NS.buildMap(NS.MAPS.factory.seed, NS.MAPS.factory.size, 'factory').meta);
+  const mb = JSON.stringify(NS.buildMap(NS.MAPS.factory.seed, NS.MAPS.factory.size, 'factory').meta);
+  ok(ma === mb, '地图结构按种子确定性生成（可复现）');
+  // 爆破模式包点来自地图元数据
+  NS.Modes.setup('bomb', 'dust');
+  const BG = NS.G;
+  ok(BG.bombSites.a.x === BG.map.meta.sites.a.x && BG.bombSites.b.y === BG.map.meta.sites.b.y, '爆破包点与地图元数据一致');
+
+  // Bot 对玩家伤害衰减 38%，命中率上限 60%
+  BG.player.protectT = 0;
+  BG.player.maxHp = 100000; BG.player.hp = 100000; BG.player.armor = 0;
+  const shooter = BG.bots.find(b => b.team === 'b');
+  shooter.dead = false; shooter.stunT = 0; shooter.reloadT = 0; shooter.ammo = 99; shooter.cooldown = 0;
+  shooter.weapon = 'rifle_1';
+  shooter.x = BG.player.x + 1; shooter.y = BG.player.y;
+  const wr = NS.weapons[shooter.weapon];
+  vm.runInContext('var _r14 = Math.random; Math.random = () => 0.2', ctx);
+  try { NS.Bots.__botFire(shooter, BG.player, BG); } finally { vm.runInContext('Math.random = _r14', ctx); }
+  const dealt = 100000 - BG.player.hp;
+  ok(wr && Math.abs(dealt - wr.dmg * 0.62) < 0.01, 'Bot 对玩家伤害衰减 38%（' + dealt.toFixed(1) + ' vs 原 ' + (wr ? wr.dmg : '?') + '）');
+  // 随机数 0.61 时任何距离都不可能命中（命中率上限 0.60，旧版 0.92 会命中）
+  BG.player.hp = 100000; shooter.ammo = 99; shooter.cooldown = 0; shooter.reloadT = 0; shooter.pauseT = 0; shooter.burstLeft = 0;
+  vm.runInContext('var _r14b = Math.random; Math.random = () => 0.61', ctx);
+  try { for (let i = 0; i < 12; i++) { shooter.cooldown = 0; NS.Bots.__botFire(shooter, BG.player, BG); } } finally { vm.runInContext('Math.random = _r14b', ctx); }
+  ok(BG.player.hp === 100000, 'Bot 命中率上限 0.60（随机值 0.61 连续 12 枪全部落空）');
+
+  // 非爆破模式复活后 2 秒出生保护
+  NS.Modes.setup('tdm', 'dust');
+  const RG = NS.G; RG.allowRespawn = true;
+  RG.player.protectT = 0;
+  const rfoe = RG.bots.find(b => b.team === 'b');
+  NS.Bots.applyDamage(RG.player, 999, rfoe, RG);
+  RG.player.respawnT = 0.01;
+  NS.Modes.update(0.05);
+  ok(!RG.player.dead && (RG.player.protectT || 0) > 1.5, '团队竞技复活后获得 2 秒出生保护（' + (RG.player.protectT || 0).toFixed(2) + 's）');
+  const rhp = RG.player.hp;
+  NS.Bots.applyDamage(RG.player, 60, rfoe, RG);
+  ok(RG.player.hp === rhp, '复活保护期间免疫伤害');
+  RG.player.protectT = 0;
+  NS.Bots.applyDamage(RG.player, 30, rfoe, RG);
+  ok(RG.player.hp < rhp, '保护结束后恢复正常受伤');
+}
 
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

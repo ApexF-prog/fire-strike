@@ -123,13 +123,15 @@
       if (NS.Render3D && NS.Render3D.botTracer) NS.Render3D.botTracer(bot.x, bot.y, bot.ang, target.x, target.y, bot);
     }
     // 命中概率随距离/弹道扩散衰减；烟雾遮挡时命中率大幅降低
-    let acc = NS.clamp(0.9 - (d / w.range) * 0.55 - w.spread * 4, 0.15, 0.92);
+    // 第十三轮平衡：整体命中率下调（旧值上限 0.92 体感像锁头），远距离衰减更明显
+    let acc = NS.clamp(0.64 - (d / w.range) * 0.52 - w.spread * 3, 0.07, 0.60);
     if (NS.Modes && NS.Modes.__smokeBlocks && NS.Modes.__smokeBlocks(G, bot.x, bot.y, target.x, target.y)) acc *= 0.22;
     for (let p = 0; p < w.pellets; p++) {
       if (Math.random() < acc) {
         let dmg = w.dmg;
         if (w.hidden && (target.kind === 'zombie' || target.kind === 'terminator')) dmg *= 1.7;
-        if (Math.random() < 0.15) { dmg *= 1.8; bot._hsPending = true; } // bot 偶发爆头
+        if (Math.random() < 0.05) { dmg *= 1.5; bot._hsPending = true; } // bot 偶发爆头
+        if (target === G.player) dmg *= 0.62; // Bot 对玩家伤害衰减，避免一照面就被秒
         applyDamage(target, dmg, bot, G);
         bot._hsPending = false;
       }
@@ -139,6 +141,8 @@
   /* 统一伤害入口 */
   function applyDamage(target, dmg, src, G) {
     if (!target || target.dead) return;
+    // 出生保护（爆破回合开局 3 秒无敌）：玩家受保护期间免疫一切伤害
+    if (target === G.player && (G.player.protectT || 0) > 0) return;
     // 终结者护盾：开启时伤害大幅降低
     if (target.kind === 'terminator' && target.shieldT > 0) dmg *= 0.32;
     // 幽灵方潜能：硬化躯体 / 终结者的恩赐（玩家为幽灵时）
@@ -278,11 +282,51 @@
       }
       // 士兵
       const t = nearestEnemy(bot, G);
-      // 爆破目标（防守方）：未下包时驻守包点，已下包时回防拆弹
+      // 爆破目标：潜伏者(攻)带包进攻包点并安放 C4；保卫者(守)驻守包点、下包后回防拆弹
       let obj = null;
       if (G.cfg.bomb && G.bombSites) {
         if (G.bombPlanted) obj = { x: G.bombX, y: G.bombY };
-        else if (bot.team === 'b') { if (!bot.site) bot.site = Math.random() < 0.5 ? 'a' : 'b'; obj = G.bombSites[bot.site]; }
+        else {
+          if (!bot.site) bot.site = bot.team === 'a' ? (bot._sitePick || 'a') : (Math.random() < 0.5 ? 'a' : 'b');
+          obj = G.bombSites[bot.site];
+        }
+      }
+      // 潜伏者 Bot 进攻：前往包点 → 无人阻挡时安放 C4（4.2 秒）
+      if (G.cfg.bomb && !G.bombPlanted && bot.team === 'a' && obj && G.roundPhase !== 'over') {
+        const wA = NS.weapons[bot.weapon] || NS.weapons.rifle_1;
+        const db = NS.dist(bot.x, bot.y, obj.x, obj.y);
+        if (db > 1.3) {
+          moveToward(bot, obj.x, obj.y, dt);
+          if (t) {
+            const dd = NS.dist(bot.x, bot.y, t.x, t.y);
+            if (dd < wA.range * 0.85 && NS.Engine.lineClear(bot.x, bot.y, t.x, t.y)) {
+              bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
+              if (bot.cooldown <= 0) botFire(bot, t, G);
+            }
+          }
+          bot.plantT = 0;
+          continue;
+        }
+        // 到达包点：先清掉看得见的敌人，否则蹲下安放
+        const threat = t && NS.dist(bot.x, bot.y, t.x, t.y) < wA.range * 0.8 && NS.Engine.lineClear(bot.x, bot.y, t.x, t.y);
+        if (threat) {
+          bot.ang = NS.angNorm(Math.atan2(t.y - bot.y, t.x - bot.x));
+          if (bot.cooldown <= 0) botFire(bot, t, G);
+          bot.plantT = Math.max(0, (bot.plantT || 0) - dt * 0.5);
+        } else {
+          bot.ang = Math.atan2(obj.y - bot.y, obj.x - bot.x);
+          bot.plantT = (bot.plantT || 0) + dt;
+          if (bot.plantT >= 4.2) {
+            bot.plantT = 0;
+            G.bombPlanted = true; G.bombSite = bot.site || 'a'; G.bombX = obj.x; G.bombY = obj.y;
+            G.bombTimer = G.bombTotal; G.bombBeepT = 1; G.defuseProg = 0; G.defuser = null; G.bombPlanter = bot;
+            if (NS.Audio.plantDone) NS.Audio.plantDone();
+            if (NS.Audio.bombBeep) NS.Audio.bombBeep();
+            if (NS.UI && NS.UI.banner) NS.UI.banner('C4 已安放', (bot.name || '潜伏者') + ' 在 ' + String(G.bombSite).toUpperCase() + ' 点安放了 C4 · 守住直到引爆', 'lose', 2400);
+            if (NS.UI && NS.UI.killfeed) NS.UI.killfeed(bot.name || '潜伏者', 'C4 已安放 · 包点 ' + String(G.bombSite).toUpperCase(), '爆破', { ally: false });
+          }
+        }
+        continue;
       }
       if (G.cfg.bomb && G.bombPlanted && bot.team === 'b' && obj) {
         const db = NS.dist(bot.x, bot.y, obj.x, obj.y);
@@ -316,7 +360,8 @@
       const los = NS.Engine.lineClear(bot.x, bot.y, t.x, t.y);
       const meleeBot = w.cat === 'melee';
       // 目标切换 → 反应延迟（先发现再开火，避免瞬间秒人；近战不设延迟）
-      if (t !== bot._lastTarget) { bot._lastTarget = t; bot.reactT = meleeBot ? 0 : NS.rnd(0.16, 0.36); }
+      // 第十三轮平衡：反应时间整体拉长到 0.32~0.62 秒
+      if (t !== bot._lastTarget) { bot._lastTarget = t; bot.reactT = meleeBot ? 0 : NS.rnd(0.32, 0.62); }
       // 战术决策：受击/残血/点射停顿/换弹时寻找掩体；远距离时侧翼包抄
       if (bot.tacCd <= 0 && !meleeBot) {
         bot.tacCd = 0.7 + Math.random() * 0.9;
@@ -446,4 +491,5 @@
 
   NS.Bots.applyDamage = applyDamage;
   NS.Bots.pickWeapon = pickWeapon;
+  NS.Bots.__botFire = botFire; // 供冒烟测试直接校验命中率/伤害衰减
 })();

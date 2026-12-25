@@ -127,6 +127,19 @@
   function findSpawns(map) {
     const h = map.length, w = map[0].length;
     const a = [], b = [];
+    // 新地图：按元数据里的双方基地（左下 A / 右上 B）收集出生点，避免全图随机分布
+    const meta = map.meta;
+    if (meta && meta.spawns && meta.spawns.a && meta.spawns.b) {
+      for (const key of ['a', 'b']) {
+        const z = meta.spawns[key], arr = key === 'a' ? a : b;
+        for (let y = Math.max(1, z.y0); y <= Math.min(h - 2, z.y1); y++) {
+          for (let x = Math.max(1, z.x0); x <= Math.min(w - 2, z.x1); x++) {
+            if (map[y][x] === 0) arr.push({ x: x + 0.5, y: y + 0.5 });
+          }
+        }
+      }
+      if (a.length && b.length) return { a: a, b: b };
+    }
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       if (map[y][x] !== 0) continue;
       if (x < w / 2) a.push({ x: x + 0.5, y: y + 0.5 }); else b.push({ x: x + 0.5, y: y + 0.5 });
@@ -157,20 +170,23 @@
   Modes.setup = function (modeId, mapId) {
     const cfg = NS.MODES[modeId] || NS.MODES.tdm;
     const mapDef = NS.MAPS[mapId] || NS.MAPS.dust;
-    const map = NS.buildMap(mapDef.seed, mapDef.size);
+    const map = NS.buildMap(mapDef.seed, mapDef.size, mapId);
     NS.Engine.setMap(map);
     // 场景掩体（沙袋/路障/军车/岗楼）→ 圆形碰撞体，逻辑与渲染同源
     const props = NS.genProps ? NS.genProps(map, mapId) : [];
     NS.Engine.setProps(props);
     const spawns = findSpawns(map);
     const meleeOnly = !!cfg.meleeOnly;
+    const isBomb = !!cfg.bomb;
 
     const mapMid = { x: map[0].length / 2, y: map.length / 2 };
     const pSpawn = pickOpenSpawn(map, spawns.a, mapMid);
     const _cb = (NS.Eco && NS.Eco.charBonus) ? NS.Eco.charBonus() : { armor: 0, speed: 0 };
     const _maxArmor = 100 + (_cb.armor || 0);
     const G = {
-      mode: modeId, cfg, mapId, map, spawns, props, allowRespawn: true,
+      mode: modeId, cfg, mapId, map, spawns, props,
+      // 爆破模式为回合制一命制：阵亡后不自动复活，只能观战队友
+      allowRespawn: !isBomb,
       player: {
         x: pSpawn.x, y: pSpawn.y, ang: pSpawn.ang || 0, pitch: 0,
         hp: 100, maxHp: 100, armor: _maxArmor, maxArmor: _maxArmor, team: 'a',
@@ -181,10 +197,14 @@
         velY: 0, onGround: true, speed: 4.2, flash: 0, hurt: 0, fov: (NS.save.settings.fov && NS.save.settings.fov !== 66) ? NS.save.settings.fov : 75,
         grenades: 0, nadeList: [], aiming: false, zoomLvl: 0, lastWeapon: null, inspectT: 0, crouch: false, crouchH: 0, landT: 0, walk: false, hits: 0, headshots: 0, shotsFired: 0, damageDealt: 0,
         ammoCache: {},
+        protectT: isBomb ? 3.0 : 0,
       },
       bots: [], score: { a: 0, b: 0 }, timeLeft: cfg.zombie ? (cfg.goalVal || 120) : (cfg.goal === 'kill' ? 180 : (cfg.bomb ? 110 : 120)),
       projectiles: [], bombPlanted: false, bombTimer: 0, bombX: 0, bombY: 0, plantProg: 0, bombTotal: 35,
       bombSites: cfg.bomb ? NS.bombSites(map) : null, bombSite: null, nearSite: null, plantKey: false, defuseProg: 0, defuser: null, bombBeepT: 0,
+      bombDefused: false, bombPlanter: null,
+      // 爆破回合制状态
+      round: 1, roundsToWin: isBomb ? 5 : 0, roundPhase: 'live', roundOver: false, roundEndT: 0, roundResult: null, spectate: null,
       pickups: [],
       hitmarker: 0, result: null, ended: false, endTimer: 0,
       blindT: 0, hurtAng: 0, hurtDirT: 0, damageFlash: 0, shake: 0, smokes: [], fireZones: [],
@@ -202,8 +222,8 @@
     // 刀战：全程仅近战，不携带任何投掷物（避免 4 键 / G 键绕开限制）
     if (meleeOnly) { G.player.nadeList = []; G.player.grenades = 0; }
 
-    // 生成 bot
-    const teamBots = cfg.team ? { a: 3, b: 4 } : { a: 0, b: 7 }; // ffa 全部敌对
+    // 生成 bot：爆破模式 5v5（玩家 + 4 名潜伏者队友 vs 5 名保卫者）
+    const teamBots = isBomb ? { a: 4, b: 5 } : (cfg.team ? { a: 3, b: 4 } : { a: 0, b: 7 }); // ffa 全部敌对
     const zombieMode = !!cfg.zombie;
     const botCount = zombieMode ? { human: 5, zombie: 4 } : { human: teamBots.b, zombie: 0 };
 
@@ -243,6 +263,14 @@
       // ffa 给玩家单独团队，其余都是敌人；把玩家视为独立
     }
 
+    // 爆破模式：进攻方 Bot 分组打 A/B 点，防守方 Bot 分组驻守 A/B 点
+    if (isBomb) {
+      let ai2 = 0, di2 = 0;
+      for (const b of G.bots) {
+        if (b.team === 'a') b._sitePick = (ai2++ % 2) ? 'b' : 'a';
+        else b.site = (di2++ % 2) ? 'b' : 'a';
+      }
+    }
     // 回调
     G.onKill = (killer, victim, kw) => {
       const vicName = victim && victim.name ? victim.name : '敌人';
@@ -254,7 +282,7 @@
       G._pendingHead = false;
       if (killer === G.player) {
         G.player.kills++;
-        G.score.a++;
+        if (!cfg.bomb) G.score.a++; // 爆破模式比分记录的是回合胜场，不按击杀累加
         NS.save.stats.kills++;
         Eco_inc('kill', 1);
         const wk = NS.weapons[kw] || NS.weapons[G.player.weapon];
@@ -267,7 +295,7 @@
         if (G.player.streak >= 2) NS.Audio.streakSfx(G.player.streak);
       } else if (killer && killer.team) {
         killer.kills++;
-        G.score[killer.team === 'a' ? 'a' : 'b']++;
+        if (!cfg.bomb) G.score[killer.team === 'a' ? 'a' : 'b']++;
       }
       if (victim === G.player) { G.player.streak = 0; G.player.streakTimer = 0; }
       // 击杀掉落：弹药箱 / 医疗包 / 防弹衣（生化与刀战不掉落）
@@ -295,7 +323,10 @@
       }
     };
     G.onPlayerDeath = (src) => {
-      G.player.dead = true; G.player.deaths++; G.player.respawnT = 3;
+      G.player.dead = true; G.player.deaths++;
+      // 爆破模式一命制：阵亡后不复活，镜头自动切到存活队友观战
+      if (cfg.bomb) { G.player.respawnT = 0; pickSpectate(G); }
+      else G.player.respawnT = 3;
       NS.save.stats.deaths++;
       if (cfg.zombie) G.onInfect(src);
       else Eco_inc('death', 0);
@@ -330,6 +361,8 @@
     };
 
     NS.G = G;
+    // 爆破模式：进入第 1 回合（复位双方位置/装备、给出生保护、播报回合开始）
+    if (isBomb) startRound(G);
     NS.Audio.playMusic(cfg.zombie ? 'zombie' : 'battle');
     return G;
   };
@@ -720,11 +753,107 @@
     NS.Audio.reload();
   }
 
+  /* ---------- 爆破回合制：观战 / 回合开始 / 回合结算 ---------- */
+  function pickSpectate(G, dir) {
+    const P = G.player;
+    const mates = G.bots.filter(b => !b.dead && b.team === (P.team || 'a'));
+    if (!mates.length) { G.spectate = null; return; }
+    if (!dir || !G.spectate || G.spectate.dead) { G.spectate = mates[0]; return; }
+    let i = mates.indexOf(G.spectate);
+    if (i < 0) i = 0;
+    G.spectate = mates[(i + dir + mates.length) % mates.length];
+  }
+  Modes.cycleSpectate = function (dir) {
+    const G = NS.G; if (!G || !G.cfg.bomb || !G.player.dead) return;
+    pickSpectate(G, dir || 1);
+  };
+
+  function startRound(G) {
+    const P = G.player;
+    const mid = { x: G.map[0].length / 2, y: G.map.length / 2 };
+    G.roundOver = false; G.roundEndT = 0; G.roundResult = null; G.roundPhase = 'live';
+    G.timeLeft = 110; G.bombPlanted = false; G.bombDefused = false; G.bombTimer = 0; G.bombX = 0; G.bombY = 0;
+    G.plantProg = 0; G.plantKey = false; G.defuseProg = 0; G.defuser = null; G.bombSite = null; G.nearSite = null;
+    G.bombPlanter = null; G.spectate = null; G.projectiles.length = 0; G.smokes.length = 0; G.fireZones.length = 0; G.pickups.length = 0;
+    // 玩家复位：回潜伏者基地，满血满甲，出生保护 3 秒
+    P.dead = false; P.infected = false; P.kind = 'soldier'; P.role = 'soldier'; P.team = 'a';
+    P.maxHp = 100; P.hp = 100; P.armor = P.maxArmor || 100; P.protectT = 3.0;
+    P.reloading = false; P.reloadT = 0; P.fireCd = 0; P.switchCd = 0; P.pendingSwing = null; P.comboLeft = 0;
+    P.pitch = 0; P.recoilPitch = 0; P.recoilYaw = 0; P.aiming = false; P.zoomLvl = 0; P.blindT = 0; P.inspectT = 0; P.hurt = 0; P.flash = 0;
+    P.streak = 0; P.streakTimer = 0; P.respawnT = 0; P.onGround = true; P.crouch = false; P.crouchH = 0; P.walk = false;
+    const s0 = pickOpenSpawn(G.map, G.spawns.a, mid);
+    P.x = s0.x; P.y = s0.y; P.ang = s0.ang || 0;
+    const lo = NS.save.loadout || {};
+    P.weapon = (lo.primary && NS.weapons[lo.primary]) ? lo.primary : 'm4a1';
+    P.ammoCache = {};
+    const pe = effStats(NS.weapons[P.weapon]);
+    P.ammo = pe.mag; P.reserve = pe.mag * 4;
+    const nadeDefault = ['gr_0', 'gr_2', 'gr_3'];
+    let nadeIds = (NS.save.nades && NS.save.nades.length ? NS.save.nades : nadeDefault).filter(id => id && NS.weapons[id] && NS.weapons[id].throw);
+    if (!nadeIds.length) nadeIds = nadeDefault.slice();
+    P.nadeList = nadeIds.slice(); P.grenades = P.nadeList.length;
+    // 双方 Bot 全部回到各自基地，满血满弹，清除上一回合战斗状态
+    let idxA = 0;
+    for (const b of G.bots) {
+      b.dead = false; b.hp = b.maxHp; b.deathAnim = 0; b.deaths = b.deaths || 0;
+      const sp = pickOpenSpawn(G.map, G.spawns[b.team] || G.spawns.b, mid);
+      let bx = sp.x + (Math.random() - 0.5) * 1.2, by = sp.y + (Math.random() - 0.5) * 1.2;
+      if (!NS.Engine.canMove(bx, by, 0.3)) { bx = sp.x; by = sp.y; }
+      b.x = bx; b.y = by; b.ang = sp.ang || Math.atan2(mid.y - by, mid.x - bx);
+      b.reloadT = 0; b.cooldown = 0; b.reactT = 0; b.burstLeft = 0; b.pauseT = 0; b.hideT = 0; b.tacCd = 0; b.cover = null;
+      b.flankT = 0; b.stunT = 0; b.hurt = 0; b.flash = 0; b.shieldT = 0; b._lastTarget = null; b.lastHitBy = null; b.plantT = 0; b.site = null; b._sitePick = null;
+      if (b.kind === 'soldier') {
+        b.team = b.team === 'a' ? 'a' : 'b';
+        b.weapon = NS.Bots.pickWeapon(NS.pick(['rifle', 'smg', 'shotgun']), 0);
+        b.ammo = NS.weapons[b.weapon] ? NS.weapons[b.weapon].mag : 30;
+        if (b.team === 'a') b._sitePick = (idxA++ % 2) ? 'b' : 'a';
+        else b.site = (Math.random() < 0.5) ? 'a' : 'b';
+      }
+      b._px = undefined; b._py = undefined;
+    }
+    G.bombSites = NS.bombSites(G.map);
+    if (NS.UI && NS.UI.banner) {
+      NS.UI.banner('第 ' + G.round + ' 回合', '潜伏者进攻 · 消灭保卫者或安放 C4 获胜 · 先胜 ' + G.roundsToWin + ' 回合', 'win', 2400);
+    }
+    if (NS.UI && NS.UI.toast) NS.UI.toast('回合 ' + G.round + ' 开始 · 出生保护 3 秒');
+  }
+  Modes.__startRound = startRound;
+
+  function endRound(G, winner, reason) {
+    if (G.roundOver) return;
+    G.roundOver = true; G.roundPhase = 'over'; G.roundResult = { winner: winner, reason: reason };
+    G.roundEndT = 3.6;
+    G.plantKey = false; G.defuseProg = 0; G.defuser = null;
+    if (winner === 'a') G.score.a++; else G.score.b++;
+    const won = winner === (G.player.team || 'a');
+    let sub = '';
+    if (reason === 'explode') sub = 'C4 引爆 · 潜伏者获胜';
+    else if (reason === 'defuse') sub = 'C4 被拆除 · 保卫者获胜';
+    else if (reason === 'elim') sub = (winner === 'a' ? '保卫者' : '潜伏者') + '全灭 · ' + (winner === 'a' ? '潜伏者' : '保卫者') + '获胜';
+    else if (reason === 'time') sub = '回合时间耗尽 · 保卫者获胜';
+    if (NS.UI && NS.UI.banner) NS.UI.banner(won ? '回合胜利' : '回合失败', sub + ' · 比分 ' + G.score.a + ' : ' + G.score.b, won ? 'win' : 'lose', 3000);
+  }
+  Modes.__endRound = endRound;
+
   /* ---------- 主更新 ---------- */
   Modes.update = function (dt) {
     const G = NS.G; if (!G) return;
     const P = G.player;
     const cfgv = G.cfg;
+    // 爆破回合结束：冻结战场 3.6 秒后进入下一回合，或达到胜场数后结算整场
+    if (cfgv.bomb && G.roundOver) {
+      G.roundEndT -= dt;
+      if (P.hurt > 0) P.hurt -= dt;
+      if (G.roundEndT <= 0) {
+        if (G.score.a >= G.roundsToWin || G.score.b >= G.roundsToWin) {
+          G.result = G.score.a >= G.roundsToWin ? 'win' : 'lose';
+          G.ended = true;
+        } else {
+          G.round++; startRound(G);
+        }
+      }
+      return;
+    }
     if (G.hitmarker > 0) { G.hitmarker -= dt; if (G.hitmarker <= 0) { G.headshot = false; G.killMark = false; } }
     if (G.damageFlash > 0) G.damageFlash -= dt;
     if (G.hurtDirT > 0) G.hurtDirT -= dt;
@@ -732,6 +861,7 @@
     if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 2.4);
     if (P.flash > 0) P.flash -= dt;
     if (P.hurt > 0) P.hurt -= dt;
+    if (P.protectT > 0) P.protectT = Math.max(0, P.protectT - dt);
     if (P.fireCd > 0) P.fireCd -= dt;
     if (P.switchCd > 0) P.switchCd -= dt;
     if (P.inspectT > 0) P.inspectT -= dt;
@@ -783,6 +913,7 @@
         const w = NS.weapons[P.weapon]; const e = effStats(w);
         P.ammo = e.mag; P.reserve = e.mag * 4; P.reloading = false;
         P.ammoCache = {}; // 重生补给：所有武器弹药重置（含切枪缓存）
+        P.protectT = Math.max(P.protectT || 0, 2.0); // 复活后 2 秒出生保护，避免刚复活就被集火秒杀
       }
     }
 
@@ -1014,7 +1145,7 @@
           if (G.plantProg >= 3.2) {
             G.plantProg = 0; G.plantKey = false;
             G.bombPlanted = true; G.bombSite = near.k; G.bombX = near.s.x; G.bombY = near.s.y;
-            G.bombTimer = G.bombTotal; G.bombBeepT = 1; G.defuseProg = 0; G.defuser = null;
+            G.bombTimer = G.bombTotal; G.bombBeepT = 1; G.defuseProg = 0; G.defuser = null; G.bombPlanter = P;
             NS.Audio.plantDone();
             NS.Audio.bombBeep();
             if (NS.UI && NS.UI.banner) NS.UI.banner('C4 已安放', '包点 ' + G.bombSite + ' · 守住直到引爆', 'win', 2200);
@@ -1049,9 +1180,9 @@
         G.defuseBeepT = (G.defuseBeepT || 0) - dt;
         if (G.defuseBeepT <= 0) { G.defuseBeepT = 0.42; NS.Audio.bombBeep(false); }
         if (G.defuseProg >= 5) {
-          G.bombDefused = true; G.result = 'lose'; G.ended = true;
+          G.bombDefused = true;
           NS.Audio.bombDefused();
-          if (NS.UI && NS.UI.banner) NS.UI.banner('C4 已被拆除', '防守方获胜', 'lose', 2200);
+          endRound(G, 'b', 'defuse');
         }
       } else { G.defuser = null; G.defuseProg = Math.max(0, G.defuseProg - dt * 1.5); }
       // 引爆
@@ -1067,9 +1198,9 @@
           const d = NS.dist(b.x, b.y, bx, by);
           if (d < R) NS.Bots.applyDamage(b, 500, P, G);
         }
-        if (P.team === 'a') { G.result = 'win'; G.ended = true; if (NS.UI && NS.UI.banner) NS.UI.banner('C4 引爆', '目标已被摧毁 · 潜伏者获胜', 'win', 2400); }
-        else if (!P.dead && NS.dist(P.x, P.y, bx, by) < R) { P.hp = 0; G.onPlayerDeath && G.onPlayerDeath(null); }
+        if (!P.dead && NS.dist(P.x, P.y, bx, by) < R) { P.hp = 0; if (G.onPlayerDeath) G.onPlayerDeath(null); }
         Eco_inc('bombExplode', 1);
+        endRound(G, 'a', 'explode');
       }
     }
   }
@@ -1104,11 +1235,15 @@
       if (!G.ended && G.timeLeft <= 0) { G.result = G.score.a >= G.score.b ? 'win' : 'lose'; G.ended = true; }
     }
     if (cfgv.bomb) {
-      // 爆破模式：防守方全灭 → 潜伏者胜；未下包时进攻方全灭或超时 → 防守方胜
-      if (G.bombDefused) { G.result = 'lose'; G.ended = true; }
-      else if (aliveB === 0) { G.result = 'win'; G.ended = true; }
-      else if (aliveA === 0 && !G.bombPlanted) { G.result = 'lose'; G.ended = true; }
-      else if (G.timeLeft <= 0 && !G.bombPlanted) { G.result = 'lose'; G.ended = true; }
+      if (G.roundOver) return;
+      // 回合制一命：任意一方全灭即结束回合；C4 已安放后攻方全灭不判负，等引爆或拆除
+      if (G.bombPlanted) {
+        if (aliveB === 0) endRound(G, 'a', 'elim');
+        return;
+      }
+      if (aliveB === 0) endRound(G, 'a', 'elim');
+      else if (aliveA === 0) endRound(G, 'b', 'elim');
+      else if (G.timeLeft <= 0) endRound(G, 'b', 'time');
     }
   }
 

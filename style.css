@@ -1396,3 +1396,12 @@ button { font-family: inherit; cursor: pointer; border: none; outline: none; }
 #potential-panel .pt-card .pt-re { position: absolute; left: 14px; bottom: 10px; padding: 3px 9px;
   font-size: 11px; color: #9dc6ef; background: rgba(20,36,54,0.9); border: 1px solid rgba(120,180,240,0.34); border-radius: 3px; cursor: pointer; }
 #potential-panel .pt-card .pt-re:hover { color: #fff; border-color: #7fc4ff; }
+
+/* ===== 第十三轮：爆破回合制 HUD ===== */
+.tb-round { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #ffd9a0; background: rgba(180,90,30,0.35); padding: 2px 7px; border-radius: 2px; border: 1px solid rgba(255,170,90,0.35); white-space: nowrap; }
+#protect-hint { position: absolute; top: 122px; left: 50%; transform: translateX(-50%); padding: 3px 14px; background: rgba(20,60,110,0.72); border: 1px solid rgba(110,190,255,0.65); border-radius: 2px; color: #cfeaff; font-size: 13px; font-weight: 800; letter-spacing: 2px; text-shadow: 0 0 6px rgba(0,0,0,0.7); pointer-events: none; }
+#spectate-bar { position: absolute; left: 50%; bottom: 15%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 12px 34px; background: linear-gradient(180deg, rgba(8,12,18,0.82), rgba(8,12,18,0.62)); border: 1px solid rgba(255,120,90,0.4); border-radius: 3px; pointer-events: none; box-shadow: 0 8px 28px rgba(0,0,0,0.6); }
+#spectate-bar b { font-size: 20px; font-weight: 900; letter-spacing: 5px; color: #ff8c7a; text-shadow: 0 0 10px rgba(255,60,40,0.55); }
+#spectate-bar span { font-size: 14px; color: #dbe6f2; letter-spacing: 1px; }
+#spectate-bar em { font-style: normal; color: #ffe2a8; font-weight: 800; }
+#spectate-bar i { font-style: normal; font-size: 12px; color: rgba(200,215,230,0.68); letter-spacing: 1px; }

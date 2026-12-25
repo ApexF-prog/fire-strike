@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;top:8px;color:#0f0;font:12px monospace;z-index:99;background:rgba(0,0,0,0.82);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="toast"></div><div id="banner"><div class="b-main"></div><div class="b-sub"></div></div><div id="scoreboard-panel"></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'), logs = [], pass = 0, fail = 0;
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  function ok(cond, label) { if (cond) { pass++; st('PASS ' + label); } else { fail++; st('FAIL ' + label); } }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message); });
+  st('START');
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    NS.Render3D.init(document.getElementById('game'));
+    var ran = false;
+    function runChecks() {
+      if (ran) return; ran = true;
+      try {
+        // [1] 3D 全景天空球：不经 ACES 洗白、蓝天色彩与五图区分
+        var maps = ['dust', 'factory', 'lab', 'ship', 'festival'], seen = {};
+        for (var i = 0; i < maps.length; i++) {
+          var mid = maps[i];
+          NS.Modes.setup('tdm', mid);
+          var G = NS.G;
+          NS.Render3D.loadWorld(G);
+          for (var k = 0; k < 3; k++) NS.Render3D.frame(G, 0.016);
+          var s = NS.Render3D.stats();
+          seen[mid] = s.sun + '/' + s.exposure + '/' + s.fogFar;
+          ok(s.skyDome && s.skyToneMapped === false && s.skyBlue && s.clouds,
+             'L1 ' + mid + ' 3D 天空球+蓝天色调映射关闭 ' + JSON.stringify({ sd: s.skyDome, tm: s.skyToneMapped, bl: s.skyBlue, cl: s.clouds, calls: s.calls }));
+        }
+        var uniq = {}; for (var m in seen) uniq[seen[m]] = 1;
+        ok(Object.keys(uniq).length === 5, 'L2 五图大气参数互不相同');
+
+        // [2] 枪模实心面：基色既非骨架死黑、也非白塑料过曝
+        var ids = ['m4a1', 'ak47', 'hero_m4thunder'], stats = [];
+        for (var j = 0; j < ids.length; j++) {
+          var gun = NS.Models3D.buildGun(NS.weapons[ids[j]]), sum = 0, n = 0, maxEnv = 0;
+          gun.traverse(function (o) {
+            if (!o.isMesh || !o.material || !o.material.isMeshStandardMaterial) return;
+            if (o.material.emissive && o.material.emissive.getHex() !== 0 && o.material.emissiveIntensity > 0.5) return;
+            sum += o.material.color.r; n++;
+            if (o.material.envMapIntensity > maxEnv) maxEnv = o.material.envMapIntensity;
+          });
+          var avg = sum / Math.max(1, n);
+          stats.push(ids[j] + '=' + avg.toFixed(3));
+          ok(avg > 0.085 && avg < 0.28 && maxEnv <= 0.85, 'L3 ' + ids[j] + ' 枪身实心材质亮度正常 (avg=' + avg.toFixed(3) + ')');
+        }
+        st('MAT ' + stats.join(' '));
+
+        // [3] 切图后天空球重建不泄漏、主循环无异常
+        NS.Modes.setup('tdm', 'dust');
+        NS.Render3D.loadWorld(NS.G);
+        NS.Render3D.frame(NS.G, 0.016);
+        var s4 = NS.Render3D.stats();
+        ok(s4.skyDome && s4.calls < 2600, 'L4 切图重建后天空球正常、DrawCall 受控 ' + JSON.stringify({ sd: s4.skyDome, tm: s4.skyToneMapped, bl: s4.skyBlue, calls: s4.calls }));
+
+        // [4] 差异化回归：武器表面工艺 / 战术附件 / 建筑立面 / 兵种装备
+        var guns = ['hero_m4thunder', 'hero_akflame', 'hero_m4death', 'hero_m4rose', 'hero_m4blackdragon', 'hero_m200holo'];
+        var texSet = {}, meshN = {};
+        for (var t = 0; t < guns.length; t++) {
+          var gg = NS.Models3D.buildGun(NS.weapons[guns[t]]), n = 0;
+          gg.traverse(function (o) {
+            if (!o.isMesh) return; n++;
+            if (o.material && o.material.map) texSet[o.material.map.uuid] = 1;
+          });
+          meshN[guns[t]] = n;
+        }
+        ok(Object.keys(texSet).length >= 5, 'L5 武器表面工艺纹理不少于 5 种 (' + Object.keys(texSet).length + ')');
+        ok(new Set(Object.values(meshN)).size >= 4, 'L5 旗舰枪模网格结构互不相同 ' + JSON.stringify(meshN));
+        NS.Modes.setup('tdm', 'dust');
+        var wd = NS.Models3D.buildWorld(NS.G.map, NS.G.mapId), wallMats = {};
+        wd.group.traverse(function (o) {
+          if (o.isMesh && o.material && o.material.map && o.material.map.image && o.material.map.image.width === 256) wallMats[o.material.uuid] = 1;
+        });
+        ok(Object.keys(wallMats).length >= 3, 'L5 地图建筑墙面材质不少于 3 种 (' + Object.keys(wallMats).length + ')');
+        if (NS.Models3D.soldierGltf) {
+          var roleSet = {};
+          for (var ri = 0; ri < 12; ri++) {
+            var cl = NS.Models3D.soldierGltf.clone(true);
+            NS.Models3D.stylizeSoldier(cl, 'role-test-' + ri, 'a');
+            roleSet[cl.children.length] = 1;
+          }
+          ok(Object.keys(roleSet).length >= 3, 'L5 同阵营士兵装备件数存在兵种差异 (' + Object.keys(roleSet).length + ' 类)');
+        }
+
+        st('DONE pass=' + pass + ' fail=' + fail);
+        document.title = 'DONE ' + pass + '/' + fail;
+      } catch (e) { st('CHECK ERR: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]); document.title = 'DONE err'; }
+    }
+    NS.Models3D.loadSoldierGltf('', runChecks);
+    setTimeout(runChecks, 12000); // 无头虚拟时间下 GLB 解析可能延迟，保证巡检必定收尾
+  } catch (e) { st('INIT ERR: ' + e.message); document.title = 'DONE err'; }
+</script>
+</body></html>

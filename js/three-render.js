@@ -31,8 +31,10 @@
   let sunLight = null;     // 主方向光（太阳）
   let hemiLight = null;    // 半球光（天空色/地面色）
   let fillLight = null;    // 背光补光
+  let skyDome = null;      // 3D 全景天空球（不随色调映射洗白，天空随视角自然转动）
   let cloudDome = null;    // 飘动云层穹顶（缓慢旋转）
   let cloudTex = null;
+  let curAtm = null, curFogHex = 0xa2afbd, _inTunnel = null; // 当前地图大气 / 雾色 / 隧道状态
   let particles = [];      // 特效粒子
   let particlePool = [];   // 粒子精灵对象池（复用 Sprite/Material，减少运行期 GC 卡顿）
   let tracers = [];        // 曳光弹道
@@ -109,14 +111,14 @@
     sunLight = new T.DirectionalLight(0xffe2b4, 2.25);
     sunLight.position.set(24, 20, 14);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 1536;
-    sunLight.shadow.mapSize.height = 1536;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 1;
-    sunLight.shadow.camera.far = 110;
-    sunLight.shadow.camera.left = -32;
-    sunLight.shadow.camera.right = 32;
-    sunLight.shadow.camera.top = 32;
-    sunLight.shadow.camera.bottom = -32;
+    sunLight.shadow.camera.far = 190;
+    sunLight.shadow.camera.left = -56;
+    sunLight.shadow.camera.right = 56;
+    sunLight.shadow.camera.top = 56;
+    sunLight.shadow.camera.bottom = -56;
     sunLight.shadow.bias = -0.0009;
     sunLight.shadow.normalBias = 0.035;
     scene.add(sunLight);
@@ -203,7 +205,7 @@
               '  float l = dot(col, vec3(0.299, 0.587, 0.114));',
               '  col = mix(vec3(l), col, uSat);',
               '  col = mix(col, col * vec3(0.93, 0.97, 1.05), (1.0 - smoothstep(0.0, 0.55, l)) * 0.5);',
-              '  col = mix(col, col * vec3(1.05, 1.0, 0.93), smoothstep(0.55, 1.0, l) * 0.45);',
+              '  col = mix(col, col * vec3(1.02, 1.0, 0.97), smoothstep(0.65, 1.0, l) * 0.25);',
               '  vec2 d = vUv - 0.5; float v = smoothstep(0.86, 0.3, length(d));',
               '  col *= mix(1.0 - uVig, 1.0, v);',
               '  float n = fract(sin(dot(vUv * vec2(1234.5, 5678.9) + uTime, vec2(12.9898, 78.233))) * 43758.5453);',
@@ -360,10 +362,10 @@
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m || !m.isMeshStandardMaterial) continue;
-        // 金属件只适度提反射、不抬基色，避免高金属度表面被烘成亮白塑料
+        // 第一人称近距补亮：金属与非金属统一小幅抬基色，让实心机匣/护木清晰可见，同时限制反射避免白塑料感
         const metal = m.metalness || 0;
-        if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(0.85, (m.envMapIntensity || 1) * (metal > 0.5 ? 1.25 : 1.55));
-        if (m.color && m.color.isColor && metal < 0.5) m.color.multiplyScalar(1.08);
+        if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(0.65, (m.envMapIntensity || 1) * (metal > 0.5 ? 1.15 : 1.35));
+        if (m.color && m.color.isColor) m.color.multiplyScalar(1.06);
         if (m.roughness !== undefined) m.roughness = Math.max(0.24, m.roughness * 0.96);
       }
     });
@@ -401,15 +403,15 @@
   /* ---------- 分地图大气参数（太阳色温/强度/方位、半球光、曝光、雾距、云量） ---------- */
   const ATMOS = {
     // 沙漠小镇：正午暖阳，通透高对比，薄云
-    dust: { sun: 0xffe4b8, sunI: 2.55, sunPos: [24, 22, 14], hemiSky: 0xc7dcf4, hemiGround: 0x5a4a34, hemiI: 0.42, fill: 0x96b0cf, fillI: 0.26, exposure: 1.06, fogNear: 32, fogFar: 138, clouds: 0.65, cloudTint: '#ffffff', sunX: 0.70, sunY: 0.40, sunGlow: 1.0 },
+    dust: { sun: 0xffe4b8, sunI: 2.55, sunPos: [24, 22, 14], hemiSky: 0xc7dcf4, hemiGround: 0x5a4a34, hemiI: 0.42, fill: 0x96b0cf, fillI: 0.26, exposure: 1.06, fogNear: 32, fogFar: 138, clouds: 0.55, cloudTint: '#ffffff', sunX: 0.70, sunY: 0.40, sunGlow: 1.0 },
     // 废弃工厂：阴天冷光，低角度侧逆光，雾更近更浓，云层密布
     factory: { sun: 0xdfe6f0, sunI: 1.75, sunPos: [-18, 26, 10], hemiSky: 0x9fb2c8, hemiGround: 0x34302c, hemiI: 0.5, fill: 0x7c8ea6, fillI: 0.3, exposure: 0.98, fogNear: 18, fogFar: 92, clouds: 1.0, cloudTint: '#d2d9e2', sunX: 0.42, sunY: 0.34, sunGlow: 0.4 },
     // 生化基地：冷青色调，幽暗潮湿，微光穿透
     lab: { sun: 0xcfe9ee, sunI: 1.9, sunPos: [10, 22, -16], hemiSky: 0x9fc8d8, hemiGround: 0x1c2a2c, hemiI: 0.44, fill: 0x6fb0b8, fillI: 0.34, exposure: 1.0, fogNear: 20, fogFar: 100, clouds: 0.8, cloudTint: '#bcd6dc', sunX: 0.55, sunY: 0.36, sunGlow: 0.6 },
     // 钢铁货轮：黄昏金色时刻，低角度暖橙侧光，长影
-    ship: { sun: 0xffb070, sunI: 2.7, sunPos: [30, 12, 18], hemiSky: 0xdfc0a4, hemiGround: 0x2c3038, hemiI: 0.32, fill: 0x7f97b8, fillI: 0.26, exposure: 1.08, fogNear: 26, fogFar: 120, clouds: 0.7, cloudTint: '#ffe2c2', sunX: 0.78, sunY: 0.47, sunGlow: 1.25 },
+    ship: { sun: 0xffb070, sunI: 2.7, sunPos: [30, 12, 18], hemiSky: 0xdfc0a4, hemiGround: 0x2c3038, hemiI: 0.32, fill: 0x7f97b8, fillI: 0.26, exposure: 1.08, fogNear: 26, fogFar: 120, clouds: 0.7, cloudTint: '#ffe2c2', sunX: 0.78, sunY: 0.47, sunGlow: 1.25, warmHorizon: '#f0b882' },
     // 新春广场：暖金斜阳，红灯笼映衬暖调
-    festival: { sun: 0xffc78a, sunI: 2.45, sunPos: [-22, 16, 16], hemiSky: 0xe6c2a6, hemiGround: 0x3a2a20, hemiI: 0.36, fill: 0x8a9cc0, fillI: 0.24, exposure: 1.05, fogNear: 24, fogFar: 108, clouds: 0.6, cloudTint: '#ffe4c8', sunX: 0.28, sunY: 0.43, sunGlow: 1.0 },
+    festival: { sun: 0xffc78a, sunI: 2.45, sunPos: [-22, 16, 16], hemiSky: 0xe6c2a6, hemiGround: 0x3a2a20, hemiI: 0.36, fill: 0x8a9cc0, fillI: 0.24, exposure: 1.05, fogNear: 24, fogFar: 108, clouds: 0.6, cloudTint: '#ffe4c8', sunX: 0.28, sunY: 0.43, sunGlow: 1.0, warmHorizon: '#f2c48c' },
   };
   R.ATMOS = ATMOS;
   function applyAtmosphere(mapId) {
@@ -422,25 +424,29 @@
   }
   R.applyAtmosphere = applyAtmosphere;
 
-  // 飘动云层穹顶纹理：横向平铺的半透明云团（白→透明径向渐变叠加），叠加后整体染色
+  // 飘动云层穹顶纹理：云底灰蓝阴影 + 云顶亮白，避免半透明白雾洗白天空
   function makeCloudDomeTex(tint) {
     const W = 1024, H = 256;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
     const rnd = NS.mulberry32 ? NS.mulberry32(20261222) : Math.random;
     g.clearRect(0, 0, W, H);
-    for (let i = 0; i < 10; i++) {
-      const cx = rnd() * W, cy = H * (0.24 + rnd() * 0.34), sc = 60 + rnd() * 110, al = 0.12 + rnd() * 0.18;
+    for (let i = 0; i < 8; i++) {
+      const cx = rnd() * W, cy = H * (0.26 + rnd() * 0.30), sc = 60 + rnd() * 100, al = 0.18 + rnd() * 0.20;
       for (const off of [-W, 0, W]) {
-        for (let k = 0; k < 7; k++) {
-          const px = cx + off + (k - 3) * sc * 0.34 + (rnd() - 0.5) * sc * 0.2;
-          const py = cy + Math.sin(k * 1.7 + i) * sc * 0.12;
-          const pr = sc * (0.34 + rnd() * 0.3);
-          const rg = g.createRadialGradient(px, py, 0, px, py, pr);
-          rg.addColorStop(0, 'rgba(255,255,255,' + al + ')');
-          rg.addColorStop(0.6, 'rgba(255,250,245,' + (al * 0.5) + ')');
-          rg.addColorStop(1, 'rgba(255,255,255,0)');
-          g.fillStyle = rg; g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
+        for (let pass = 0; pass < 2; pass++) {
+          for (let k = 0; k < 6; k++) {
+            const px = cx + off + (k - 2.5) * sc * 0.36 + (rnd() - 0.5) * sc * 0.2;
+            const py = cy + Math.sin(k * 1.7 + i) * sc * 0.12 + (pass === 0 ? 7 : 0);
+            const pr = sc * (0.32 + rnd() * 0.28);
+            const rg = g.createRadialGradient(px, py, 0, px, py, pr);
+            const rgb = pass === 0 ? '130,158,192' : '255,255,255';
+            const a = pass === 0 ? al * 0.6 : al;
+            rg.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
+            rg.addColorStop(0.6, 'rgba(' + rgb + ',' + (a * 0.45) + ')');
+            rg.addColorStop(1, 'rgba(' + rgb + ',0)');
+            g.fillStyle = rg; g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
+          }
         }
       }
     }
@@ -461,11 +467,13 @@
     }
     try {
       cloudTex = makeCloudDomeTex((atm && atm.cloudTint) || '#ffffff');
-      const geo = new T.SphereGeometry(120, 32, 12);
-      const mat = new T.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.18 + 0.2 * ((atm && atm.clouds) || 0.6), side: T.BackSide, depthWrite: false, fog: false });
+      const geo = new T.SphereGeometry(160, 32, 12);
+      const c = (atm && atm.clouds) || 0.6;
+      const mat = new T.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.08 + 0.14 * c, side: T.BackSide, depthWrite: false, fog: false, toneMapped: false });
       cloudDome = new T.Mesh(geo, mat);
       cloudDome.renderOrder = -2;
       cloudDome.frustumCulled = false;
+      cloudDome.position.copy(camera.position);
       scene.add(cloudDome);
     } catch (e) { cloudDome = null; }
   }
@@ -479,81 +487,117 @@
     // 静态几何合批：整张地图按材质合并，DrawCall 大幅下降（同时让阴影 pass 同步受益）
     mergeStatic(worldGroup);
     const atm = applyAtmosphere(G.mapId);
-    // 天空：渐变背景（顶部深蓝 → 地平线暖色）+ 分图太阳方位/云量，告别纯色惨白
-    scene.background = makeSkyTexture(w.sky, w.fog, atm);
+    curAtm = atm; curFogHex = w.fog; _inTunnel = null;
+    // 天空：3D 全景天空球（不经 ACES 洗白，随视角自然转动）+ 地平线兜底纯色
+    scene.background = new T.Color(w.fog);
     scene.fog = new T.Fog(w.fog, atm.fogNear, atm.fogFar);
+    buildSkyDome(w, atm);
     buildCloudDome(atm);
     charMap = {};
     viewmodel = null; viewmodelWpn = null;
   };
 
-  // 写实天空纹理（Canvas 生成）：蓝天渐变 + 分层体积云 + 太阳光盘与辉光
-  //  equirectangular 全景，云团做水平无缝环绕，抬头/转身都有天空层次。
+  function buildSkyDome(w, atm) {
+    if (skyDome) {
+      scene.remove(skyDome);
+      if (skyDome.material) { if (skyDome.material.map) skyDome.material.map.dispose(); skyDome.material.dispose(); }
+      if (skyDome.geometry) skyDome.geometry.dispose();
+      skyDome = null;
+    }
+    const tex = makeSkyTexture(w.sky, w.fog, atm);
+    const geo = new T.SphereGeometry(175, 48, 28);
+    const mat = new T.MeshBasicMaterial({ map: tex, side: T.BackSide, depthWrite: false, fog: false, toneMapped: false });
+    skyDome = new T.Mesh(geo, mat);
+    skyDome.renderOrder = -100;
+    skyDome.frustumCulled = false;
+    skyDome.position.copy(camera.position);
+    scene.add(skyDome);
+  }
+
+  // CF 端游风格全景天空：晴朗蓝天渐变 + 立体积云（云顶亮白/云底灰蓝）+ 太阳光盘与辉光
+  // 等距圆柱投影绘制到 3D 天空球，抬头/转身都有正确透视与天顶层次。
   function makeSkyTexture(topColor, horizonColor, atm) {
-    const W = 1024, H = 512;
+    const W = 2048, H = 1024;
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const g = c.getContext('2d');
     const tc = new T.Color(topColor), hc = new T.Color(horizonColor);
-    const top = '#' + tc.clone().multiplyScalar(0.78).getHexString();
-    const mid = '#' + tc.getHexString();
-    const hor = '#' + tc.clone().lerp(new T.Color(hc), 0.14).getHexString();
-    const low = '#' + hc.clone().multiplyScalar(0.72).getHexString();
+    const hex = col => '#' + col.getHexString();
+    const zenith = hex(tc.clone().multiplyScalar(0.62)); // 天顶深钴蓝
+    const upper  = hex(tc.clone().multiplyScalar(0.94)); // 高空饱和蓝
+    const mid    = hex(tc.clone().lerp(new T.Color(0x8cc8f5), 0.42)); // 平视仰角 30° 左右的明亮天蓝
+    const lowMid = hex(hc.clone().lerp(new T.Color(0xc8e4ff), 0.35)); // 近地平线浅蓝白
+    const hor    = hex(hc.clone().lerp(new T.Color(0xe6f3ff), 0.55)); // 地平线淡蓝白，衔接雾色
+    const low    = hex(hc.clone().multiplyScalar(0.80)); // 地平线以下（被地面遮蔽）
+    const warm = atm && atm.warmHorizon ? new T.Color(atm.warmHorizon) : null;
+    const lowMidS = warm ? hex(hc.clone().lerp(warm, 0.34)) : lowMid;
+    const horS = warm ? hex(hc.clone().lerp(warm, 0.66)) : hor;
     const grd = g.createLinearGradient(0, 0, 0, H);
-    grd.addColorStop(0, top);
-    grd.addColorStop(0.34, mid);
-    grd.addColorStop(0.49, hor);
-    grd.addColorStop(0.51, hor);
+    grd.addColorStop(0, zenith);
+    grd.addColorStop(0.20, upper);
+    grd.addColorStop(0.38, mid);
+    grd.addColorStop(0.46, lowMidS);
+    grd.addColorStop(0.49, horS);
+    grd.addColorStop(0.515, horS);
     grd.addColorStop(1, low);
     g.fillStyle = grd; g.fillRect(0, 0, W, H);
 
-    // 太阳（带多层辉光），方位/辉光大小由分图大气参数决定（玩家平视可见）
-    const sunX = W * (atm && atm.sunX !== undefined ? atm.sunX : 0.70);
-    const sunY = H * (atm && atm.sunY !== undefined ? atm.sunY : 0.40);
+    // 太阳方位严格对齐主方向光 sunPos，保证天空光盘与地面投影方向一致
+    const sp = (atm && atm.sunPos) || [24, 22, 14];
+    const sl = Math.hypot(sp[0], sp[1], sp[2]) || 1;
+    const dx = sp[0] / sl, dy = sp[1] / sl, dz = sp[2] / sl;
+    let phi = Math.atan2(dz, -dx); if (phi < 0) phi += Math.PI * 2;
+    const sunX = W * (phi / (Math.PI * 2));
+    const sunY = H * (0.5 - Math.asin(Math.max(-1, Math.min(1, dy))) / Math.PI);
     const gs = (atm && atm.sunGlow !== undefined) ? atm.sunGlow : 1;
-    const glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 170 * gs);
-    glow.addColorStop(0, 'rgba(255,252,235,0.98)');
-    glow.addColorStop(0.035, 'rgba(255,244,205,0.92)');
-    glow.addColorStop(0.12, 'rgba(255,228,170,0.45)');
-    glow.addColorStop(0.4, 'rgba(255,220,160,0.12)');
-    glow.addColorStop(1, 'rgba(255,220,160,0)');
+    const glow = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, 185 * gs);
+    glow.addColorStop(0, 'rgba(255,253,240,0.92)');
+    glow.addColorStop(0.03, 'rgba(255,246,214,0.72)');
+    glow.addColorStop(0.10, 'rgba(255,232,186,0.28)');
+    glow.addColorStop(0.35, 'rgba(255,222,170,0.07)');
+    glow.addColorStop(1, 'rgba(255,222,170,0)');
     g.fillStyle = glow; g.fillRect(0, 0, W, H);
-    g.fillStyle = 'rgba(255,255,245,0.95)';
-    g.beginPath(); g.arc(sunX, sunY, 11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,248,0.95)';
+    g.beginPath(); g.arc(sunX, sunY, 9, 0, Math.PI * 2); g.fill();
 
-    // 云团：多个柔和径向 puff 组成，水平无缝环绕
+    // 立体积云：灰蓝云底阴影 + 亮白云顶，块间保留蓝天（CF 端游块状积云质感）
     function cloud(cx, cy, scale, alpha) {
-      const puffs = [[-0.55, 0.12, 0.42], [-0.28, -0.06, 0.5], [0.02, -0.16, 0.56],
-                     [0.34, -0.04, 0.48], [0.6, 0.12, 0.38], [0.05, 0.2, 0.46]];
-      for (const [px, py, pr] of puffs) {
-        const x = cx + px * scale, y = cy + py * scale * 0.45, r = pr * scale;
-        const rg = g.createRadialGradient(x, y, 0, x, y, r);
-        rg.addColorStop(0, 'rgba(255,255,255,' + alpha + ')');
-        rg.addColorStop(0.55, 'rgba(248,250,255,' + (alpha * 0.62) + ')');
-        rg.addColorStop(1, 'rgba(255,255,255,0)');
-        g.fillStyle = rg;
-        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      const puffs = [[-0.56, 0.12, 0.38], [-0.30, -0.04, 0.46], [-0.02, -0.14, 0.52],
+                     [0.28, -0.04, 0.45], [0.56, 0.10, 0.34], [0.06, 0.16, 0.42]];
+      for (let pass = 0; pass < 2; pass++) {
+        const oy = pass === 0 ? 14 : 0;
+        const rgb = pass === 0 ? '118,152,192' : (atm && atm.warmHorizon ? '255,246,236' : '255,255,255');
+        const a = pass === 0 ? alpha * 0.68 : alpha;
+        for (const [px, py, pr] of puffs) {
+          const x = cx + px * scale, y = cy + py * scale * 0.42 + oy, r = pr * scale;
+          const rg = g.createRadialGradient(x, y, r * 0.10, x, y, r);
+          rg.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
+          rg.addColorStop(0.38, 'rgba(' + rgb + ',' + (a * 0.82) + ')');
+          rg.addColorStop(0.72, 'rgba(' + rgb + ',' + (a * 0.28) + ')');
+          rg.addColorStop(1, 'rgba(' + rgb + ',0)');
+          g.fillStyle = rg;
+          g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+        }
       }
     }
-    const rnd = NS.mulberry32 ? NS.mulberry32(20261221) : Math.random;
-    const cloudN = Math.round(7 + 6 * ((atm && atm.clouds) || 0.6));
+    const rnd = NS.mulberry32 ? NS.mulberry32(20261225) : Math.random;
+    const cloudN = Math.round(12 + 8 * ((atm && atm.clouds) || 0.6));
     for (let i = 0; i < cloudN; i++) {
       const x = rnd() * W;
-      const y = H * (0.24 + rnd() * 0.21);
-      const scale = 90 + rnd() * 130;
-      const alpha = 0.20 + rnd() * 0.26;
+      const y = H * (0.26 + rnd() * 0.18); // 地平线以上 14°~43°，平视/抬头都能看到积云
+      const scale = 170 + rnd() * 210;
+      const alpha = 0.50 + rnd() * 0.32;
       for (const off of [-W, 0, W]) cloud(x + off, y, scale, alpha);
     }
-    // 地平线薄雾带
-    const haze = g.createLinearGradient(0, H * 0.44, 0, H * 0.56);
+    // 地平线薄雾带：与 scene.fog 衔接，避免天地割裂
+    const haze = g.createLinearGradient(0, H * 0.44, 0, H * 0.53);
     haze.addColorStop(0, 'rgba(255,255,255,0)');
-    haze.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+    haze.addColorStop(0.55, 'rgba(235,245,255,0.20)');
     haze.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = haze; g.fillRect(0, H * 0.44, W, H * 0.12);
+    g.fillStyle = haze; g.fillRect(0, H * 0.44, W, H * 0.09);
 
     const tex = new T.CanvasTexture(c);
     tex.mapping = T.EquirectangularReflectionMapping;
-    // r128 用 encoding；新版用 colorSpace。两者都设，确保 sRGB 颜色不被当线性值冲淡
     if (T.sRGBEncoding !== undefined) tex.encoding = T.sRGBEncoding;
     if (T.SRGBColorSpace !== undefined) tex.colorSpace = T.SRGBColorSpace;
     return tex;
@@ -604,9 +648,15 @@
       }
     }
     if (scene.fog) scene.fog = null;
-    // 释放天空背景与飘动云层穹顶（切图不再泄漏纹理/几何）
+    // 释放天空背景、天空球与飘动云层穹顶（切图不再泄漏纹理/几何）
     if (scene.background && scene.background.dispose) scene.background.dispose();
     scene.background = null;
+    if (skyDome) {
+      scene.remove(skyDome);
+      if (skyDome.material) { if (skyDome.material.map) skyDome.material.map.dispose(); skyDome.material.dispose(); }
+      if (skyDome.geometry) skyDome.geometry.dispose();
+      skyDome = null;
+    }
     if (cloudDome) {
       scene.remove(cloudDome);
       if (cloudDome.material) { if (cloudDome.material.map) cloudDome.material.map.dispose(); cloudDome.material.dispose(); }
@@ -1027,43 +1077,66 @@
     // 渲染统计按帧累计（含后处理各 pass）：关闭自动清零，帧首手动 reset
     if (renderer.info) renderer.info.reset();
     const P = G.player;
-    camAng = P.ang;
+    // 阵亡观战（爆破回合制）：镜头切到存活队友的第一人称视角
+    const SP = (P.dead && G.spectate && !G.spectate.dead) ? G.spectate : null;
+    const VP = SP || P;
+    camAng = VP.ang;
+
+    // 地下通道暗适应：玩家踏入 tile 4 时压暗天光、收紧雾距
+    {
+      const rowT = G.map[Math.floor(VP.y)];
+      const tunNow = !!(rowT && rowT[Math.floor(VP.x)] === 4);
+      if (tunNow !== _inTunnel) {
+        _inTunnel = tunNow;
+        const a = curAtm || R.ATMOS[G.mapId] || R.ATMOS.dust;
+        if (tunNow) {
+          if (sunLight) sunLight.intensity = a.sunI * 0.10;
+          if (hemiLight) hemiLight.intensity = a.hemiI * 0.42;
+          if (fillLight) fillLight.intensity = a.fillI * 0.5;
+          if (scene.fog) { scene.fog.color.setHex(0x12181d); scene.fog.near = 3; scene.fog.far = 26; }
+          if (renderer) renderer.toneMappingExposure = a.exposure * 0.96;
+        } else {
+          applyAtmosphere(G.mapId);
+          if (scene.fog) { scene.fog.color.setHex(curFogHex); scene.fog.near = a.fogNear; scene.fog.far = a.fogFar; }
+        }
+      }
+    }
 
     // 相机（第一人称）：蹲伏平滑过渡 + 跳跃 + 落地缓冲 + 受击/爆炸震屏
-    const w0 = NS.weapons[P.weapon] || NS.weapons.m4a1;
-    const jump = P.onGround ? 0 : Math.sin(Math.max(0, (0.4 - (P.jumpT || 0))) / 0.8 * Math.PI) * 0.85;
-    const crouchH = (P.crouchH !== undefined) ? P.crouchH : (P.crouch ? 1 : 0);
-    const landDip = P.landT ? Math.sin(Math.min(1, P.landT / 0.22) * Math.PI) * 0.15 : 0;
+    const w0 = NS.weapons[VP.weapon] || NS.weapons.m4a1;
+    const jump = SP ? 0 : (P.onGround ? 0 : Math.sin(Math.max(0, (0.4 - (P.jumpT || 0))) / 0.8 * Math.PI) * 0.85);
+    const crouchH = SP ? 0 : ((P.crouchH !== undefined) ? P.crouchH : (P.crouch ? 1 : 0));
+    const landDip = SP ? 0 : (P.landT ? Math.sin(Math.min(1, P.landT / 0.22) * Math.PI) * 0.15 : 0);
     const eyeH = EYE - 0.56 * crouchH - landDip;
-    const px = wx(P.x), pz = wz(P.y);
+    const px = wx(VP.x), pz = wz(VP.y);
     let py = eyeH + jump;
-    const shk = (P.hurt > 0 ? (P.hurt / 0.16) * 0.055 : 0) + (G.shake || 0) * 0.09;
+    const shk = SP ? 0 : ((P.hurt > 0 ? (P.hurt / 0.16) * 0.055 : 0) + (G.shake || 0) * 0.09);
     const shX = shk ? (Math.random() - 0.5) * shk : 0, shY = shk ? (Math.random() - 0.5) * shk : 0, shZ = shk ? (Math.random() - 0.5) * shk : 0;
     camera.position.set(px + shX * 0.7, py + shY, pz + shZ * 0.7);
     // 后坐力视觉上抬（镜头向上抖动）+ 横向抖动
-    const recoilPitch = (P.recoilPitch || 0) * 0.5;   // 换算到度数
-    const recoilYaw = (P.recoilYaw || 0);
-    const pitchRad = ((P.pitch || 0) + recoilPitch) * Math.PI / 180;
+    const recoilPitch = SP ? 0 : (P.recoilPitch || 0) * 0.5;   // 换算到度数
+    const recoilYaw = SP ? 0 : (P.recoilYaw || 0);
+    const pitchRad = ((SP ? 0 : (P.pitch || 0)) + recoilPitch) * Math.PI / 180;
     const Rr = 20;
-    const angWithRecoil = P.ang + recoilYaw * 0.01;
+    const angWithRecoil = VP.ang + recoilYaw * 0.01;
     camera.lookAt(px + Math.cos(angWithRecoil) * Rr + shX * 1.3, py + Math.tan(pitchRad) * Rr + shY * 1.3, pz + Math.sin(angWithRecoil) * Rr + shZ * 1.3);
     // 枪模转向滞后（sway）：镜头转动时枪身稍慢半拍，增加重量感
     {
-      const dA = NS.angNorm(P.ang - prevAng), dP = ((P.pitch || 0) - prevPitch) / 57.3;
-      prevAng = P.ang; prevPitch = P.pitch || 0;
+      const dA = NS.angNorm(VP.ang - prevAng), dP = ((SP ? 0 : (P.pitch || 0)) - prevPitch) / 57.3;
+      prevAng = VP.ang; prevPitch = SP ? 0 : (P.pitch || 0);
       const tx = Math.max(-0.055, Math.min(0.055, dA * 1.4)), ty = Math.max(-0.045, Math.min(0.045, dP * 1.0));
       swayX += (tx - swayX) * 0.22;
       swayY += (ty - swayY) * 0.22;
     }
     // 开镜 FOV（文档 2.3.3：默认75，步枪开镜50，狙击25，冲锋枪55）
-    let fov = (P.fov && P.fov !== 66) ? P.fov : 75;
-    if (P.aiming) {
+    let fov = (VP.fov && VP.fov !== 66) ? VP.fov : 75;
+    if (!SP && P.aiming) {
       if (w0.cat === 'sniper') fov = (P.zoomLvl >= 2) ? 17 : 38; // 狙击镜两级：×2 / ×4
       else if (w0.cat === 'rifle' || w0.cat === 'mg') fov = 50;
       else fov = 55;
     }
     // 跑步时 FOV 微扩（文档 2.3.3：77度）
-    if (NS._moving && !P.aiming) fov += 2;
+    if (NS._moving && !SP && !P.aiming) fov += 2;
     camera.fov = fov;
     camera.updateProjectionMatrix();
 
@@ -1072,6 +1145,7 @@
       if (bot._bloodT > 0) bot._bloodT -= dt;
       const c = charFor(bot);
       const m = c.model, parts = c.parts;
+      if (SP && bot === SP) { m.visible = false; if (parts && parts.muzzle) parts.muzzle.visible = false; continue; }
       const bwx = wx(bot.x), bwz = wz(bot.y);
       m.position.set(bwx, 0, bwz);
 
@@ -1301,8 +1375,9 @@
       if (sh.life > 2.2) { scene.remove(sh.m); shells.splice(i, 1); }
     }
     updateViewmodel(G);
-    // 飘动云层：穹顶绕竖轴缓慢旋转（营造天空流动感）
-    if (cloudDome) cloudDome.rotation.y += dt * 0.008;
+    // 天空球与云穹顶始终跟随相机位置，避免走到地图边缘穿帮；云层缓慢旋转营造流动感
+    if (skyDome) skyDome.position.copy(camera.position);
+    if (cloudDome) { cloudDome.position.copy(camera.position); cloudDome.rotation.y += dt * 0.008; }
 
     // bloom 自适应降级：连续慢帧(>40ms)则临时关闭后处理保帧率，恢复后重新启用
     if (composer) {
@@ -1486,6 +1561,22 @@
       sun: sunLight ? sunLight.color.getHex() : 0,
       sunI: sunLight ? sunLight.intensity : 0,
       clouds: !!cloudDome,
+      inTunnel: !!_inTunnel,
+      skyDome: !!skyDome,
+      skyToneMapped: skyDome ? !!skyDome.material.toneMapped : true,
+      skyBlue: (function () {
+        if (!skyDome || !skyDome.material.map || !skyDome.material.map.image) return false;
+        const img = skyDome.material.map.image, g = img.getContext('2d');
+        // 多点采样避开云团，取蓝色优势最大的一点判断天空基调
+        let best = -999;
+        for (const v of [0.22, 0.30, 0.36, 0.42]) {
+          for (const u of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
+            const d = g.getImageData(Math.floor(img.width * u), Math.floor(img.height * v), 1, 1).data;
+            best = Math.max(best, d[2] - d[0]);
+          }
+        }
+        return best > 40;
+      })(),
       scale: renderScale,
       merge: worldGroup && worldGroup.userData.mergeInfo ? worldGroup.userData.mergeInfo : null,
     };

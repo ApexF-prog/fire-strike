@@ -46,7 +46,7 @@
     <!-- 顶部：比分 / 计时 -->
     <div id="topbar">
       <div class="tb-side tb-a"><span class="tb-tag" id="tb-tag-a">保卫者</span><b id="score-a">0</b></div>
-      <div class="tb-mid"><span class="tb-dot"></span><span id="time">02:00</span><span class="tb-dot"></span></div>
+      <div class="tb-mid"><span class="tb-round" id="round-tag" style="display:none">第1回合</span><span class="tb-dot"></span><span id="time">02:00</span><span class="tb-dot"></span></div>
       <div class="tb-side tb-b"><b id="score-b">0</b><span class="tb-tag" id="tb-tag-b">潜伏者</span></div>
     </div>
 
@@ -90,6 +90,14 @@
       <div class="pb-hint">按住 E 安放 · 松开取消</div>
     </div>
     <div id="site-hint" style="display:none"></div>
+    <div id="protect-hint" style="display:none"></div>
+
+    <!-- 爆破阵亡观战条 -->
+    <div id="spectate-bar" style="display:none">
+      <b>你已阵亡</b>
+      <span>正在观战：<em id="spec-name">—</em></span>
+      <i>本回合无法复活 · A / D 或点击鼠标切换队友视角</i>
+    </div>
 
     <!-- 击杀数 -->
     <div id="kill-count"><span class="kc-label">击杀</span><b id="kc-num">0</b></div>

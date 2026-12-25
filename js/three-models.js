@@ -864,6 +864,63 @@
       roll.rotation.x = Math.PI / 2;
       roll.position.set(W * 0.27, headY - H * 0.19, 0); holderClone.add(roll);
     }
+    // 8) 兵种外形差异：突击 / 侦察 / 重装 / 医疗，剪影一眼可分，消除同阵营克隆感
+    const roleR = NS.lcg(NS.hash32('role|' + (seed || 'soldier')));
+    const role = Math.floor(roleR() * 4);
+    const torsoY2 = headY - H * 0.3;
+    if (role === 0) {
+      // 突击兵：大号双联弹匣包 + 头盔护耳 + 侧挂手雷
+      for (const sz of [-1, 1]) {
+        const ear = new T.Mesh(rboxGeo(0.09, 0.11, 0.05, 0.018, 2), gearMat);
+        ear.position.set(0.0, headY - 0.01, sz * W * 0.31); holderClone.add(ear);
+        const mag = new T.Mesh(rboxGeo(0.06, 0.16, 0.075, 0.012, 2), pouchMat);
+        mag.position.set(frontX + 0.03, torsoY2 - H * 0.055, sz * W * 0.17); holderClone.add(mag);
+      }
+      for (let i = 0; i < 2; i++) {
+        const gren = new T.Mesh(new T.SphereGeometry(0.036, 8, 6), lam(0x4a5a3a));
+        gren.position.set(0.02, torsoY2 - H * 0.02, (i ? 1 : -1) * W * 0.33); holderClone.add(gren);
+      }
+    } else if (role === 1) {
+      // 侦察兵：后背战术披风 + 无线电天线 + 帽檐
+      const cape = new T.Mesh(boxGeo(0.025, H * 0.36, W * 0.46), lam(team === 'a' ? 0x2f4356 : 0x6b5a3e));
+      cape.position.set(W * 0.25, torsoY2 - H * 0.09, 0); cape.rotation.z = -0.14; holderClone.add(cape);
+      for (const sz of [-1, 1]) {
+        const strap = new T.Mesh(boxGeo(0.03, H * 0.32, 0.025), gearMat);
+        strap.position.set(W * 0.24, torsoY2 - H * 0.05, sz * W * 0.18); holderClone.add(strap);
+      }
+      const ant = new T.Mesh(new T.CylinderGeometry(0.006, 0.008, H * 0.38, 6), gearMat);
+      ant.position.set(W * 0.31, headY + H * 0.14, W * 0.14); holderClone.add(ant);
+      const brim = new T.Mesh(boxGeo(0.12, 0.022, W * 0.42), gearMat);
+      brim.position.set(frontX - 0.035, headY + 0.075, 0); holderClone.add(brim);
+    } else if (role === 2) {
+      // 重装兵：加厚双肩甲 + 前胸防弹板 + 大号行军包
+      for (const sz of [-1, 1]) {
+        const pauld = new T.Mesh(rboxGeo(0.21, 0.12, 0.18, 0.035, 2), lam(0x2b3238));
+        pauld.position.set(0.01, headY - H * 0.145, sz * W * 0.44);
+        pauld.rotation.x = -0.30 * sz; holderClone.add(pauld);
+      }
+      const plate = new T.Mesh(rboxGeo(0.07, H * 0.24, W * 0.58, 0.025, 2), lam(0x313940));
+      plate.position.set(frontX + 0.015, torsoY2, 0); holderClone.add(plate);
+      const pack = new T.Mesh(rboxGeo(0.15, H * 0.26, W * 0.52, 0.04, 2), lam(0x3c4038));
+      pack.position.set(W * 0.27, torsoY2 - H * 0.02, 0); holderClone.add(pack);
+      for (const dy of [-0.06, 0.06]) {
+        const belt = new T.Mesh(boxGeo(0.16, 0.026, W * 0.54), gearMat);
+        belt.position.set(W * 0.27, torsoY2 - H * 0.02 + dy, 0); holderClone.add(belt);
+      }
+    } else {
+      // 医疗兵：白底红十字胸包 + 头盔白条 + 医疗背包
+      const white = lam(0xd8dcd4), red = lam(0xb83a32);
+      const kit = new T.Mesh(rboxGeo(0.09, 0.14, 0.16, 0.02, 2), white);
+      kit.position.set(frontX + 0.01, torsoY2 - H * 0.04, W * 0.16); holderClone.add(kit);
+      for (const horiz of [true, false]) {
+        const cross = new T.Mesh(boxGeo(0.012, horiz ? 0.028 : 0.09, horiz ? 0.09 : 0.028), red);
+        cross.position.set(frontX - 0.038, torsoY2 - H * 0.04, W * 0.16); holderClone.add(cross);
+      }
+      const stripe = new T.Mesh(boxGeo(0.055, 0.028, W * 0.38), white);
+      stripe.position.set(frontX - 0.006, headY + 0.10, 0); holderClone.add(stripe);
+      const medPack = new T.Mesh(rboxGeo(0.14, H * 0.20, W * 0.42, 0.03, 2), white);
+      medPack.position.set(W * 0.28, torsoY2 - H * 0.02, 0); holderClone.add(medPack);
+    }
     // 9) 臂章（发光，个体/阵营辨识点，左右上臂各一）
     const armMat = new T.MeshBasicMaterial({ color: teamColor, blending: T.AdditiveBlending, depthWrite: false });
     for (const sz of [-1, 1]) {

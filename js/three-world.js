@@ -206,7 +206,7 @@
       wall: ['#a79b87', '#57503f'], trim: '#8e8676', roof: '#35322c',
       wood: ['#94744a', '#523e28'], metal: '#68727c', road: ['#4e5052', ['#3e4042', '#626466', '#494b4d', '#57595b']],
       ground: ['#877f6d', ['#6f6757', '#9c927e', '#615a4c', '#938975']],
-      sky: 0x1560c8, fog: 0x87b0d8, container: ['#2f5d8a', '#8a3f2a', '#4a6a52', '#787d84'], sand: '#9c8d62'
+      sky: 0x1a6ad6, fog: 0x9cc0e4, container: ['#2f5d8a', '#8a3f2a', '#4a6a52', '#787d84'], sand: '#9c8d62'
     },
     // 运输船/工业区：冷钢灰
     factory: {
@@ -227,7 +227,7 @@
       wall: ['#74828f', '#36424e'], trim: '#5a6873', roof: '#262e36',
       wood: ['#92784e', '#524428'], metal: '#6a7a88', road: ['#555f68', ['#454f58', '#6a747d', '#4d5760', '#5f6972']],
       ground: ['#717d87', ['#5c6872', '#8c98a2', '#65717b', '#7e8a94']],
-      sky: 0x2f74b4, fog: 0x9fb0bd, container: ['#2a5f8f', '#8f3f2a', '#2f6a4a', '#7e7440'], sand: '#84856f'
+      sky: 0x2f74b4, fog: 0xb2a898, container: ['#2a5f8f', '#8f3f2a', '#2f6a4a', '#7e7440'], sand: '#84856f'
     },
     // 节庆小镇：黄昏暖调但压暗、去艳
     festival: {
@@ -251,6 +251,12 @@
 
     /* ---------- 材质 ---------- */
     const wallMat = new T.MeshStandardMaterial({ map: plasterTex(P.wall[0], P.wall[1]), roughness: 0.94, metalness: 0.02 });
+    // 同地图建筑立面分色：不同楼段使用不同抹灰色对与砖缝，消除整排同色方块
+    const wallMats = [
+      wallMat,
+      new T.MeshStandardMaterial({ map: plasterTex(P.wall[1], P.wall[0]), roughness: 0.95, metalness: 0.02 }),
+      new T.MeshStandardMaterial({ map: plasterTex(new T.Color(P.wall[0]).lerp(new T.Color(P.wall[1]), 0.42).getStyle(), P.wall[1]), roughness: 0.93, metalness: 0.02 })
+    ];
     const trimC = new T.Color(P.trim);
     const corniceMat = new T.MeshStandardMaterial({ color: trimC.clone().multiplyScalar(0.78), roughness: 0.82, metalness: 0.06 });
     const plinthMat = new T.MeshStandardMaterial({ color: trimC.clone().multiplyScalar(0.5), roughness: 0.88, metalness: 0.05 });
@@ -267,42 +273,167 @@
     const crateDark = new T.MeshStandardMaterial({ color: new T.Color(P.wood[1]).multiplyScalar(0.75), roughness: 0.85, metalness: 0.06 });
     const hazardMat = new T.MeshStandardMaterial({ map: hazardTex(), roughness: 0.7, metalness: 0.15 });
 
+    /* ---------- 新地图材质：高楼混凝土 / 地下通道 ---------- */
+    const TALL_H = 13.2; // 高层楼高度（约 4 层）
+    const tallBase = new T.Color(P.wall[0]).multiplyScalar(0.80), tallDark = new T.Color(P.wall[1]).multiplyScalar(0.72);
+    const tallMats = [
+      new T.MeshStandardMaterial({ map: plasterTex('#' + tallBase.clone().lerp(new T.Color(P.wall[1]), 0.15).getHexString(), '#' + tallDark.getHexString()), roughness: 0.9, metalness: 0.04 }),
+      new T.MeshStandardMaterial({ map: plasterTex('#' + tallBase.clone().lerp(new T.Color(P.wall[0]), 0.35).getHexString(), '#' + new T.Color(P.wall[1]).multiplyScalar(0.62).getHexString()), roughness: 0.92, metalness: 0.03 }),
+      new T.MeshStandardMaterial({ map: plasterTex('#' + new T.Color(P.wall[0]).lerp(new T.Color(P.wall[1]), 0.5).getHexString(), '#' + new T.Color(P.wall[1]).multiplyScalar(0.55).getHexString()), roughness: 0.88, metalness: 0.05 })
+    ];
+    const tallGlass = new T.MeshStandardMaterial({ color: 0x0d1a24, roughness: 0.12, metalness: 0.9, emissive: new T.Color(P.sky).multiplyScalar(0.26), emissiveIntensity: 0.6 });
+    const tallFrame = new T.MeshStandardMaterial({ color: 0x1f2429, roughness: 0.45, metalness: 0.7 });
+    const tunRoofMat = new T.MeshStandardMaterial({ color: 0x262b31, roughness: 0.92, metalness: 0.12 });
+    const tunFloorMat = new T.MeshStandardMaterial({ color: 0x1a2026, roughness: 0.8, metalness: 0.22 });
+    const tunLampMat = new T.MeshStandardMaterial({ color: 0xffe6b0, roughness: 0.4, metalness: 0.05, emissive: new T.Color(0xffc66a), emissiveIntensity: 1.6 });
+    const tunPipeMat = new T.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.7, metalness: 0.45 });
+    const tallWindows = [2.25, 4.5, 7.4, 10.1];
+
     /* ---------- 地面 + 街区道路铺装 ---------- */
+    // 网格坐标按 OFF=15 映射到世界坐标：40/42 格大地图的实际中心不在原点，地面与道路必须对齐到真实地图中心
+    const WC = ((size - 1) / 2 - 15) * CELL;
     const floor = new T.Mesh(new T.PlaneGeometry(size * CELL, size * CELL),
       new T.MeshStandardMaterial({ map: M.groundTexture(P.ground[0], P.ground[1]), roughness: 0.96, metalness: 0.02 }));
-    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(WC, 0, WC); floor.receiveShadow = true; group.add(floor);
 
     {
-      const laneTex = asphaltTex(P.road[0], P.road[1]);
-      laneTex.repeat.set(1, size * CELL / 5);
-      const laneMat = new T.MeshStandardMaterial({ map: laneTex, color: 0xffffff, roughness: 0.9, metalness: 0.04, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false });
+      const meta = map.meta;
       const span = (size - 2) * CELL;
-      for (let k = 6; k < size - 2; k += 6) {
-        const pz = wz(k), px = wx(k);
-        const rz = new T.Mesh(new T.PlaneGeometry(span, CELL * 0.86), laneMat);
-        rz.rotation.x = -Math.PI / 2; rz.position.set(0, 0.012, pz); rz.receiveShadow = true; group.add(rz);
-        const rx = new T.Mesh(new T.PlaneGeometry(CELL * 0.86, span), laneMat);
-        rx.rotation.x = -Math.PI / 2; rx.position.set(px, 0.013, 0); rx.receiveShadow = true; group.add(rx);
+      const laneBase = new T.MeshStandardMaterial({ map: asphaltTex(P.road[0], P.road[1]), color: 0xffffff, roughness: 0.9, metalness: 0.04, transparent: true, opacity: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false });
+      if (meta && meta.roads) {
+        // 双格宽主路（4m）：横/纵整条铺装，覆盖全部 3 纵 3 横车道
+        const tx = asphaltTex(P.road[0], P.road[1]); tx.repeat.set(span / 5, 2);
+        const tz = asphaltTex(P.road[0], P.road[1]); tz.repeat.set(span / 5, 2);
+        const mHoriz = laneBase.clone(); mHoriz.map = tx; // 横向道路（沿 X 延伸）
+        const mVert = laneBase.clone(); mVert.map = tz;   // 纵向道路（沿 Z 延伸）
+        const roadW = CELL * 1.98;
+        for (const k of meta.roads.y) {
+          const rz = new T.Mesh(new T.PlaneGeometry(span, roadW), mHoriz);
+          rz.rotation.x = -Math.PI / 2; rz.position.set(WC, 0.012, wz(k + 0.5)); rz.receiveShadow = true; group.add(rz);
+        }
+        for (const k of meta.roads.x) {
+          const rx = new T.Mesh(new T.PlaneGeometry(roadW, span), mVert);
+          rx.rotation.x = -Math.PI / 2; rx.position.set(wx(k + 0.5), 0.014, WC); rx.receiveShadow = true; group.add(rx);
+        }
+        // 道路边线（白色实线）
+        const lineMat = new T.MeshBasicMaterial({ color: 0xd8d4c8, transparent: true, opacity: 0.42 });
+        for (const k of meta.roads.y) {
+          for (const s of [-1, 1]) {
+            const ln = new T.Mesh(new T.PlaneGeometry(span, 0.09), lineMat);
+            ln.rotation.x = -Math.PI / 2; ln.position.set(WC, 0.02, wz(k + 0.5) + s * (CELL - 0.12)); group.add(ln);
+          }
+        }
+        for (const k of meta.roads.x) {
+          for (const s of [-1, 1]) {
+            const ln = new T.Mesh(new T.PlaneGeometry(0.09, span), lineMat);
+            ln.rotation.x = -Math.PI / 2; ln.position.set(wx(k + 0.5) + s * (CELL - 0.12), 0.021, WC); group.add(ln);
+          }
+        }
+      } else {
+        const laneTex = asphaltTex(P.road[0], P.road[1]);
+        laneTex.repeat.set(1, size * CELL / 5);
+        const laneMat = new T.MeshStandardMaterial({ map: laneTex, color: 0xffffff, roughness: 0.9, metalness: 0.04, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false });
+        for (let k = 6; k < size - 2; k += 6) {
+          const pz = wz(k), px = wx(k);
+          const rz = new T.Mesh(new T.PlaneGeometry(span, CELL * 0.86), laneMat);
+          rz.rotation.x = -Math.PI / 2; rz.position.set(WC, 0.012, pz); rz.receiveShadow = true; group.add(rz);
+          const rx = new T.Mesh(new T.PlaneGeometry(CELL * 0.86, span), laneMat);
+          rx.rotation.x = -Math.PI / 2; rx.position.set(px, 0.013, WC); rx.receiveShadow = true; group.add(rx);
+        }
       }
     }
 
-    /* ---------- 墙体主体 + 屋顶板 ---------- */
+    /* ---------- 墙体主体 + 屋顶板（tile 1 普通楼 / tile 5 高楼） ---------- */
     for (let y = 0; y < size; y++) {
       let x = 0;
       while (x < size) {
-        if (!isW(y, x)) { x++; continue; }
-        // 屋顶板按连续段合并
-        let x2 = x; while (x2 + 1 < size && isW(y, x2 + 1)) x2++;
+        const t = map[y][x];
+        if (t !== 1 && t !== 5) { x++; continue; }
+        const h = t === 5 ? TALL_H : wallH;
+        let x2 = x; while (x2 + 1 < size && map[y][x2 + 1] === t) x2++;
         const L = (x2 - x + 1) * CELL;
         const cx = wx(x) + ((x2 - x) * CELL) / 2;
+        const segMat = t === 5
+          ? tallMats[NS.hash32(mapId + '_t5' + y + '_' + x) % tallMats.length]
+          : wallMats[NS.hash32(mapId + '_seg' + y + '_' + x) % wallMats.length];
         const slab = new T.Mesh(boxGeo(L, 0.14, CELL), roofMat);
-        slab.position.set(cx, wallH + 0.04, wz(y)); slab.receiveShadow = true; group.add(slab);
-        // 墙身
+        slab.position.set(cx, h + 0.04, wz(y)); slab.receiveShadow = true; group.add(slab);
         for (let k = x; k <= x2; k++) {
-          const mesh = new T.Mesh(boxGeo(CELL, wallH, CELL), wallMat);
-          mesh.position.set(wx(k), wallH / 2, wz(y)); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
+          const mesh = new T.Mesh(boxGeo(CELL, h, CELL), segMat);
+          mesh.position.set(wx(k), h / 2, wz(y)); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
         }
         x = x2 + 1;
+      }
+    }
+
+    /* ---------- 高楼窗带（只在高楼朝外的立面生成，分层玻璃 + 窗框 + 腰线） ---------- */
+    {
+      const solidT = (xx, yy) => yy >= 0 && yy < size && xx >= 0 && xx < size && (map[yy][xx] === 1 || map[yy][xx] === 5);
+      for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+        if (map[y][x] !== 5) continue;
+        const px = wx(x), pz = wz(y);
+        const face = (dx, dz) => {
+          if (solidT(x + dx, y + dz)) return;
+          const fx = px + dx * (CELL / 2 + 0.03), fz = pz + dz * (CELL / 2 + 0.03);
+          for (const wy of tallWindows) {
+            const fw = boxGeo(dx ? 0.10 : 1.52, 0.86, dz ? 0.10 : 1.52);
+            const fr = new T.Mesh(fw, tallFrame);
+            fr.position.set(fx + dx * 0.02, wy, fz + dz * 0.02); group.add(fr);
+            const gw = boxGeo(dx ? 0.14 : 1.34, 0.70, dz ? 0.14 : 1.34);
+            const gl = new T.Mesh(gw, tallGlass);
+            gl.position.set(fx + dx * 0.04, wy, fz + dz * 0.04); group.add(gl);
+          }
+          // 楼层腰线
+          for (const by of [6.0, 8.8, 11.8]) {
+            const band = new T.Mesh(boxGeo(dx ? 0.16 : CELL * 1.01, 0.12, dz ? 0.16 : CELL * 1.01), corniceMat);
+            band.position.set(fx + dx * 0.04, by, fz + dz * 0.04); group.add(band);
+          }
+        };
+        face(1, 0); face(-1, 0); face(0, 1); face(0, -1);
+      }
+    }
+
+    /* ---------- 地下通道（tile 4）：暗色地面 + 低顶棚 + 灯带 + 管道 + 洞口门框 ---------- */
+    if (map.meta && map.meta.tunnels) {
+      for (const t of map.meta.tunnels) {
+        const x0 = t.vertical ? t.x : t.x0, x1 = t.vertical ? t.x : t.x1;
+        const y0 = t.vertical ? t.y0 : t.y, y1 = t.vertical ? t.y1 : t.y;
+        const cx = (wx(x0) + wx(x1)) / 2, cz = (wz(y0) + wz(y1)) / 2;
+        const Lx = (x1 - x0 + 1) * CELL, Lz = (y1 - y0 + 1) * CELL;
+        const tunFloor = new T.Mesh(new T.PlaneGeometry(Lx, Lz), tunFloorMat);
+        tunFloor.rotation.x = -Math.PI / 2; tunFloor.position.set(cx, 0.022, cz); tunFloor.receiveShadow = true; group.add(tunFloor);
+        // 顶棚（离地约 2.8m，形成矮暗通道）
+        const roof = new T.Mesh(boxGeo(Lx + 0.12, 0.24, Lz + 0.12), tunRoofMat);
+        roof.position.set(cx, 2.92, cz); roof.receiveShadow = true; group.add(roof);
+        const n = t.vertical ? (y1 - y0 + 1) : (x1 - x0 + 1);
+        for (let i = 0; i < n; i++) {
+          const lx = t.vertical ? cx : wx(x0 + i + 0.5);
+          const lz = t.vertical ? wz(y0 + i + 0.5) : cz;
+          // 横梁
+          const beam = new T.Mesh(boxGeo(t.vertical ? CELL * 0.98 : 0.18, 0.18, t.vertical ? 0.18 : CELL * 0.98), tunRoofMat);
+          beam.position.set(lx, 2.72, lz); group.add(beam);
+          // 顶灯（每 2 格一盏）
+          if (i % 2 === 0) {
+            const lamp = new T.Mesh(boxGeo(t.vertical ? 0.36 : 0.9, 0.05, t.vertical ? 0.9 : 0.36), tunLampMat);
+            lamp.position.set(lx, 2.77, lz); group.add(lamp);
+          }
+          // 侧壁管道（沿通道方向）
+          if (i === 0) {
+            const px0 = t.vertical ? cx - CELL / 2 + 0.16 : cx, pz0 = t.vertical ? cz : cz - CELL / 2 + 0.16;
+            const pipe = new T.Mesh(cylGeo(0.06, 0.06, t.vertical ? Lz : Lx, 8), tunPipeMat);
+            pipe.rotation.z = t.vertical ? 0 : Math.PI / 2;
+            pipe.position.set(px0, 2.35, pz0); group.add(pipe);
+            const pipe2 = new T.Mesh(cylGeo(0.045, 0.045, t.vertical ? Lz : Lx, 8), tunPipeMat);
+            pipe2.rotation.z = t.vertical ? 0 : Math.PI / 2;
+            pipe2.position.set(t.vertical ? cx + CELL / 2 - 0.16 : cx, 2.3, t.vertical ? cz : cz + CELL / 2 - 0.16); group.add(pipe2);
+          }
+        }
+        // 洞口警示框（两端）
+        const ends = t.vertical ? [[x0, y0 - 1], [x0, y1 + 1]] : [[x0 - 1, y0], [x1 + 1, y0]];
+        for (const [ex, ey] of ends) {
+          const frame = new T.Mesh(boxGeo(t.vertical ? CELL + 0.2 : 0.28, 0.34, t.vertical ? 0.28 : CELL + 0.2), hazardMat);
+          frame.position.set(wx(ex), 2.86, wz(ey)); group.add(frame);
+        }
       }
     }
 
@@ -320,7 +451,9 @@
     // 窗（局部坐标，z 向外为正）
     function addWindow(g, lx, baseY, opt) {
       opt = opt || {};
-      const w = opt.w || 0.92, h = opt.h || 1.12;
+      const style = opt.style || 'std';
+      const w = style === 'tall' ? 0.56 : style === 'strip' ? 1.36 : (opt.w || 0.92);
+      const h = style === 'tall' ? 1.32 : style === 'strip' ? 0.48 : (opt.h || 1.12);
       // 窗框四边（外凸 10cm）
       addMesh(g, boxGeo(w + 0.2, 0.1, 0.16), corniceMat, lx, baseY + h / 2 + 0.05, 0.06);
       addMesh(g, boxGeo(w + 0.2, 0.1, 0.16), corniceMat, lx, baseY - h / 2 - 0.05, 0.06);
@@ -328,9 +461,13 @@
       addMesh(g, boxGeo(0.1, h + 0.2, 0.16), corniceMat, lx + w / 2 + 0.05, baseY, 0.06);
       // 玻璃（退在框后）
       addMesh(g, boxGeo(w, h, 0.04), glassMat, lx, baseY, 0.035);
-      // 窗棂：竖 + 偏上的横档（真实窗做法，不是大十字）
-      addMesh(g, boxGeo(0.05, h, 0.06), frameMat, lx, baseY, 0.07);
-      addMesh(g, boxGeo(w, 0.05, 0.06), frameMat, lx, baseY + h * 0.16, 0.07);
+      // 窗棂：横条窗用多竖格，其余用竖 + 偏上横档
+      if (style === 'strip') {
+        for (let i = -2; i <= 2; i++) addMesh(g, boxGeo(0.04, h, 0.06), frameMat, lx + i * (w / 5.4), baseY, 0.07);
+      } else {
+        addMesh(g, boxGeo(0.05, h, 0.06), frameMat, lx, baseY, 0.07);
+        addMesh(g, boxGeo(w, 0.05, 0.06), frameMat, lx, baseY + h * 0.16, 0.07);
+      }
       // 窗台
       addMesh(g, boxGeo(w + 0.34, 0.09, 0.24), corniceMat, lx, baseY - h / 2 - 0.14, 0.1);
       if (opt.grille) {
@@ -343,6 +480,22 @@
         addMesh(g, boxGeo(0.56, 0.05, 0.02), darkMetal, lx + 0.18, ay + 0.1, 0.36);
         addMesh(g, boxGeo(0.56, 0.05, 0.02), darkMetal, lx + 0.18, ay - 0.02, 0.36);
         addMesh(g, boxGeo(0.05, 0.05, 0.16), darkMetal, lx - 0.1, ay - 0.22, 0.1);
+      }
+      // 窗型结构变体：拱券 / 铁艺阳台 / 斜雨篷 / 百叶封闭
+      if (style === 'arch') {
+        const arch = new T.Mesh(new T.TorusGeometry(w * 0.44, 0.055, 6, 14, Math.PI), corniceMat);
+        arch.position.set(lx, baseY + h / 2 + 0.14, 0.10); g.add(arch);
+        addMesh(g, boxGeo(w + 0.3, 0.10, 0.2), corniceMat, lx, baseY + h / 2 + 0.16, 0.08);
+      } else if (style === 'balcony') {
+        addMesh(g, boxGeo(w + 0.5, 0.10, 0.48), corniceMat, lx, baseY - h / 2 - 0.20, 0.26);
+        addMesh(g, boxGeo(w + 0.5, 0.05, 0.05), darkMetal, lx, baseY - h / 2 + 0.14, 0.50);
+        for (let i = -3; i <= 3; i++) addMesh(g, boxGeo(0.03, 0.34, 0.03), darkMetal, lx + i * (w + 0.44) / 6.2, baseY - h / 2 - 0.01, 0.50);
+      } else if (style === 'awning') {
+        const aw = addMesh(g, boxGeo(w + 0.44, 0.05, 0.58), rustMat, lx, baseY + h / 2 + 0.22, 0.30);
+        aw.rotation.x = 0.22;
+        for (const s of [-1, 1]) addMesh(g, boxGeo(0.04, 0.24, 0.04), darkMetal, lx + s * (w / 2 + 0.16), baseY + h / 2 + 0.06, 0.12);
+      } else if (style === 'shuttered') {
+        for (const s of [-1, 1]) addMesh(g, boxGeo(w * 0.44, h, 0.05), shutterMat, lx + s * (w * 0.26), baseY, 0.10);
       }
     }
 
@@ -384,6 +537,24 @@
       const len = f.end - f.start + 1;
       const L = len * CELL;
       const g = new T.Group();
+      // 每栋立面独立样式：窗型 / 色带 / 壁柱，避免整条街同款方窗复制
+      const FR = NS.mulberry32(NS.hash32(mapId + '_fac' + f.axis + f.fixed + f.sign + f.start + f.end));
+      const VARIANTS = [
+        { win: 'std', band: null },
+        { win: 'tall', band: 0x8a5a3a },
+        { win: 'arch', band: 0x3c5a6a },
+        { win: 'strip', band: 0x5a5e62 },
+        { win: 'balcony', band: null },
+        { win: 'awning', band: 0x7a4a32 }
+      ];
+      const varIdx = Math.floor(FR() * VARIANTS.length);
+      const V = VARIANTS[varIdx];
+      const styleFor = (floor) => {
+        if (V.win === 'std') return ['std', 'tall', 'shuttered', 'arch'][Math.floor(FR() * 4)];
+        if (V.win === 'balcony') return floor === 1 ? 'balcony' : 'std';
+        if (V.win === 'awning') return floor === 0 ? 'awning' : 'std';
+        return V.win;
+      };
       let cx, cz, rotY;
       if (f.axis === 'x') {
         cx = wx(f.start) + (L - CELL) / 2;
@@ -400,8 +571,18 @@
       addMesh(g, boxGeo(L + 0.08, 0.1, 0.18), corniceMat, 0, wallH - 0.36, 0.04);
       // 勒脚
       addMesh(g, boxGeo(L + 0.04, 0.46, 0.12), plinthMat, 0, 0.23, 0.045);
-      // 层间腰线（一二层之间）
+      // 层间腰线（一二层之间）+ 立面色带 / 壁柱
       addMesh(g, boxGeo(L + 0.02, 0.12, 0.1), corniceMat, 0, 2.92, 0.04);
+      if (V.band) {
+        const bandMat = new T.MeshStandardMaterial({ color: V.band, roughness: 0.9, metalness: 0.02 });
+        addMesh(g, boxGeo(L + 0.02, 0.22, 0.06), bandMat, 0, 3.12, 0.06);
+      }
+      if (varIdx === 2 || varIdx === 4) {
+        for (let k = 1; k < len; k++) {
+          const px = -L / 2 + k * CELL;
+          addMesh(g, boxGeo(0.18, wallH - 0.55, 0.14), corniceMat, px, (wallH - 0.55) / 2 + 0.24, 0.07);
+        }
+      }
       // 立面两端雨水管 + 管箍 + 屋顶通风帽（打破整排方窗的重复感）
       for (const s of [-1, 1]) {
         const px = s * (L / 2 - 0.14);
@@ -440,7 +621,7 @@
         if (r < 0.1) { addAC(g, lx, 2.1 + (rnd() - 0.5) * 0.2); continue; }
         if (len === 1 && r < 0.42) continue; // 单开间偶尔整面实墙
         // 一层窗
-        addWindow(g, lx, 1.98, { grille: grilleAll || rnd() < 0.3, ac: rnd() < 0.22 });
+        addWindow(g, lx, 1.98, { style: styleFor(0), grille: grilleAll || rnd() < 0.3, ac: rnd() < 0.22 });
         winCount++;
       }
       // 二层窗（整排，少量换空调机位/封板）
@@ -450,7 +631,7 @@
           const r2 = rnd();
           if (r2 < 0.1) { addAC(g, lx, 4.3); continue; }
           if (r2 < 0.17) continue;
-          addWindow(g, lx, 4.22, { grille: rnd() < 0.22, ac: rnd() < 0.1 });
+          addWindow(g, lx, 4.22, { style: styleFor(1), grille: rnd() < 0.22, ac: rnd() < 0.1 });
         }
       }
       // 实墙配饰：落水管 / 电箱 / 海报
@@ -549,11 +730,15 @@
     }
 
     /* ---------- 木箱 / 集装箱 ---------- */
+    const crateOlive = crateMat.clone(); crateOlive.color = new T.Color(0x8fa07a);
+    const crateSand = crateMat.clone(); crateSand.color = new T.Color(0xcbb58a);
     function buildCrate(px, pz, hasLid) {
       const g = new T.Group();
       const W = 1.74, H = 0.98;
+      const vr = NS.hash32(mapId + '_crate' + px + '_' + pz);
+      const cMat = [crateMat, crateOlive, crateSand][vr % 3];
       // 主箱体
-      addMesh(g, boxGeo(W, H, W), crateMat, 0, H / 2, 0);
+      addMesh(g, boxGeo(W, H, W), cMat, 0, H / 2, 0);
       // 四角立柱 + 上下横档（角铁）
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         addMesh(g, boxGeo(0.11, H + 0.02, 0.11), crateDark, sx * (W / 2 - 0.04), H / 2, sz * (W / 2 - 0.04));
@@ -569,8 +754,9 @@
       const diag = Math.hypot(W - 0.2, H - 0.3);
       const ang = Math.atan2(H - 0.3, W - 0.2);
       for (const s of [-1, 1]) {
+        if (vr % 3 === 2 && s > 0) continue;
         const b = addMesh(g, boxGeo(diag, 0.13, 0.05), crateDark, 0, H / 2, s * (W / 2 + 0.012));
-        b.rotation.z = s * ang;
+        b.rotation.z = s * ang * (vr % 2 ? 1 : -1);
       }
       // 箱面印记（军绿喷涂条）+ 铆钉（对标 CF 补给木箱细节）
       const stencil = new T.Mesh(boxGeo(0.62, 0.2, 0.02), new T.MeshStandardMaterial({ color: 0x3b4a33, roughness: 0.9 }));
@@ -582,7 +768,7 @@
       if (hasLid) {
         const top = new T.Group();
         const tw = 0.86;
-        const tb = new T.Mesh(boxGeo(tw, tw * 0.9, tw), crateMat); tb.position.set(0, tw * 0.45, 0); tb.castShadow = true; top.add(tb);
+        const tb = new T.Mesh(boxGeo(tw, tw * 0.9, tw), cMat); tb.position.set(0, tw * 0.45, 0); tb.castShadow = true; top.add(tb);
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
           const post = new T.Mesh(boxGeo(0.07, tw * 0.92, 0.07), crateDark);
           post.position.set(sx * tw / 2, tw * 0.45, sz * tw / 2); top.add(post);

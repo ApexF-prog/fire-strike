@@ -24,6 +24,8 @@
    * 共享纹理：拉丝金属 / 木纹 / 环境反射
    * ============================================================ */
   let _brush = null, _woodT = null, _env = null;
+  let _skinKind = 'brushed';
+  const _skins = {};
 
   function brushTex() {
     if (_brush) return _brush;
@@ -43,6 +45,63 @@
     noiseOn(g, 128, 128, 8);
     _brush = texOf(c, 2, 2);
     return _brush;
+  }
+  // 按武器生成不同表面工艺纹理：碳纤维 / 龙鳞 / 数码迷彩 / 蚀刻 / 锤纹，打破"换色同模"观感
+  function skinTex(kind) {
+    if (kind === 'brushed') return brushTex();
+    if (_skins[kind]) return _skins[kind];
+    const c = cv(128, 128), g = c.getContext('2d');
+    const rnd = NS.lcg(NS.hash32('skin-' + kind));
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 128, 128);
+    if (kind === 'carbon') {
+      for (let y = 0; y < 128; y += 8) for (let x = 0; x < 128; x += 8) {
+        const d = ((x + y) / 8) % 2 === 0;
+        g.fillStyle = d ? '#b8c0c8' : '#dfe4ea';
+        g.fillRect(x, y, 7, 3.5);
+        g.fillStyle = d ? '#e6ebf0' : '#aeb6c0';
+        g.fillRect(x, y + 4, 3.5, 3.5);
+        g.fillRect(x + 4, y + 4, 3.5, 3.5);
+      }
+    } else if (kind === 'scale') {
+      for (let row = 0; row < 10; row++) for (let col = 0; col < 9; col++) {
+        const x = col * 16 + (row % 2 ? 8 : 0), y = row * 14;
+        g.fillStyle = row % 2 ? '#d2d8df' : '#e6ebf2';
+        g.beginPath(); g.arc(x, y, 9, 0, Math.PI); g.fill();
+        g.strokeStyle = 'rgba(40,48,60,0.30)'; g.lineWidth = 1.2;
+        g.beginPath(); g.arc(x, y, 9, 0, Math.PI); g.stroke();
+      }
+    } else if (kind === 'camo') {
+      const shades = ['#9aa4a8', '#c0c8c4', '#e2e5df', '#7e8a8f'];
+      for (let i = 0; i < 46; i++) {
+        const x = Math.floor(rnd() * 16) * 8, y = Math.floor(rnd() * 16) * 8;
+        const w = (2 + Math.floor(rnd() * 4)) * 8, h = (1 + Math.floor(rnd() * 3)) * 8;
+        g.fillStyle = shades[Math.floor(rnd() * shades.length)];
+        g.fillRect(x, y, w, h);
+      }
+    } else if (kind === 'etch') {
+      g.strokeStyle = 'rgba(55,65,82,0.34)'; g.lineWidth = 1.1;
+      for (let i = -128; i < 256; i += 16) {
+        g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 128, 128); g.stroke();
+        g.beginPath(); g.moveTo(i + 128, 0); g.lineTo(i, 128); g.stroke();
+      }
+      g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1;
+      for (let y = 16; y < 128; y += 32) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke();
+      }
+    } else {
+      // 锤纹 / 锻造麻点
+      for (let i = 0; i < 260; i++) {
+        const x = rnd() * 128, y = rnd() * 128, r = 1.5 + rnd() * 4;
+        const rg = g.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
+        rg.addColorStop(0, 'rgba(255,255,255,0.30)');
+        rg.addColorStop(0.65, 'rgba(120,130,145,0.22)');
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      }
+    }
+    noiseOn(g, 128, 128, 5);
+    _skins[kind] = texOf(c, 2, 2);
+    return _skins[kind];
   }
   function woodTex() {
     if (_woodT) return _woodT;
@@ -91,9 +150,9 @@
 
   function PBR(color, o) {
     o = o || {};
-    // 场景灯光强度偏高（r128 非物理灯光），统一压暗基色，避免深色金属被冲成亮银
+    // 保留枪身实心面与金属层次：r128 下轻度压暗即可，过度压暗会让第一人称枪模只剩高光轮廓像骨架
     const c = new T.Color(color);
-    c.multiplyScalar(o.k === undefined ? 0.3 : o.k);
+    c.multiplyScalar(o.k === undefined ? 0.60 : o.k);
     const m = new T.MeshStandardMaterial({
       color: c,
       roughness: o.rough === undefined ? 0.42 : o.rough,
@@ -101,11 +160,11 @@
       envMap: envCube(),
       envMapIntensity: o.envI === undefined ? 0.38 : o.envI
     });
-    if (o.tex !== false) { m.map = brushTex(); m.bumpMap = brushTex(); m.bumpScale = 0.0008; }
+    if (o.tex !== false) { const t = skinTex(_skinKind); m.map = t; m.bumpMap = t; m.bumpScale = 0.0012; }
     return m;
   }
   function woodMat(hex) {
-    const c = new T.Color(hex); c.multiplyScalar(0.34);
+    const c = new T.Color(hex); c.multiplyScalar(0.62);
     return new T.MeshStandardMaterial({
       color: c, map: woodTex(), bumpMap: woodTex(), bumpScale: 0.0012,
       roughness: 0.62, metalness: 0.08, envMap: envCube(), envMapIntensity: 0.35
@@ -187,6 +246,18 @@
     const accentStr = NS.RARITY ? NS.RARITY[rar].color : '#ffffff';
     const accCol = new T.Color(accentStr);
     const rnd = NS.lcg(NS.hash32(w.id || w.name || 'x'));
+    // 表面工艺：旗舰按主题指定，其余按武器 ID 确定性分配
+    const SKIN_BY_SIG = {
+      thunder: 'carbon', flame: 'scale', m200: 'carbon', star: 'etch', barrett: 'hammer',
+      blackdragon: 'scale', blackknight: 'etch', death: 'etch', rose: 'etch', wusheng: 'scale',
+      prism: 'etch', azure: 'scale', dragonblood: 'scale', shadow: 'carbon', darksoldier: 'hammer',
+      qilin: 'scale', mech: 'hammer', blackshark: 'scale', supernova: 'etch', apocalypse: 'etch',
+      goldrose: 'etch', xuanwu: 'hammer', white: 'carbon', zhuque: 'scale', tianlong: 'scale',
+      judge: 'etch', aurora: 'hammer', bzhuque: 'scale', coil: 'scale', gatling: 'hammer',
+      inferno: 'scale', thunder12: 'carbon', shura: 'etch', tianshen: 'etch', pluto: 'carbon'
+    };
+    const SKINS = ['brushed', 'carbon', 'scale', 'camo', 'etch', 'hammer'];
+    _skinKind = (sig && SKIN_BY_SIG[sig]) || SKINS[Math.floor(rnd() * SKINS.length)];
 
     // ---- 配色 ----
     let bodyHex;
@@ -208,14 +279,14 @@
     const matDark = PBR(0x191c21, { rough: 0.7, metal: 0.25 });
     const matBlack = PBR(0x1f232a, { rough: 0.5, metal: 0.55 });
     const matSteel = PBR(0x4f5863, { rough: 0.4, metal: 0.62 });
-    const matChrome = PBR(0x8c96a2, { rough: 0.3, metal: 0.72, envI: 0.44, k: 0.27 });
-    const matTrim = PBR(trimHex, { rough: 0.44, metal: 0.56, envI: 0.4, k: 0.21 });
+    const matChrome = PBR(0x8c96a2, { rough: 0.3, metal: 0.72, envI: 0.44, k: 0.40 });
+    const matTrim = PBR(trimHex, { rough: 0.44, metal: 0.56, envI: 0.4, k: 0.34 });
     const matWood = woodMat(st && bodyHex === 0x5a1a14 ? 0x5e3418 : 0x70461f);
     const matWood2 = woodMat(0x4e2f14);
     const matOlive = PBR(0x333a2d, { rough: 0.68, metal: 0.2 });
     const matRubber = PBR(0x15181c, { rough: 0.88, metal: 0.08, tex: false });
     const matMag = st ? matDark : PBR(0x6e4622, { rough: 0.54, metal: 0.3 });
-    const matBlade = PBR(0x8e9aa8, { rough: 0.34, metal: 0.62, envI: 0.45, k: 0.34 });
+    const matBlade = PBR(0x8e9aa8, { rough: 0.34, metal: 0.62, envI: 0.45, k: 0.45 });
     const matGlow = new T.MeshStandardMaterial({ color: glowHex, emissive: glowHex, emissiveIntensity: 1.8, roughness: 0.32, metalness: 0.2, envMap: envCube(), envMapIntensity: 0.6 });
     const matGlowCore = new T.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.78, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
     const matGlowSoft = new T.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.13, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
@@ -1865,6 +1936,119 @@
         coreOrb(0, 0.045, 0.02, 0.015);
       }
     };
+    // ---- 战术附件组合：按枪型锚点确定性装配，打破"同模板换色" ----
+    const ANCHORS = {
+      m4a1: { ry: 0.096, rz: -0.01, uy: -0.036, uz: 0.30, my: 0.016, mz: 0.72, sx: 0.041, sy: 0.016, sz: 0.30 },
+      ak47: { ry: 0.078, rz: -0.03, uy: -0.032, uz: 0.27, my: 0.014, mz: 0.80, sx: 0.028, sy: 0.030, sz: 0.27 },
+      r1:   { ry: 0.078, rz: -0.02, uy: -0.030, uz: 0.28, my: 0.012, mz: 0.80, sx: 0.032, sy: 0.030, sz: 0.28 },
+      r2:   { ry: 0.098, rz: 0.03,  uy: -0.024, uz: 0.32, my: 0.014, mz: 0.60, sx: 0.034, sy: 0.020, sz: 0.32 },
+      r3:   { ry: 0.090, rz: 0.03,  uy: -0.018, uz: 0.31, my: 0.014, mz: 0.65, sx: 0.034, sy: 0.022, sz: 0.31 },
+      r4:   { ry: 0.088, rz: -0.01, uy: -0.032, uz: 0.29, my: 0.018, mz: 0.70, sx: 0.045, sy: 0.018, sz: 0.29 }
+    };
+    const LOADOUT = {
+      thunder: ['holo', 'laser', 'suppressor', 'none'],
+      flame: ['iron', 'none', 'brake', 'bayonet'],
+      m200: ['acog', 'bipod', 'suppressor', 'none'],
+      barrett: ['acog', 'bipod', 'brake', 'none'],
+      blackdragon: ['reddot', 'grip', 'suppressor', 'none'],
+      blackknight: ['holo', 'grip', 'ext', 'none'],
+      death: ['reddot', 'laser', 'brake', 'none'],
+      rose: ['holo', 'none', 'ext', 'magpouch'],
+      wusheng: ['iron', 'none', 'ext', 'bayonet'],
+      prism: ['holo', 'laser', 'ext', 'none'],
+      azure: ['reddot', 'grip', 'suppressor', 'none'],
+      dragonblood: ['iron', 'none', 'brake', 'bayonet'],
+      shadow: ['holo', 'none', 'suppressor', 'none'],
+      darksoldier: ['reddot', 'laser', 'brake', 'none'],
+      qilin: ['iron', 'none', 'brake', 'bayonet'],
+      mech: ['acog', 'grip', 'brake', 'none'],
+      blackshark: ['acog', 'grip', 'suppressor', 'none'],
+      supernova: ['holo', 'bipod', 'ext', 'none'],
+      apocalypse: ['reddot', 'laser', 'ext', 'none'],
+      goldrose: ['reddot', 'none', 'ext', 'magpouch'],
+      xuanwu: ['acog', 'bipod', 'brake', 'none'],
+      white: ['holo', 'grip', 'brake', 'none'],
+      zhuque: ['iron', 'none', 'brake', 'bayonet'],
+      tianlong: ['acog', 'bipod', 'suppressor', 'none'],
+      judge: ['holo', 'none', 'brake', 'none'],
+      aurora: ['acog', 'bipod', 'brake', 'none'],
+      bzhuque: ['acog', 'bipod', 'ext', 'none'],
+      coil: ['holo', 'bipod', 'ext', 'none'],
+      gatling: ['iron', 'bipod', 'brake', 'none'],
+      inferno: ['reddot', 'grip', 'brake', 'none'],
+      thunder12: ['holo', 'grip', 'suppressor', 'none']
+    };
+    function fitLoadout(a, optic, under, muzzleK, side) {
+      if (optic === 'holo') {
+        RB(0.034, 0.012, 0.056, 0.003, matBlack, 0, a.ry + 0.006, a.rz);
+        RB(0.048, 0.042, 0.052, 0.006, matBlack, 0, a.ry + 0.036, a.rz);
+        RB(0.034, 0.030, 0.004, 0.001, matLens, 0, a.ry + 0.036, a.rz + 0.027);
+        RB(0.034, 0.030, 0.004, 0.001, matLens, 0, a.ry + 0.036, a.rz - 0.027);
+        RB(0.005, 0.005, 0.004, 0.001, matGlowCore, 0, a.ry + 0.036, a.rz + 0.029);
+      } else if (optic === 'reddot') {
+        RB(0.030, 0.010, 0.048, 0.003, matBlack, 0, a.ry + 0.005, a.rz);
+        CY(0.018, 0.018, 0.070, matBlack, 0, a.ry + 0.030, a.rz, 'z', 20);
+        const lens = new T.Mesh(new T.CircleGeometry(0.015, 20), matLens);
+        lens.position.set(0, a.ry + 0.030, a.rz + 0.036); G.add(lens);
+        SP(0.0035, matGlowCore, 0, a.ry + 0.030, a.rz + 0.038);
+      } else if (optic === 'acog') {
+        scope(a.rz, a.ry + 0.048, 0.24, 0.016, 0.028);
+      }
+      if (under === 'grip') {
+        CY(0.014, 0.013, 0.11, matDark, 0, a.uy - 0.052, a.uz, 'y', 14);
+        TOR(0.015, 0.003, matBlack, 0, a.uy - 0.006, a.uz, 0, 0, 0, 0, 16);
+        RB(0.034, 0.014, 0.048, 0.004, matBlack, 0, a.uy - 0.004, a.uz);
+      } else if (under === 'laser') {
+        RB(0.030, 0.024, 0.080, 0.005, matBlack, 0, a.uy - 0.016, a.uz);
+        CY(0.007, 0.007, 0.044, matSteel, 0, a.uy - 0.016, a.uz + 0.058, 'z', 12);
+        SP(0.005, matGlowCore, 0, a.uy - 0.016, a.uz + 0.082);
+        RB(0.004, 0.006, 0.070, 0.002, matGlowCore, a.sx * 0.5, a.uy - 0.016, a.uz);
+      } else if (under === 'gl') {
+        CY(0.026, 0.026, 0.21, matDark, 0, a.uy - 0.028, a.uz + 0.05, 'z', 20);
+        CY(0.029, 0.029, 0.018, matBlack, 0, a.uy - 0.028, a.uz + 0.155, 'z', 20);
+        RB(0.036, 0.018, 0.05, 0.004, matBlack, 0, a.uy - 0.004, a.uz - 0.02);
+      } else if (under === 'bipod') {
+        bipod(a.uz + 0.14, a.uy - 0.01, 0.09, 0.18, matBlack);
+      }
+      if (muzzleK === 'suppressor') {
+        LAT([[0, -0.09], [0.017, -0.09], [0.022, -0.08], [0.022, 0.06], [0.019, 0.075], [0.017, 0.09], [0, 0.09]], matBlack, 0, a.my, a.mz + 0.07, 22);
+        for (const dz of [-0.04, 0.02]) TOR(0.0225, 0.003, matTrim, 0, a.my, a.mz + 0.07 + dz, 0, 0, 0, 0, 20);
+      } else if (muzzleK === 'brake') {
+        CY(0.021, 0.021, 0.09, matSteel, 0, a.my, a.mz + 0.035, 'z', 20);
+        for (const dz of [0.008, 0.035, 0.062]) {
+          RB(0.044, 0.006, 0.012, 0.002, matBlack, 0, a.my + 0.017, a.mz + dz);
+          RB(0.044, 0.006, 0.012, 0.002, matBlack, 0, a.my - 0.017, a.mz + dz);
+        }
+      } else if (muzzleK === 'ext') {
+        CY(0.011, 0.011, 0.14, matSteel, 0, a.my, a.mz + 0.06, 'z', 18);
+        CY(0.017, 0.017, 0.045, matBlack, 0, a.my, a.mz + 0.145, 'z', 18);
+      }
+      if (side === 'light') {
+        CY(0.012, 0.012, 0.09, matBlack, a.sx, a.sy, a.sz, 'z', 14);
+        CY(0.014, 0.014, 0.012, matLens, a.sx, a.sy, a.sz + 0.052, 'z', 14);
+      } else if (side === 'bayonet') {
+        XY([[0, 0], [0.14, -0.01], [0.22, -0.04], [0.14, -0.022], [0, -0.018]], 0.008, matBlade, a.sx, a.sy, a.sz + 0.05, { ry: Math.PI / 2, rz: 0.06, bt: 0.002, bs: 0.001 });
+      } else if (side === 'magpouch') {
+        RB(0.018, 0.07, 0.10, 0.005, matOlive, a.sx, a.sy - 0.02, a.sz - 0.12);
+        RB(0.020, 0.010, 0.105, 0.003, matBlack, a.sx, a.sy + 0.016, a.sz - 0.12);
+      }
+    }
+    let anchorKey = null;
+    if (w.id === 'm4a1') anchorKey = 'm4a1';
+    else if (w.id === 'ak47') anchorKey = 'ak47';
+    else if (cat === 'rifle') anchorKey = 'r' + (SIG_V[sig] !== undefined ? SIG_V[sig] : v);
+    if (anchorKey && ANCHORS[anchorKey]) {
+      let lo = LOADOUT[sig];
+      if (!lo) {
+        const lr = NS.lcg(NS.hash32((w.id || w.name || 'x') + '|loadout'));
+        lo = [['iron', 'holo', 'reddot', 'acog'], ['none', 'grip', 'laser', 'bipod', 'gl'],
+              ['none', 'suppressor', 'brake', 'ext'], ['none', 'none', 'light', 'magpouch', 'bayonet']]
+             .map(arr => arr[Math.floor(lr() * arr.length)]);
+      }
+      fitLoadout(ANCHORS[anchorKey], lo[0], lo[1], lo[2], lo[3]);
+    }
+    _skinKind = 'brushed';
+
     if (!G.userData.decorDone && sig && DECOR[sig]) { DECOR[sig](); G.userData.decorDone = true; }
 
     // ---- 英雄级通用能源核心/光效 ----

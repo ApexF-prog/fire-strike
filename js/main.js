@@ -42,6 +42,14 @@
       if (e.code === 'F3') { NS.Perf.toggle(); e.preventDefault(); return; } // 性能监控面板（大厅/对局均可开关）
       if (state !== 'playing') return;
       const Gm = NS.G;
+      // 爆破阵亡观战：A/D 或 ←/→ 切换存活队友的第一人称视角
+      if (Gm && Gm.cfg.bomb && Gm.player.dead) {
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') { NS.Modes.cycleSpectate(-1); e.preventDefault(); return; }
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') { NS.Modes.cycleSpectate(1); e.preventDefault(); return; }
+        if (e.code === 'Tab') { NS.UI.toggleScoreboard(Gm); e.preventDefault(); return; }
+        if (e.code === 'Escape') { unlock(); showPause(); return; }
+        e.preventDefault(); return;
+      }
       // 潜能选择面板：1/2 选择，Z/X 刷新对应选项（暂停战场）
       if (Gm && Gm.potential && Gm.potential.pending) {
         if (e.code === 'Digit1' || e.code === 'Numpad1') NS.Modes.choosePotential(0);
@@ -74,9 +82,11 @@
     // 鼠标：左键开火、右键开镜（pointer lock 后生效）
     canvas.addEventListener('mousedown', (e) => {
       if (state !== 'playing' || !NS.G || NS.G.paused || (NS.G.potential && NS.G.potential.pending)) return;
+      e.preventDefault();
+      // 阵亡观战中点击鼠标：切换下一名存活队友
+      if (NS.G.cfg.bomb && NS.G.player.dead) { NS.Modes.cycleSpectate(e.button === 2 ? -1 : 1); return; }
       // 未锁定则先锁定；但若锁定失败也要能开火（关键修复）
       if (!locked) { lock(); }
-      e.preventDefault();
       if (e.button === 2) {
         const G0 = NS.G;
         const pw = G0 ? NS.weapons[G0.player.weapon] : null;
@@ -364,10 +374,23 @@
       minimapCache.width = w * CS; minimapCache.height = h * CS;
       const c2 = minimapCache.getContext('2d');
       c2.fillStyle = '#0a1018'; c2.fillRect(0, 0, w * CS, h * CS);
+      const m2 = m, meta = m.meta;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (m[y][x] > 0) { c2.fillStyle = '#4a6688'; c2.fillRect(x * CS, y * CS, CS, CS); c2.fillStyle = 'rgba(160,200,240,0.28)'; c2.fillRect(x * CS, y * CS, CS, 1); }
+        const v = m2[y][x];
+        if (v > 0) {
+          if (v === 4) { c2.fillStyle = '#173d4e'; c2.fillRect(x * CS, y * CS, CS, CS); }
+          else if (v === 5) { c2.fillStyle = '#7c98be'; c2.fillRect(x * CS, y * CS, CS, CS); c2.fillStyle = 'rgba(200,225,255,0.32)'; c2.fillRect(x * CS, y * CS, CS, 1); }
+          else { c2.fillStyle = '#4a6688'; c2.fillRect(x * CS, y * CS, CS, CS); c2.fillStyle = 'rgba(160,200,240,0.28)'; c2.fillRect(x * CS, y * CS, CS, 1); }
+        }
       }
-      // 爆破点 A/B 标记
+      if (meta && meta.tunnels) {
+        c2.fillStyle = 'rgba(80,200,230,0.55)';
+        for (const t of meta.tunnels) {
+          if (t.vertical) c2.fillRect(t.x * CS + 1, t.y0 * CS, CS - 2, (t.y1 - t.y0 + 1) * CS);
+          else c2.fillRect(t.x0 * CS, t.y * CS + 1, (t.x1 - t.x0 + 1) * CS, CS - 2);
+        }
+      }
+      // 爆破点 A/B 标记（固定 13px 字号，不随地图尺寸变化）
       if (G.bombSites) {
         c2.font = 'bold 15px Arial'; c2.textAlign = 'center'; c2.textBaseline = 'middle';
         ['a', 'b'].forEach(function (k) {
@@ -385,15 +408,17 @@
       minimapCacheKey = key;
     }
     const P = G.player;
-    const sx = (P.x + 0.5) * CS, sy = (P.y + 0.5) * CS; // 玩家像素坐标
-    const zoom = 1.35; // 雷达放大倍数
+    // 阵亡观战时雷达跟随被观战队友
+    const MV = (P.dead && G.spectate && !G.spectate.dead) ? G.spectate : P;
+    const sx = (MV.x + 0.5) * CS, sy = (MV.y + 0.5) * CS; // 玩家像素坐标
+    const zoom = w > 30 ? 1.0 : 1.35; // 雷达放大倍数（大地图适当缩小视野）
     ctx.save();
     ctx.clearRect(0, 0, S, S);
     ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#080d14'; ctx.fillRect(0, 0, S, S);
     // 旋转雷达：玩家朝向始终朝上
     ctx.translate(S / 2, S / 2);
-    ctx.rotate(-P.ang - Math.PI / 2);
+    ctx.rotate(-MV.ang - Math.PI / 2);
     ctx.scale(zoom * 2.2, zoom * 2.2);
     ctx.translate(-sx, -sy);
     ctx.imageSmoothingEnabled = true;
@@ -409,7 +434,7 @@
     }
     // 视野扇形
     ctx.fillStyle = 'rgba(120,220,255,0.14)';
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.arc(sx, sy, 52, P.ang - 0.62, P.ang + 0.62); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.arc(sx, sy, 52, MV.ang - 0.62, MV.ang + 0.62); ctx.closePath(); ctx.fill();
     // 实体点
     const dotR = 2.6 / zoom;
     for (const b of G.bots) {
@@ -521,6 +546,31 @@
     lastScoreB = setScoreBump('score-b', G.score.b, lastScoreB);
     const bombOn = G.cfg.bomb;
     const zOn = !!G.cfg.zombie;
+    // 爆破回合数显示
+    const rt = $('round-tag');
+    if (rt) {
+      rt.style.display = bombOn ? 'inline-block' : 'none';
+      if (bombOn) rt.textContent = '第' + G.round + '回合';
+    }
+    // 出生保护提示（爆破回合开局 3 秒无敌）
+    const ph = $('protect-hint');
+    if (ph) {
+      const pt = P.protectT || 0;
+      const showP = bombOn && !P.dead && pt > 0;
+      ph.style.display = showP ? 'block' : 'none';
+      if (showP) ph.textContent = '出生保护 ' + pt.toFixed(1) + 's';
+    }
+    // 阵亡观战条
+    const spb = $('spectate-bar');
+    if (spb) {
+      const showSp = !!(bombOn && P.dead);
+      spb.style.display = showSp ? 'flex' : 'none';
+      if (showSp) {
+        const sn = $('spec-name');
+        const sp = G.spectate;
+        if (sn) sn.textContent = sp ? ((sp.name || '队友') + (NS.weapons[sp.weapon] ? ' · ' + NS.weapons[sp.weapon].name : '')) : '等待队友…';
+      }
+    }
     const tagA = $('tb-tag-a'), tagB = $('tb-tag-b');
     if (tagA) tagA.textContent = zOn ? '人类' : (bombOn ? '潜伏者' : '保卫者');
     if (tagB) tagB.textContent = zOn ? '幽灵' : (bombOn ? '保卫者' : '潜伏者');
@@ -598,7 +648,8 @@
     const rdEl = $('reddot');
     const hasDot = !!(P.aiming && !P.dead && w.cat !== 'sniper' && w.cat !== 'melee' && w.cat !== 'grenade' && w.cat !== 'knife');
     if (rdEl) rdEl.classList.toggle('on', hasDot);
-    ch.style.display = (scoped || hasDot) ? 'none' : '';
+    ch.style.display = (scoped || hasDot || P.dead) ? 'none' : '';
+    const rdl = $('reddot'); if (P.dead && rdl) rdl.classList.remove('on');
     // 换弹进度条
     const rh = $('reload-hint');
     if (P.reloading) {

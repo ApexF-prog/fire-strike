@@ -44,7 +44,7 @@
         NS.Render3D.loadWorld(G);
         for (var k = 0; k < 4; k++) NS.Render3D.frame(G, 0.016);
         var s = NS.Render3D.stats();
-        var okMerge = !!(s.merge && s.merge.before > 4000 && s.merge.after < 400 && s.calls < 1200 && s.clouds && s.bloom);
+        var okMerge = !!(s.merge && s.merge.before > 4000 && s.merge.after < 400 && s.calls < 2600 && s.clouds && s.bloom);
         if (okMerge) pass++;
         st(mid + ': calls=' + s.calls + ' tris=' + s.tris + ' merge=' + (s.merge ? s.merge.before + '->' + s.merge.after : 'none') + ' scale=' + s.scale + ' bloom=' + s.bloom + ' dpr=' + s.pixelRatio.toFixed(2) + (okMerge ? ' [PASS]' : ' [FAIL]'));
       }

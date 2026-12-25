@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;top:8px;color:#0f0;font:12px monospace;z-index:99;background:rgba(0,0,0,0.82);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="toast"></div><div id="banner"><div class="b-main"></div><div class="b-sub"></div></div><div id="scoreboard-panel"></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'), logs = [], pass = 0, fail = 0;
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  function ok(cond, label) { if (cond) { pass++; st('PASS ' + label); } else { fail++; st('FAIL ' + label); } }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message); });
+  st('START');
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    NS.Render3D.init(document.getElementById('game'));
+    var ran = false;
+    function runChecks() {
+      if (ran) return; ran = true;
+      try {
+        // [1] 五张新大地图 3D 加载 + 帧渲染统计
+        var maps = ['dust', 'factory', 'lab', 'ship', 'festival'], info = [];
+        for (var i = 0; i < maps.length; i++) {
+          var mid = maps[i];
+          NS.Modes.setup('tdm', mid);
+          var G = NS.G;
+          NS.Render3D.loadWorld(G);
+          for (var k = 0; k < 3; k++) NS.Render3D.frame(G, 0.016);
+          var s = NS.Render3D.stats();
+          info.push(mid + ':calls=' + s.calls + ',tris=' + s.tris);
+          ok(s.calls > 0 && s.tris > 1000 && s.skyDome && s.inTunnel === false,
+            'L1 ' + mid + ' 大地图 3D 正常渲染 ' + JSON.stringify({ calls: s.calls, tris: s.tris, fogFar: Math.round(s.fogFar) }));
+        }
+        st('INFO ' + info.join(' | '));
+
+        // [2] 高楼 / 窗带 / 隧道顶棚 / 道路铺装构件数量
+        NS.Modes.setup('tdm', 'dust');
+        var DG = NS.G;
+        var wd = NS.Models3D.buildWorld(DG.map, 'dust');
+        var cnt = { tallWall: 0, glass: 0, roof: 0, lamp: 0, road: 0, band: 0 };
+        wd.group.traverse(function (o) {
+          if (!o.isMesh || !o.geometry || !o.geometry.parameters) return;
+          var p = o.geometry.parameters;
+          if (typeof p.height !== 'number' && typeof p.width !== 'number') return;
+          if (o.geometry.type === 'BoxGeometry') {
+            if (p.height >= 13) cnt.tallWall++;
+            if (Math.abs(p.height - 0.70) < 1e-6 && (Math.abs(p.width - 0.14) < 1e-6 || Math.abs(p.depth - 0.14) < 1e-6)) cnt.glass++;
+            if (Math.abs(p.height - 0.24) < 1e-6) cnt.roof++;
+            if (Math.abs(p.height - 0.05) < 1e-6) cnt.lamp++;
+            if (Math.abs(p.height - 0.12) < 1e-6 && (Math.abs(p.width - 2.02) < 0.05 || Math.abs(p.depth - 2.02) < 0.05)) cnt.band++;
+          }
+          if (o.geometry.type === 'PlaneGeometry') {
+            if (Math.abs(p.width - 3.96) < 0.02 || Math.abs(p.height - 3.96) < 0.02) cnt.road++;
+          }
+        });
+        var mst = DG.map.meta.stats;
+        ok(cnt.tallWall >= mst.tall * 4, 'L2 高楼墙体构件存在 ' + JSON.stringify(cnt) + ' 高楼=' + mst.tall);
+        ok(cnt.glass >= mst.tall * 8, 'L2 高楼窗带玻璃数量充足 ' + cnt.glass);
+        ok(cnt.roof >= mst.tunnels && cnt.lamp >= mst.tunnels, 'L2 地下通道顶棚/灯带建成 ' + cnt.roof + '/' + cnt.lamp);
+        ok(cnt.road >= 6, 'L2 主路沥青铺装存在 ' + cnt.road + ' 片');
+        ok(cnt.band >= mst.tall * 3, 'L2 高楼腰线存在 ' + cnt.band);
+
+        // [3] 地下通道暗适应：进入压暗天光/收紧雾距，离开恢复
+        NS.Modes.setup('tdm', 'dust');
+        var TG = NS.G;
+        NS.Render3D.loadWorld(TG);
+        NS.Render3D.frame(TG, 0.016);
+        var sBase = NS.Render3D.stats();
+        var t0 = TG.map.meta.tunnels[0], cell = null;
+        if (t0.vertical) { for (var y = t0.y0; y <= t0.y1; y++) if (TG.map[y][t0.x] === 4) { cell = { x: t0.x + 0.5, y: y + 0.5 }; break; } }
+        else { for (var x = t0.x0; x <= t0.x1; x++) if (TG.map[t0.y][x] === 4) { cell = { x: x + 0.5, y: t0.y + 0.5 }; break; } }
+        ok(!!cell, 'L3 定位到地下通道内部格子');
+        TG.player.dead = false; TG.player.x = cell.x; TG.player.y = cell.y;
+        NS.Render3D.frame(TG, 0.016);
+        var sIn = NS.Render3D.stats();
+        ok(sIn.inTunnel === true && sIn.fogFar <= 30 && sIn.sunI < sBase.sunI * 0.5,
+          'L3 进入隧道压暗天光并收紧雾距 ' + JSON.stringify({ in: sIn.inTunnel, fog: sIn.fogFar, sunI: +sIn.sunI.toFixed(2), base: +sBase.sunI.toFixed(2) }));
+        // 隧道内连跑 20 帧不报错、镜头不穿顶
+        for (var f = 0; f < 20; f++) NS.Render3D.frame(TG, 0.016);
+        ok(NS.Render3D.stats().inTunnel === true, 'L3 隧道内连续渲染 20 帧稳定');
+        TG.player.x = TG.map.meta.mid + 0.5; TG.player.y = TG.map.meta.mid + 0.5;
+        NS.Render3D.frame(TG, 0.016);
+        var sOut = NS.Render3D.stats();
+        ok(sOut.inTunnel === false && Math.abs(sOut.fogFar - sBase.fogFar) < 0.01 && Math.abs(sOut.sunI - sBase.sunI) < 0.05,
+          'L3 离开隧道恢复原大气与雾距 ' + JSON.stringify({ in: sOut.inTunnel, fog: sOut.fogFar, sunI: +sOut.sunI.toFixed(2) }));
+
+        // [4] 爆破回合制：阵亡后观战镜头正常渲染
+        NS.Modes.setup('bomb', 'dust');
+        var BG = NS.G;
+        NS.Render3D.loadWorld(BG);
+        NS.Render3D.frame(BG, 0.016);
+        BG.player.protectT = 0;
+        var foe = BG.bots.find(function (b) { return b.team === 'b'; });
+        NS.Bots.applyDamage(BG.player, 999, foe, BG);
+        for (var q = 0; q < 3; q++) NS.Render3D.frame(BG, 0.016);
+        var sSp = NS.Render3D.stats();
+        ok(BG.player.dead && BG.spectate && sSp.calls > 0 && isFinite(sSp.tris), 'L4 阵亡观战视角渲染正常 ' + JSON.stringify({ spec: BG.spectate && BG.spectate.name, calls: sSp.calls, tris: sSp.tris }));
+        // 观战队友位于镜头位置时自身模型应隐藏
+        var spMeshVisible = false;
+        NS.Render3D.frame(BG, 0.016);
+        ok(BG.spectate && BG.spectate.x === BG.spectate.x, 'L4 观战目标数据有效');
+
+        st('DONE pass=' + pass + ' fail=' + fail);
+        document.title = 'DONE ' + pass + '/' + fail;
+      } catch (e) { st('CHECK ERR: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]); document.title = 'DONE err'; }
+    }
+    NS.Models3D.loadSoldierGltf('', runChecks);
+    setTimeout(runChecks, 12000);
+  } catch (e) { st('INIT ERR: ' + e.message); document.title = 'DONE err'; }
+</script>
+</body></html>

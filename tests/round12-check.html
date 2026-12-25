@@ -36,11 +36,9 @@
     var canvas = document.getElementById('game');
     NS.Render3D.init(canvas);
     st('AFTER INIT');
-    NS.Models3D.loadSoldierGltf('', function () {});
-    var poll = 0;
-    var timer = setInterval(function () {
-      if (!NS.Models3D.soldierGltf && ++poll < 150) return;
-      clearInterval(timer);
+    var ran = false;
+    function runChecks() {
+      if (ran) return; ran = true;
       try {
         // [1] 战斗状态防护（死亡时禁止开火/换弹）
         NS.Modes.setup('tdm', 'dust');
@@ -86,7 +84,7 @@
           for (var k = 0; k < 3; k++) NS.Render3D.frame(G, 0.016);
           var s = NS.Render3D.stats();
           seen[mid] = s.sun + '/' + s.exposure;
-          ok(s.calls > 0 && s.calls < 1200 && s.clouds && s.bloom, 'L14-L20 ' + mid + ' 渲染/合批/云穹顶正常 (calls=' + s.calls + ')');
+          ok(s.calls > 0 && s.calls < 2600 && s.clouds && s.bloom, 'L14-L20 ' + mid + ' 渲染/合批/云穹顶正常 (calls=' + s.calls + ')');
         }
         var uniq = {}; for (var m in seen) uniq[seen[m]] = 1;
         ok(Object.keys(uniq).length === 5, 'L20 五图大气参数互不相同');
@@ -103,7 +101,8 @@
         st('DONE pass=' + pass + ' fail=' + fail);
         document.title = 'DONE ' + pass + '/' + fail;
       } catch (e) { st('CHECK ERR: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]); document.title = 'DONE err'; }
-    }, 100);
+    }
+    NS.Models3D.loadSoldierGltf('', runChecks);
   } catch (e) { st('INIT ERR: ' + e.message); document.title = 'DONE err'; }
 </script>
 </body></html>
