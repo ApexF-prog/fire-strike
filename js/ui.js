@@ -1446,7 +1446,7 @@
     const el = $('scoreboard-panel'); if (!el || !G) return;
     const P = G.player;
     const bombOn = !!G.cfg.bomb, zOn = !!G.cfg.zombie;
-    const nameA = zOn ? '人类' : (bombOn ? '潜伏者' : '佣兵'), nameB = zOn ? '幽灵' : (bombOn ? '佣兵' : '潜伏者');
+    const nameA = zOn ? '人类' : (bombOn ? '潜伏者' : '保卫者'), nameB = zOn ? '幽灵' : (bombOn ? '保卫者' : '潜伏者');
     const head = `<div class="sb-row sb-head"><span class="sb-rank">#</span><span class="sb-name">玩家</span><span class="sb-k">击杀</span><span class="sb-d">死亡</span><span class="sb-hs">爆头</span><span class="sb-dmg">伤害</span></div>`;
     const meRow = { name: '你', k: P.kills || 0, d: P.deaths || 0, hs: P.headshots || 0, dmg: P.damageDealt || 0, me: true };
     let body = '';

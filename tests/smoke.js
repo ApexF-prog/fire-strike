@@ -136,7 +136,23 @@ console.log('\n[8] 深度优化回归');
 NS.Modes.setup('ffa', 'dust');
 const ffaBots = NS.G.bots;
 ok(ffaBots.length === 7 && ffaBots.every(b => b.team === 'b'), 'FFA 开局 7 个 bot');
-// 直接构造两个同队 bot 互测目标选择（通过跑 AI 若干帧，确认会有互伤发生）
+// 直接构造两个同队 bot 在开放走廊对射，避免随机出生点遮挡导致偶发无互伤
+{
+  const fm = NS.G.map;
+  let spot = null;
+  for (let y = 1; y < fm.length - 1 && !spot; y++) {
+    for (let x = 2; x < fm[0].length - 5; x++) {
+      let good = true;
+      for (let k = 0; k <= 3; k++) if (fm[y][x + k] !== 0) { good = false; break; }
+      if (good && NS.Engine.lineClear(x + 0.5, y + 0.5, x + 3.5, y + 0.5)) { spot = { x: x + 0.5, y: y + 0.5 }; break; }
+    }
+  }
+  if (spot) {
+    const b0 = ffaBots[0], b1 = ffaBots[1];
+    b0.x = spot.x; b0.y = spot.y; b0.ang = 0; b0.dead = false; b0.hp = 100; b0.stunT = 0;
+    b1.x = spot.x + 2.5; b1.y = spot.y; b1.ang = Math.PI; b1.dead = false; b1.hp = 100; b1.stunT = 0;
+  }
+}
 let ffaBotHit = false;
 for (let f = 0; f < 240 && !ffaBotHit; f++) {
   NS.Modes.update(1 / 30);
@@ -520,7 +536,10 @@ NS.Modes.__transformPlayer(Z11b, 'hunter');
 ok(Z11b.player.kind === 'hunter' && Z11b.player.weapon === 'hunter_blade', '第十一轮：变身幽灵猎手后持猎手刃');
 Z11b.onPlayerDeath(Z11b.bots.find(b => b.team === 'b'));
 ok(Z11b.player._respawnHuman === true && Z11b.player.infected === false, '第十一轮：猎手阵亡不变异为幽灵');
-Z11b.player.respawnT = 0.04; Z11b.timeLeft = 100; Z11b.allowRespawn = true;
+Z11b.player.respawnT = 0.04; Z11b.timeLeft = 170; Z11b.allowRespawn = true;
+Z11b.hunterBoxesSpawned = 1; Z11b.ultimateBoxesSpawned = 1; // 屏蔽随机补给箱变身干扰
+// 屏蔽场上幽灵 Bot，避免重生瞬间被随机感染干扰断言
+for (const b of Z11b.bots) { b.dead = true; b.respawnT = 999; }
 for (let i = 0; i < 4; i++) NS.Modes.update(0.05);
 ok(Z11b.player.kind === 'soldier' && Z11b.player.team === 'a' && Z11b.player.maxHp === 100 && Z11b.player.weapon !== 'hunter_blade', '第十一轮：猎手重生恢复人类士兵与主武器');
 
@@ -552,7 +571,18 @@ NS.Engine.lineClear = (x1, y1, x2, y2) => {
 for (let i = 0; i < 6; i++) NS.Bots.update(0.05, ZW);
 NS.Engine.lineClear = origClear11;
 ok(hw11.hp === 100 && hw11.kind === 'soldier', '第十一轮：幽灵隔墙无法抓挠/感染');
-zw11.x = hw11.x + 0.85; zw11.y = hw11.y; zw11.cooldown = 0; hw11.hp = 100;
+// 选一个与 hw11 同侧无遮挡且可站立的贴身位置，避免出生点靠墙导致偶发失败
+{
+  let placed = false;
+  for (const [dx, dy] of [[0.85, 0], [-0.85, 0], [0, 0.85], [0, -0.85]]) {
+    const tx = hw11.x + dx, ty = hw11.y + dy;
+    if (NS.Engine.canMove(tx, ty, 0.15) && origClear11(tx, ty, hw11.x, hw11.y)) {
+      zw11.x = tx; zw11.y = ty; placed = true; break;
+    }
+  }
+  if (!placed) { zw11.x = hw11.x; zw11.y = hw11.y; }
+}
+zw11.cooldown = 0; hw11.hp = 100; hw11.stunT = 99;
 NS.Bots.update(0.05, ZW); NS.Bots.update(0.05, ZW);
 ok(hw11.hp < 100 || hw11.kind === 'zombie', '第十一轮：无遮挡贴身时幽灵可以造成伤害');
 
@@ -632,7 +662,9 @@ armPlayer11(TG, pw11.id);
 tgA.x = op.x + 3; tgA.y = op.y; tgB.x = op.x + 5; tgB.y = op.y;
 tgA.hp = 99999; tgB.hp = 99999; tgA.dead = false; tgB.dead = false;
 const dd1 = TG.player.damageDealt || 0;
-NS.Modes.fire();
+// 固定随机源，排除暴击/爆头倍率对「穿透伤害衰减」断言的偶发干扰
+vm.runInContext('var _origRand11 = Math.random; Math.random = () => 0.5', ctx);
+try { NS.Modes.fire(); } finally { vm.runInContext('Math.random = _origRand11', ctx); }
 const hitA = 99999 - tgA.hp, hitB = 99999 - tgB.hp;
 ok(hitA > 0 && hitB > 0 && hitB < hitA, '第十一轮：穿甲弹贯穿命中第二名目标且伤害衰减（' + hitA + ' → ' + hitB + '）');
 
@@ -646,6 +678,19 @@ for (const b of [fA, fB]) { b.dead = false; b.kind = 'soldier'; b.stunT = 999; b
 FG.fireZones.push({ x: fp.x + 1.5, y: fp.y, r: 4, ttl: 3, tick: 0, team: 'a', dmg: 12 });
 NS.Modes.update(0.05);
 ok(fA.hp === 100 && fB.hp < 100, '第十一轮：己方燃烧区不伤队友、仍对敌方生效（队友 ' + Math.round(fA.hp) + ' / 敌方 ' + Math.round(fB.hp) + '）');
+
+/* ---- 第十二轮：状态防护与弹道统计精度 ---- */
+NS.Modes.setup('tdm', 'dust');
+const R12 = NS.G; R12.allowRespawn = false;
+R12.player.dead = true; R12.player.ammo = 20; R12.player.reloading = false;
+NS.Modes.fire(); NS.Modes.reload();
+ok(R12.player.ammo === 20 && !R12.player.reloading, '第十二轮：死亡状态禁止开火与换弹');
+R12.player.dead = false;
+const bw12 = NS.weaponList.find(w => w.skills && w.skills.includes('burst') && w.cat !== 'melee' && !w.throw);
+armPlayer11(R12, bw12.id);
+R12.player.shotsFired = 0; R12.player.ammo = 10;
+NS.Modes.fire();
+ok(R12.player.shotsFired === 3 && R12.player.ammo === 7, '第十二轮：三连发命中率统计按实际击发数计（3 发）');
 
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);
 process.exit(failed ? 1 : 0);

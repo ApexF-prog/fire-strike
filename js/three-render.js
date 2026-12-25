@@ -360,9 +360,11 @@
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m || !m.isMeshStandardMaterial) continue;
-        if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(1.0, (m.envMapIntensity || 1) * 1.7);
-        if (m.color && m.color.isColor) m.color.multiplyScalar(1.12);
-        if (m.roughness !== undefined) m.roughness = Math.max(0.18, m.roughness * 0.9);
+        // 金属件只适度提反射、不抬基色，避免高金属度表面被烘成亮白塑料
+        const metal = m.metalness || 0;
+        if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(0.85, (m.envMapIntensity || 1) * (metal > 0.5 ? 1.25 : 1.55));
+        if (m.color && m.color.isColor && metal < 0.5) m.color.multiplyScalar(1.08);
+        if (m.roughness !== undefined) m.roughness = Math.max(0.24, m.roughness * 0.96);
       }
     });
   }
@@ -399,7 +401,7 @@
   /* ---------- 分地图大气参数（太阳色温/强度/方位、半球光、曝光、雾距、云量） ---------- */
   const ATMOS = {
     // 沙漠小镇：正午暖阳，通透高对比，薄云
-    dust: { sun: 0xffdfae, sunI: 2.4, sunPos: [24, 20, 14], hemiSky: 0xbcd2ec, hemiGround: 0x4a3b28, hemiI: 0.36, fill: 0x8ea6c4, fillI: 0.22, exposure: 1.04, fogNear: 24, fogFar: 112, clouds: 0.55, cloudTint: '#ffffff', sunX: 0.70, sunY: 0.40, sunGlow: 1.0 },
+    dust: { sun: 0xffe4b8, sunI: 2.55, sunPos: [24, 22, 14], hemiSky: 0xc7dcf4, hemiGround: 0x5a4a34, hemiI: 0.42, fill: 0x96b0cf, fillI: 0.26, exposure: 1.06, fogNear: 32, fogFar: 138, clouds: 0.65, cloudTint: '#ffffff', sunX: 0.70, sunY: 0.40, sunGlow: 1.0 },
     // 废弃工厂：阴天冷光，低角度侧逆光，雾更近更浓，云层密布
     factory: { sun: 0xdfe6f0, sunI: 1.75, sunPos: [-18, 26, 10], hemiSky: 0x9fb2c8, hemiGround: 0x34302c, hemiI: 0.5, fill: 0x7c8ea6, fillI: 0.3, exposure: 0.98, fogNear: 18, fogFar: 92, clouds: 1.0, cloudTint: '#d2d9e2', sunX: 0.42, sunY: 0.34, sunGlow: 0.4 },
     // 生化基地：冷青色调，幽暗潮湿，微光穿透
@@ -460,7 +462,7 @@
     try {
       cloudTex = makeCloudDomeTex((atm && atm.cloudTint) || '#ffffff');
       const geo = new T.SphereGeometry(120, 32, 12);
-      const mat = new T.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.28 + 0.3 * ((atm && atm.clouds) || 0.6), side: T.BackSide, depthWrite: false, fog: false });
+      const mat = new T.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.18 + 0.2 * ((atm && atm.clouds) || 0.6), side: T.BackSide, depthWrite: false, fog: false });
       cloudDome = new T.Mesh(geo, mat);
       cloudDome.renderOrder = -2;
       cloudDome.frustumCulled = false;
@@ -495,7 +497,7 @@
     const tc = new T.Color(topColor), hc = new T.Color(horizonColor);
     const top = '#' + tc.clone().multiplyScalar(0.78).getHexString();
     const mid = '#' + tc.getHexString();
-    const hor = '#' + tc.clone().lerp(new T.Color(hc), 0.42).getHexString();
+    const hor = '#' + tc.clone().lerp(new T.Color(hc), 0.14).getHexString();
     const low = '#' + hc.clone().multiplyScalar(0.72).getHexString();
     const grd = g.createLinearGradient(0, 0, 0, H);
     grd.addColorStop(0, top);
@@ -545,7 +547,7 @@
     // 地平线薄雾带
     const haze = g.createLinearGradient(0, H * 0.44, 0, H * 0.56);
     haze.addColorStop(0, 'rgba(255,255,255,0)');
-    haze.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+    haze.addColorStop(0.5, 'rgba(255,255,255,0.16)');
     haze.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = haze; g.fillRect(0, H * 0.44, W, H * 0.12);
 
@@ -620,11 +622,11 @@
     const col = kind === 'terminator' ? 0x59a8ff : kind === 'ultimate' ? 0xff5a3c : kind === 'hunter' ? 0xffd45a : kind === 'zombie' ? 0xff2211 : (team === 'a' ? 0x3f9bff : 0xff3f38);
     let h = height ? height + 0.22 : 0;
     if (!h) { root.updateMatrixWorld(true); const box = new T.Box3().setFromObject(root); h = box.max.y + 0.22; }
-    const geo = new T.OctahedronGeometry(0.125);
-    const mat = new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 1, depthTest: false, depthWrite: false, blending: T.AdditiveBlending });
+    const geo = new T.OctahedronGeometry(0.072);
+    const mat = new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, blending: T.AdditiveBlending });
     const m = new T.Mesh(geo, mat);
     m.position.set(0, h, 0);
-    m.scale.set(1, 1.4, 1);
+    m.scale.set(1, 1.25, 1);
     m.renderOrder = 995;
     root.add(m);
     // 脚底接触阴影（blob shadow）：让角色"落地"，消除漂浮感
@@ -710,10 +712,19 @@
       sh.position.y = 1.0; sh.visible = false; root.add(sh); root.userData.shieldMesh = sh;
     } else if (k === 'hunter' || k === 'ultimate') {
       const col = k === 'ultimate' ? 0xff5a3c : 0xffd45a;
-      const bladeMat = new T.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.8 });
+      const bladeMat = new T.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.55, roughness: 0.22, metalness: 0.86 });
+      const steel = new T.MeshStandardMaterial({ color: 0x9aa6b4, roughness: 0.24, metalness: 0.9 });
+      const grip = new T.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.8, metalness: 0.15 });
       for (const sd of [-1, 1]) {
-        const blade = new T.Mesh(new T.BoxGeometry(0.045, 0.66, 0.075), bladeMat);
-        blade.position.set(-0.44, 0.98, sd * 0.16); blade.rotation.z = -0.5; root.add(blade);
+        const g = new T.Group();
+        g.position.set(-0.44, 0.98, sd * 0.16); g.rotation.z = -0.5;
+        const blade = new T.Mesh(new T.BoxGeometry(0.036, 0.66, 0.075), bladeMat); blade.position.y = 0.3; g.add(blade);
+        // 刀背钢脊 + 血槽 + 护手 + 缠绳握把（对标 CF 猎手双刃的机械砍刀轮廓）
+        const spine = new T.Mesh(new T.BoxGeometry(0.018, 0.62, 0.022), steel); spine.position.set(0.026, 0.3, 0); g.add(spine);
+        const fuller = new T.Mesh(new T.BoxGeometry(0.01, 0.42, 0.012), grip); fuller.position.set(-0.02, 0.3, 0); g.add(fuller);
+        const guard = new T.Mesh(new T.BoxGeometry(0.09, 0.032, 0.16), steel); guard.position.y = -0.02; g.add(guard);
+        const handle = new T.Mesh(new T.CylinderGeometry(0.022, 0.024, 0.18, 8), grip); handle.position.y = -0.12; g.add(handle);
+        root.add(g);
       }
     }
   }
@@ -822,7 +833,8 @@
     const c = w.cat || 'rifle';
     if (c === 'sniper') return { scale: 0.88, baseX: 0.46, baseY: -0.42, baseZ: -0.98, yaw: 0.38, aimX: 0.04, aimY: -0.17, aimZ: -0.9, muzzleZ: 0.92 };
     if (c === 'pistol') return { scale: 1.08, baseX: 0.31, baseY: -0.27, baseZ: -0.7, yaw: 0.16, aimX: 0.025, aimY: -0.135, aimZ: -0.6, muzzleZ: 0.44 };
-    if (c === 'melee' || c === 'grenade') return { scale: 0.95, baseX: 0.36, baseY: -0.38, baseZ: -0.78, yaw: 0.4, aimX: 0.14, aimY: -0.2, aimZ: -0.66, muzzleZ: 0.3 };
+    if (c === 'melee') return { scale: 0.98, baseX: 0.38, baseY: -0.34, baseZ: -0.72, yaw: -0.5, aimX: 0.14, aimY: -0.2, aimZ: -0.62, muzzleZ: 0.3 };
+    if (c === 'grenade') return { scale: 0.95, baseX: 0.36, baseY: -0.38, baseZ: -0.78, yaw: 0.4, aimX: 0.14, aimY: -0.2, aimZ: -0.66, muzzleZ: 0.3 };
     if (c === 'smg') return { scale: 0.92, baseX: 0.46, baseY: -0.42, baseZ: -0.94, yaw: 0.42, aimX: 0.045, aimY: -0.16, aimZ: -0.84, muzzleZ: 0.62 };
     if (c === 'mg') return { scale: 0.86, baseX: 0.5, baseY: -0.44, baseZ: -1.0, yaw: 0.42, aimX: 0.05, aimY: -0.17, aimZ: -0.88, muzzleZ: 0.68 };
     if (c === 'shotgun') return { scale: 0.88, baseX: 0.46, baseY: -0.42, baseZ: -0.98, yaw: 0.42, aimX: 0.045, aimY: -0.165, aimZ: -0.86, muzzleZ: 0.64 };

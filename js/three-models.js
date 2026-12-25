@@ -782,12 +782,19 @@
     inner.position.x -= (b0.min.x + b0.max.x) / 2;
     inner.position.z -= (b0.min.z + b0.max.z) / 2;
     inner.updateMatrixWorld(true);
-    // 2) 肤色 / 制服色调差异（材质独立 clone 后微调，仅轻微调整）
+    // 2) 阵营制服染色 + 肤色/装备个体差异（对标 CF：保卫者冷蓝灰战术服 / 潜伏者沙黄作战服）
+    //    仅对低饱和制服材质做轻度染色，保留皮肤与装备纹理；同时整体提亮避免暗光下糊成黑块
+    const uniformTint = new T.Color(team === 'a' ? 0x3f5c7a : 0x8a6a3c);
     holderClone.traverse(o => {
       if (!o.isMesh) return;
       if (o.material && o.material.clone) o.material = o.material.clone();
       const m = o.material;
-      if (m.color && m.color.isColor) m.color.offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.16, (rnd() - 0.5) * 0.1);
+      if (m.color && m.color.isColor) {
+        m.color.offsetHSL((rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.12, (rnd() - 0.5) * 0.08);
+        const hsl = {}; m.color.getHSL(hsl);
+        if (hsl.s < 0.42 && hsl.l > 0.12 && hsl.l < 0.72) m.color.lerp(uniformTint, 0.32);
+        m.color.offsetHSL(0, 0, 0.04); // 战场可读性：避免人物与灰暗地面/墙体黏在一起
+      }
     });
     // 包围盒（体型缩放后，脚底已落地、水平已居中）
     const box = new T.Box3().setFromObject(holderClone);
@@ -803,6 +810,29 @@
     const band = new T.Mesh(boxGeo(0.03, 0.04, W * 0.4), lam(NS.pick([0x3a5a42, 0x6a4a30, 0x2c3a44, 0x5a3a5a, 0x4a4a30, 0x3a4a5a, 0x6a2a2a])));
     band.position.set(frontX - 0.004, headY + 0.07, 0);
     holderClone.add(band);
+    // 4b) CF 式头盔夜视仪支架 + 战术面罩与滤毒罐（强化正面剪影与防护感）
+    const gearMat = lam(0x20252a);
+    const nvg = new T.Mesh(rboxGeo(0.055, 0.035, W * 0.18, 0.008, 2), gearMat);
+    nvg.position.set(frontX - 0.01, headY + 0.115, 0); holderClone.add(nvg);
+    const nvgLens = new T.Mesh(boxGeo(0.012, 0.022, W * 0.1), new T.MeshBasicMaterial({ color: teamColor }));
+    nvgLens.position.set(frontX - 0.038, headY + 0.115, 0); holderClone.add(nvgLens);
+    const mask = new T.Mesh(rboxGeo(0.052, 0.09, W * 0.28, 0.022, 2), gearMat);
+    mask.position.set(frontX - 0.015, headY - 0.075, 0); holderClone.add(mask);
+    for (const sz of [-1, 1]) {
+      const filter = new T.Mesh(cylGeo(0.022, 0.022, 0.028, 8), lam(0x353b40));
+      filter.rotation.z = Math.PI / 2;
+      filter.position.set(frontX - 0.045, headY - 0.078, sz * W * 0.085); holderClone.add(filter);
+    }
+    // 4c) 护膝 + 靴口束带 + 阵营肩部识别条（四肢与肩部也有阵营色，远距可辨）
+    const kneeMat = lam(0x262c32);
+    for (const sz of [-1, 1]) {
+      const knee = new T.Mesh(rboxGeo(0.055, 0.085, 0.095, 0.024, 2), kneeMat);
+      knee.position.set(frontX - 0.015, H * 0.27, sz * W * 0.19); holderClone.add(knee);
+      const bootBand = new T.Mesh(boxGeo(0.16, 0.028, 0.09), lam(0x1b1f24));
+      bootBand.position.set(0.02, H * 0.062, sz * W * 0.19); holderClone.add(bootBand);
+      const shoulderStripe = new T.Mesh(boxGeo(0.09, 0.022, 0.02), new T.MeshBasicMaterial({ color: teamColor }));
+      shoulderStripe.position.set(0.015, headY - H * 0.155, sz * W * 0.42); holderClone.add(shoulderStripe);
+    }
     // 5) 战术背心 + 弹匣包 + 胸口徽章（贴身包裹躯干）
     const vestMat = lam(NS.pick([0x232a22, 0x2a2620, 0x1e242c]));
     const pouchMat = lam(NS.pick([0x3a3226, 0x2c2c24, 0x322a20]));
@@ -912,6 +942,31 @@
         claw.rotation.z = Math.PI / 2;
         holderClone.add(claw);
       }
+    }
+    // 7) 撕裂战服 + 暗红血管/伤口（与人类士兵形成清晰的轮廓与色彩差异）
+    const woundMat = new T.MeshBasicMaterial({ color: 0x6b0e08, transparent: true, opacity: 0.85, depthWrite: false });
+    const ribMat = lam(0xa89474);
+    for (let i = 0; i < 4; i++) {
+      const z = (rnd() - 0.5) * W * 0.42;
+      const y = headY - H * (0.24 + i * 0.055);
+      const tear = new T.Mesh(boxGeo(0.012, 0.012 + rnd() * 0.025, 0.055 + rnd() * 0.05), woundMat);
+      tear.position.set(frontX - 0.016, y, z); tear.rotation.x = (rnd() - 0.5) * 0.9; holderClone.add(tear);
+    }
+    for (let i = 0; i < 2; i++) {
+      const rib = new T.Mesh(rboxGeo(0.018, 0.014, 0.09, 0.004, 2), ribMat);
+      rib.position.set(frontX - 0.022, headY - H * 0.29 + i * 0.035, -0.02); holderClone.add(rib);
+    }
+    // 8) 下颌獠牙 + 破损袖口布条（近景辨识度）
+    const toothMat = lam(0xc9bfa0);
+    for (const s of [-1, 1]) {
+      const fang = new T.Mesh(new T.ConeGeometry(0.009, 0.045, 5), toothMat);
+      fang.rotation.z = Math.PI;
+      fang.position.set(frontX - 0.03, headY - 0.125, s * W * 0.06); holderClone.add(fang);
+    }
+    for (let i = 0; i < 3; i++) {
+      const rag = new T.Mesh(boxGeo(0.012, 0.09 + rnd() * 0.06, 0.032), lam(0x2a2c22));
+      rag.position.set(frontX - 0.02, headY - H * 0.42, (i - 1) * W * 0.28);
+      rag.rotation.x = (rnd() - 0.5) * 0.5; holderClone.add(rag);
     }
     return holderClone;
   };

@@ -183,7 +183,9 @@
     }
     g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '900 132px Impact,"Arial Black",sans-serif';
-    g.fillText(letter, S / 2, S / 2 + 8);
+    g.fillText(letter, S / 2, S / 2 - 10);
+    g.font = 'bold 24px Arial,sans-serif'; g.globalAlpha = 0.85;
+    g.fillText('BOMB SITE', S / 2, S / 2 + 74); g.globalAlpha = 1;
     // 做旧缺口
     g.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < 26; i++) {
@@ -204,7 +206,7 @@
       wall: ['#a79b87', '#57503f'], trim: '#8e8676', roof: '#35322c',
       wood: ['#94744a', '#523e28'], metal: '#68727c', road: ['#4e5052', ['#3e4042', '#626466', '#494b4d', '#57595b']],
       ground: ['#877f6d', ['#6f6757', '#9c927e', '#615a4c', '#938975']],
-      sky: 0x2a6ac2, fog: 0xa2afbd, container: ['#2f5d8a', '#8a3f2a', '#4a6a52', '#787d84'], sand: '#9c8d62'
+      sky: 0x1560c8, fog: 0x87b0d8, container: ['#2f5d8a', '#8a3f2a', '#4a6a52', '#787d84'], sand: '#9c8d62'
     },
     // 运输船/工业区：冷钢灰
     factory: {
@@ -400,6 +402,19 @@
       addMesh(g, boxGeo(L + 0.04, 0.46, 0.12), plinthMat, 0, 0.23, 0.045);
       // 层间腰线（一二层之间）
       addMesh(g, boxGeo(L + 0.02, 0.12, 0.1), corniceMat, 0, 2.92, 0.04);
+      // 立面两端雨水管 + 管箍 + 屋顶通风帽（打破整排方窗的重复感）
+      for (const s of [-1, 1]) {
+        const px = s * (L / 2 - 0.14);
+        addMesh(g, cylGeo(0.055, 0.055, wallH - 0.45, 8), darkMetal, px, (wallH - 0.45) / 2 + 0.22, 0.12);
+        for (const y of [1.2, 3.0, 4.8]) addMesh(g, boxGeo(0.14, 0.05, 0.08), darkMetal, px, y, 0.13);
+      }
+      for (let k = 0; k < len; k++) {
+        if (rnd() < 0.4) {
+          const lx = -L / 2 + (k + 0.5) * CELL;
+          addMesh(g, boxGeo(0.62, 0.42, 0.52), metalMat, lx, wallH + 0.35, -0.42);
+          addMesh(g, boxGeo(0.7, 0.06, 0.6), darkMetal, lx, wallH + 0.58, -0.42);
+        }
+      }
 
       // 每格一个开间：门 / 窗 / 空调 / 空白 随机分布
       const doorSlot = (len >= 2 && rnd() < 0.62) || (len === 1 && rnd() < 0.3) ? Math.floor(rnd() * len) : -1;
@@ -557,9 +572,13 @@
         const b = addMesh(g, boxGeo(diag, 0.13, 0.05), crateDark, 0, H / 2, s * (W / 2 + 0.012));
         b.rotation.z = s * ang;
       }
-      // 箱面印记（军绿喷涂条）
+      // 箱面印记（军绿喷涂条）+ 铆钉（对标 CF 补给木箱细节）
       const stencil = new T.Mesh(boxGeo(0.62, 0.2, 0.02), new T.MeshStandardMaterial({ color: 0x3b4a33, roughness: 0.9 }));
       stencil.position.set(-0.32, H * 0.6, W / 2 + 0.02); g.add(stencil);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const rivet = new T.Mesh(sphGeo(0.028, 6), darkMetal);
+        rivet.position.set(sx * (W / 2 - 0.04), H * 0.6, sz * (W / 2 + 0.032)); g.add(rivet);
+      }
       if (hasLid) {
         const top = new T.Group();
         const tw = 0.86;
@@ -659,6 +678,8 @@
         const mat = new T.MeshStandardMaterial({ color: cols[Math.floor(rnd() * cols.length)], roughness: 0.62, metalness: 0.55 });
         const body = new T.Mesh(cylGeo(0.3, 0.3, 0.92, 16), mat); body.position.y = 0.46; body.castShadow = true; body.receiveShadow = true; d.add(body);
         for (const ry of [0.26, 0.68]) { const rib = new T.Mesh(cylGeo(0.32, 0.32, 0.05, 16), darkMetal); rib.position.y = ry; d.add(rib); }
+        // 黄黑危险警示环（油桶辨识度）
+        const band = new T.Mesh(cylGeo(0.308, 0.308, 0.11, 16), hazardMat); band.position.y = 0.47; d.add(band);
         const lid = new T.Mesh(cylGeo(0.305, 0.305, 0.04, 16), darkMetal); lid.position.y = 0.93; d.add(lid);
         const cap = new T.Mesh(cylGeo(0.07, 0.07, 0.04, 8), lam(0x1a1c20)); cap.position.set(0.14, 0.96, 0.08); d.add(cap);
         d.position.set(spots[i][0] - 0.25, 0, spots[i][1] - 0.25);
@@ -1112,12 +1133,18 @@
           addMesh(g, cylGeo(0.07, 0.07, 6.0, 8), bandM, 2.28, 3.05, 0);
           faceC(g, c0[0], c0[1]);
         }
+        // CF 沙漠灰/黑色城镇风格：做旧沙卡其帆布 + 军绿包边，替代红白条纹马戏棚观感
         const canvasTex = (function () {
-          const c = cv(64, 64), q = c.getContext('2d');
-          for (let i = 0; i < 8; i++) { q.fillStyle = i % 2 ? '#b23a2c' : '#e8dcc0'; q.fillRect(i * 8, 0, 8, 64); }
+          const c = cv(128, 64), q = c.getContext('2d');
+          for (let i = 0; i < 8; i++) { q.fillStyle = i % 2 ? '#b9a682' : '#988868'; q.fillRect(i * 16, 0, 16, 64); }
+          q.fillStyle = '#454f3a'; q.fillRect(0, 0, 128, 5); q.fillRect(0, 59, 128, 5);
+          for (let i = 0; i < 70; i++) {
+            q.fillStyle = 'rgba(38,30,18,' + (0.04 + Math.random() * 0.11).toFixed(2) + ')';
+            q.fillRect(Math.random() * 128, Math.random() * 64, 2 + Math.random() * 14, 1 + Math.random() * 4);
+          }
           return texOf(c, 1, 1);
         })();
-        const clothM = new T.MeshStandardMaterial({ map: canvasTex, roughness: 0.92, metalness: 0.0, side: T.DoubleSide });
+        const clothM = new T.MeshStandardMaterial({ map: canvasTex, roughness: 0.94, metalness: 0.0, side: T.DoubleSide });
         for (const ci of [1, 2]) {
           const g = new T.Group(); const c0 = corners[ci];
           for (const [sx, sz] of [[-1.25, -1.25], [1.25, -1.25], [-1.25, 1.25], [1.25, 1.25]]) {
@@ -1125,6 +1152,15 @@
             addMesh(g, cylGeo(0.07, 0.08, hh, 8), woodM, sx, hh / 2, sz);
           }
           const cloth = addMesh(g, new T.BoxGeometry(3.2, 0.04, 3.3), clothM, 0, 3.38, 0); cloth.rotation.z = 0.16;
+          // 下垂帆布檐边 + 货架与补给木箱（CF 集市场景层次）
+          for (const sz of [-1, 1]) {
+            const flap = addMesh(g, boxGeo(3.2, 0.24, 0.03), clothM, 0, 3.22, sz * 1.64);
+            flap.rotation.z = 0.16;
+          }
+          addMesh(g, boxGeo(1.9, 0.08, 0.42), woodM, 0, 1.05, -1.05);
+          for (const sx of [-0.85, 0.85]) addMesh(g, boxGeo(0.08, 1.02, 0.08), woodM, sx, 0.51, -1.05);
+          addMesh(g, boxGeo(0.58, 0.42, 0.46), crateDark, -0.4, 1.3, -1.05);
+          addMesh(g, boxGeo(0.44, 0.34, 0.4), crateDark, 0.35, 1.26, -1.05);
           addMesh(g, boxGeo(3.1, 0.07, 0.07), woodM, 0, 3.2, 1.55);
           addMesh(g, boxGeo(3.1, 0.07, 0.07), woodM, 0, 3.2, -1.55);
           addMesh(g, boxGeo(1.7, 0.85, 0.9), woodM, 0, 0.45, 0.4);
@@ -1458,6 +1494,16 @@
       for (let i = 0; i < 4; i++) mesh(rboxGeo(0.022, 0.062, 0.03, 0.009, 2), gloveMat, -0.062, -0.108 - i * 0.002, -0.03 + i * 0.026, 0.1, 0, -0.2);
       mesh(cylGeo(0.046, 0.054, 0.075, 10), cuffMat, -0.07, -0.196, 0.08, Math.PI / 2 - 0.25, 0, -0.2);
       sleeve([-0.065, -0.21, 0.1], [-0.24, -0.62, 0.26], 0.044, 0.06);
+    } else if (cat === 'melee') {
+      // 近战：战术手套握持刀柄 + 护指 + 迷彩小臂（修复刀战只有悬空握把的问题）
+      mesh(rboxGeo(0.088, 0.11, 0.105, 0.026, 2), gloveMat, -0.014, -0.145, 0.022, -0.12, 0.08, 0.06);
+      mesh(rboxGeo(0.068, 0.045, 0.014, 0.008, 2), padMat, -0.012, -0.13, 0.078, -0.12, 0.08, 0.06);
+      for (let i = 0; i < 4; i++) {
+        mesh(rboxGeo(0.082, 0.022, 0.058, 0.008, 2), gloveMat, -0.044, -0.108 - i * 0.024, -0.028, 0.1, 0, 0.04);
+      }
+      mesh(rboxGeo(0.026, 0.062, 0.032, 0.009, 2), gloveMat, -0.076, -0.115, 0.004, 0.12, 0, 0.3);
+      mesh(cylGeo(0.046, 0.052, 0.072, 10), cuffMat, -0.014, -0.2, 0.06, Math.PI / 2 - 0.18, 0, 0.12);
+      sleeve([-0.014, -0.21, 0.082], [0.16, -0.62, 0.38], 0.045, 0.062);
     }
     return g;
   };

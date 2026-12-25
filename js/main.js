@@ -17,6 +17,12 @@
   let recoilPitch = 0, recoilYaw = 0, bloom = 0;
 
   function $(id) { return document.getElementById(id); }
+  // 统一清空按键与开火状态：切窗口、暂停、潜能弹窗、结算/回大厅时调用，防止卡键与恢复后自动连发
+  function clearInput() {
+    keys = {}; mouseDown = false; NS._moving = false;
+    if (NS.G) NS.G.plantKey = false;
+  }
+  NS.clearInput = clearInput;
 
   function setupCanvas() {
     canvas = $('game');
@@ -67,7 +73,7 @@
     window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab') NS.UI.hideScoreboard(); if (e.code === 'KeyE' && NS.G) NS.G.plantKey = false; });
     // 鼠标：左键开火、右键开镜（pointer lock 后生效）
     canvas.addEventListener('mousedown', (e) => {
-      if (state !== 'playing') return;
+      if (state !== 'playing' || !NS.G || NS.G.paused || (NS.G.potential && NS.G.potential.pending)) return;
       // 未锁定则先锁定；但若锁定失败也要能开火（关键修复）
       if (!locked) { lock(); }
       e.preventDefault();
@@ -125,6 +131,8 @@
   document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
   // pointer lock 出错时的兜底（极少数环境）
   document.addEventListener('pointerlockerror', () => { locked = false; });
+  window.addEventListener('blur', clearInput);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
 
   /* ---------- 对局流程 ---------- */
   let pendingMatch = null;
@@ -172,7 +180,7 @@
 
   function beginMatch(modeId, mapId) {
     // 新对局重置输入/后坐力/散布残留（上一局结算时按住的左键、未归零的 bloom 不带入新局）
-    mouseDown = false; recoilPitch = 0; recoilYaw = 0; bloom = 0; lastTimeStr = '';
+    clearInput(); recoilPitch = 0; recoilYaw = 0; bloom = 0; lastTimeStr = '';
     lastEnergy = 0; lastScoreA = -1; lastScoreB = -1;
     if (NS.UI && NS.UI.hidePotential) NS.UI.hidePotential();
     NS.Modes.setup(modeId, mapId);
@@ -194,17 +202,18 @@
   }
   function showPause() {
     if (state !== 'playing') return;
+    clearInput();
     NS.UI.hideScoreboard();
     $('pause').style.display = 'flex';
     NS.G.paused = true;
   }
-  NS.resumeGame = function () { $('pause').style.display = 'none'; NS.G.paused = false; lock(); };
+  NS.resumeGame = function () { clearInput(); $('pause').style.display = 'none'; NS.G.paused = false; lock(); };
   NS.quitGame = function () { endToLobby(); };
 
   function endToLobby() {
     state = 'lobby';
     clearTimeout(pendingMatch);
-    mouseDown = false; locked = false;
+    clearInput(); locked = false;
     NS.UI.hideScoreboard();
     if (NS.UI.hidePotential) NS.UI.hidePotential();
     unlock();
@@ -244,7 +253,7 @@
   function update(dt) {
     const G = NS.G; if (!G) return;
     if (G.paused) return;
-    if (G.potential && G.potential.pending) return; // 选潜能时冻结战场
+    if (G.potential && G.potential.pending) { clearInput(); return; } // 选潜能时冻结战场并清空输入
     const P = G.player;
     if (!P.dead) {
       const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
@@ -317,6 +326,7 @@
     const res = NS.Modes.finish();
     if (!res) return;
     state = 'result';
+    clearInput();
     unlock();
     NS.Audio.ambientStop();
     $('hud').style.display = 'none';
@@ -512,8 +522,8 @@
     const bombOn = G.cfg.bomb;
     const zOn = !!G.cfg.zombie;
     const tagA = $('tb-tag-a'), tagB = $('tb-tag-b');
-    if (tagA) tagA.textContent = zOn ? '人类' : (bombOn ? '潜伏者' : '佣兵');
-    if (tagB) tagB.textContent = zOn ? '幽灵' : (bombOn ? '佣兵' : '潜伏');
+    if (tagA) tagA.textContent = zOn ? '人类' : (bombOn ? '潜伏者' : '保卫者');
+    if (tagB) tagB.textContent = zOn ? '幽灵' : (bombOn ? '保卫者' : '潜伏者');
     let tl, tstr;
     if (bombOn && G.bombPlanted) {
       tl = Math.max(0, Math.ceil(G.bombTimer));

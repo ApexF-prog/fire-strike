@@ -359,7 +359,7 @@
     const shots = Math.min(burst, P.ammo);
     P.ammo = Math.max(0, P.ammo - shots);
     P.flash = 0.06;
-    P.shotsFired = (P.shotsFired || 0) + 1;
+    P.shotsFired = (P.shotsFired || 0) + shots;
     // 后坐力 + 弹道散布（CF 手感核心；近战挥砍不抬镜）
     if (NS.addRecoil && !isMelee) NS.addRecoil(w);
     if (NS.Render3D && NS.Render3D.tracer) NS.Render3D.tracer(P.x, P.y, P.ang, P.pitch);

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;top:8px;color:#0f0;font:12px monospace;z-index:99;background:rgba(0,0,0,0.82);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="toast"></div><div id="banner"><div class="b-main"></div><div class="b-sub"></div></div><div id="potential-panel" style="display:none"><span id="pt-stage"></span><span id="pt-refresh"></span><div class="pt-card" data-i="0"><b></b><p></p><button class="pt-re"></button></div><div class="pt-card" data-i="1"><b></b><p></p><button class="pt-re"></button></div></div><div id="scoreboard-panel"></div><div id="topbar"><span id="tb-tag-a">保卫者</span><span id="tb-tag-b">潜伏者</span></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'), logs = [], pass = 0, fail = 0;
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  function ok(cond, label) { if (cond) { pass++; st('PASS ' + label); } else { fail++; st('FAIL ' + label); } }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message); });
+  st('START');
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    var canvas = document.getElementById('game');
+    NS.Render3D.init(canvas);
+    st('AFTER INIT');
+    NS.Models3D.loadSoldierGltf('', function () {});
+    var poll = 0;
+    var timer = setInterval(function () {
+      if (!NS.Models3D.soldierGltf && ++poll < 150) return;
+      clearInterval(timer);
+      try {
+        // [1] 战斗状态防护（死亡时禁止开火/换弹）
+        NS.Modes.setup('tdm', 'dust');
+        NS.G.player.dead = true; NS.G.player.ammo = 30;
+        NS.Modes.fire(); NS.Modes.reload();
+        ok(NS.G.player.ammo === 30 && !NS.G.player.reloading, 'L1 死亡状态禁止开火与换弹');
+
+        // [2] 阵营制服染色与角色装备层次
+        var glb = NS.Models3D.soldierGltf;
+        var a = glb.clone(true), b = glb.clone(true);
+        NS.Models3D.stylizeSoldier(a, 'r12-a', 'a');
+        NS.Models3D.stylizeSoldier(b, 'r12-b', 'b');
+        ok(a.children.length > glb.children.length + 15, 'L4 士兵新增面罩/夜视仪/护膝等装备件');
+        var colA = 0, colB = 0;
+        a.traverse(function (o) { if (o.isMesh && o.material && o.material.color && o.material.emissive) colA ^= o.material.color.getHex(); });
+        b.traverse(function (o) { if (o.isMesh && o.material && o.material.color && o.material.emissive) colB ^= o.material.color.getHex(); });
+        ok(colA !== colB, 'L4 保卫者/潜伏者制服与标识配色不同');
+        var z = glb.clone(true);
+        var zBefore = 0; z.traverse(function (o) { if (o.isMesh) zBefore++; });
+        NS.Models3D.stylizeZombie(z, 'r12-z');
+        var zAfter = 0; z.traverse(function (o) { if (o.isMesh) zAfter++; });
+        ok(zAfter - zBefore >= 12, 'L7 感染化新增伤口/肋骨/獠牙/破损布条');
+
+        // [3] 武器模型与材质
+        var knife = NS.Models3D.buildGun(NS.weapons.knife);
+        var kn = 0; knife.traverse(function (o) { if (o.isMesh) kn++; });
+        ok(kn >= 8, 'L9 军刀含加宽刀身/钢脊/护手/缠柄 (mesh=' + kn + ')');
+        var steelBright = 0, metalHi = 0;
+        knife.traverse(function (o) {
+          if (!o.isMesh || !o.material || !o.material.isMeshStandardMaterial) return;
+          if (o.material.envMapIntensity > 0.85) metalHi++;
+          if (o.material.color && o.material.color.r > 0.35) steelBright++;
+        });
+        ok(metalHi === 0 && steelBright < 25, 'L9-L10 枪模反射与基色不过曝');
+
+        // [4] 五图大气、地图构建与性能
+        var maps = ['dust', 'factory', 'lab', 'ship', 'festival'], seen = {};
+        for (var i = 0; i < maps.length; i++) {
+          var mid = maps[i];
+          NS.Modes.setup('tdm', mid);
+          var G = NS.G;
+          NS.Render3D.loadWorld(G);
+          for (var k = 0; k < 3; k++) NS.Render3D.frame(G, 0.016);
+          var s = NS.Render3D.stats();
+          seen[mid] = s.sun + '/' + s.exposure;
+          ok(s.calls > 0 && s.calls < 1200 && s.clouds && s.bloom, 'L14-L20 ' + mid + ' 渲染/合批/云穹顶正常 (calls=' + s.calls + ')');
+        }
+        var uniq = {}; for (var m in seen) uniq[seen[m]] = 1;
+        ok(Object.keys(uniq).length === 5, 'L20 五图大气参数互不相同');
+
+        // [5] 阵营文案对标 CF 端游（顶栏默认 + 战绩面板双模式校验）
+        var tagA = document.getElementById('tb-tag-a'), tagB = document.getElementById('tb-tag-b');
+        ok(tagA && tagA.textContent === '保卫者' && tagB && tagB.textContent === '潜伏者', 'L21 顶栏阵营名对标 CF 端游');
+        var sb = document.getElementById('scoreboard-panel');
+        NS.Modes.setup('tdm', 'dust'); NS.UI.toggleScoreboard(NS.G);
+        ok(sb.textContent.indexOf('保卫者') >= 0 && sb.textContent.indexOf('潜伏者') >= 0, 'L21 团队竞技战绩面板阵营名正确');
+        NS.Modes.setup('bomb', 'dust'); NS.UI.toggleScoreboard(NS.G);
+        ok(sb.textContent.indexOf('潜伏者') >= 0 && sb.textContent.indexOf('保卫者') >= 0, 'L21 爆破模式战绩面板阵营名正确');
+
+        st('DONE pass=' + pass + ' fail=' + fail);
+        document.title = 'DONE ' + pass + '/' + fail;
+      } catch (e) { st('CHECK ERR: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]); document.title = 'DONE err'; }
+    }, 100);
+  } catch (e) { st('INIT ERR: ' + e.message); document.title = 'DONE err'; }
+</script>
+</body></html>

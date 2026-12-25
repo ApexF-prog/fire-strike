@@ -68,16 +68,19 @@
       const gr = g.createLinearGradient(0, 0, 0, 32);
       gr.addColorStop(0, top); gr.addColorStop(0.52, mid); gr.addColorStop(1, bot);
       g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
-      if (strip) { g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(strip[0], 0, strip[1], 32); }
+      if (strip) { g.fillStyle = 'rgba(220,232,248,0.42)'; g.fillRect(strip[0], 0, strip[1], 32); }
+      // 细微横向金属反射带：模拟工业棚拍柔光箱，避免枪身出现纯白塑料块
+      g.fillStyle = 'rgba(190,208,228,0.12)'; g.fillRect(0, 9, 32, 3);
+      g.fillStyle = 'rgba(10,14,20,0.18)'; g.fillRect(0, 24, 32, 4);
       return c;
     }
     const faces = [
-      face('#b6c4d8', '#5c6c86', '#121826', [6, 5]),
-      face('#aebdd2', '#52627c', '#101622', [20, 6]),
-      face('#cdd8ea', '#93a4c2', '#5c6e8c', null),
-      face('#222836', '#141a24', '#0a0e14', null),
-      face('#c2cfe2', '#65768f', '#151c2c', [4, 4]),
-      face('#b4c2d6', '#586882', '#121826', [22, 5])
+      face('#8fa1b8', '#465468', '#101520', [6, 5]),
+      face('#8698b0', '#404e62', '#0e131d', [20, 6]),
+      face('#a3b4c8', '#74859e', '#46546a', null),
+      face('#1c222e', '#121720', '#080b10', null),
+      face('#94a6bc', '#4c5b70', '#121824', [4, 4]),
+      face('#8b9db4', '#445268', '#101520', [22, 5])
     ];
     const t = new T.CubeTexture(faces);
     t.needsUpdate = true;
@@ -212,7 +215,7 @@
     const matOlive = PBR(0x333a2d, { rough: 0.68, metal: 0.2 });
     const matRubber = PBR(0x15181c, { rough: 0.88, metal: 0.08, tex: false });
     const matMag = st ? matDark : PBR(0x6e4622, { rough: 0.54, metal: 0.3 });
-    const matBlade = PBR(0x8e9aa8, { rough: 0.38, metal: 0.62, envI: 0.4, k: 0.22 });
+    const matBlade = PBR(0x8e9aa8, { rough: 0.34, metal: 0.62, envI: 0.45, k: 0.34 });
     const matGlow = new T.MeshStandardMaterial({ color: glowHex, emissive: glowHex, emissiveIntensity: 1.8, roughness: 0.32, metalness: 0.2, envMap: envCube(), envMapIntensity: 0.6 });
     const matGlowCore = new T.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.78, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
     const matGlowSoft = new T.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.13, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
@@ -1429,11 +1432,13 @@
           XY([[-0.007 + x, 0.02], [0.007 + x, 0.02], [0.011 + x, 0.09], [0.004 + x, 0.15], [-0.008 + x, 0.05]], 0.014, matBlade, 0, 0, 0, { r: 0.003 });
         }
       } else if (n.indexOf('太刀') >= 0 || n.indexOf('弯刀') >= 0 || n.indexOf('砍刀') >= 0 || n.indexOf('军刀') >= 0 || n.indexOf('刀') >= 0 || n.indexOf('青龙') >= 0) {
-        // 长刀/弯刀：弧形刀身 + 刀镡 + 缠柄
-        hilt(0.2, matDark, matTrim);
-        CY(0.055, 0.055, 0.012, matTrim, 0, 0.012, 0, 'y', 26);
-        XY([[-0.012, 0.02], [0.0, 0.02], [0.012, 0.2], [0.028, 0.4], [0.062, 0.56], [0.1, 0.68], [0.09, 0.7], [0.05, 0.6], [0.015, 0.46], [-0.004, 0.28], [-0.016, 0.1], [-0.018, 0.03]], 0.012, matBlade, 0, 0, 0, { r: 0.005, bt: 0.004, bs: 0.002 });
-        XY([[0.002, 0.06], [0.012, 0.22], [0.026, 0.4], [0.052, 0.54], [0.08, 0.64], [0.048, 0.54], [0.022, 0.4], [0.008, 0.24], [0.0, 0.08]], 0.016, matGlowSoft, 0, 0, 0.001, { bt: 0.001, bs: 0.001 });
+        // 长刀/弯刀：加宽战术刀身 + 刀背钢脊 + 血槽 + 十字护手 + 缠柄（对标 CF 军刀剪影）
+        hilt(0.19, matDark, matTrim);
+        RB(0.13, 0.028, 0.046, 0.008, matSteel, 0, 0.012, 0);
+        RB(0.028, 0.036, 0.052, 0.006, matTrim, 0, 0.018, 0);
+        XY([[-0.032, 0.025], [0.024, 0.025], [0.036, 0.2], [0.052, 0.4], [0.085, 0.56], [0.125, 0.68], [0.102, 0.71], [0.055, 0.6], [0.018, 0.46], [-0.006, 0.28], [-0.028, 0.1], [-0.034, 0.03]], 0.016, matBlade, 0, 0, 0, { r: 0.005, bt: 0.004, bs: 0.002 });
+        XY([[-0.032, 0.03], [-0.02, 0.03], [-0.006, 0.2], [0.012, 0.4], [0.046, 0.56], [0.102, 0.7], [0.09, 0.69], [0.036, 0.55], [0.002, 0.39], [-0.016, 0.2], [-0.028, 0.04]], 0.019, matSteel, 0, 0, 0.001, { r: 0.003, bt: 0.002, bs: 0.001 });
+        XY([[0.004, 0.08], [0.016, 0.22], [0.03, 0.4], [0.058, 0.54], [0.09, 0.64], [0.056, 0.54], [0.026, 0.4], [0.012, 0.24], [0.0, 0.1]], 0.02, matGlowSoft, 0, 0, 0.002, { bt: 0.001, bs: 0.001 });
       } else {
         // 匕首：对称直刃 + 血槽 + 护手
         hilt(0.13, matDark, matTrim);
