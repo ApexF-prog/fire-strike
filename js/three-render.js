@@ -371,6 +371,8 @@
     if (!m.userData) m.userData = {};
     if (m.userData.fpGraded) return; // 手臂材质是静态共享的，只校色一次，避免重复叠加变白
     m.userData.fpGraded = true;
+    // 狙击镜片（原始材质：极低粗糙度 + 高金属度）：原色在暗部像黑洞，单独按镀膜玻璃处理
+    const isLens = !isArms && m.roughness !== undefined && m.roughness < 0.12 && (m.metalness || 0) > 0.8;
     const c = m.color;
     if (c && c.isColor) {
       // 暗色件（机匣、握把、枪托）抬得多；浅色件（饰条、镀铬）少抬，避免整把枪糊成白塑料
@@ -385,6 +387,12 @@
     if (m.roughness !== undefined) m.roughness = Math.min(0.84, Math.max(0.32, m.roughness * (isArms ? 1.0 : 1.06)));
     // 抬环境反射：导轨/机匣/袖管出现连续的环境反光层次
     if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(1.3, (m.envMapIntensity === undefined ? 0.4 : m.envMapIntensity) * 1.9);
+    if (isLens) {
+      // 镀膜镜片：蓝紫玻璃底色 + 高反射 + 轻微自发光，避免狙击镜筒两端看起来是黑洞
+      m.color.setRGB(0.20, 0.40, 0.62);
+      m.metalness = 0.3; m.roughness = 0.09; m.envMapIntensity = 1.45;
+      if (m.emissive && m.emissive.isColor && m.emissive.getHex() !== 0) m.emissiveIntensity = Math.max(0.55, m.emissiveIntensity || 0);
+    }
     m.needsUpdate = true;
   }
   function boostViewmodel(root) {
@@ -915,7 +923,7 @@
   // scale 缩放 / base 腰射位姿 / aim 开镜位姿 / muzzleZ 枪口到原点的距离（模型局部 z * scale）
   function viewCfg(w) {
     const c = w.cat || 'rifle';
-    if (c === 'sniper') return { scale: 0.88, baseX: 0.46, baseY: -0.42, baseZ: -0.98, yaw: 0.38, aimX: 0.04, aimY: -0.17, aimZ: -0.9, muzzleZ: 0.92 };
+    if (c === 'sniper') return { scale: 0.96, baseX: 0.42, baseY: -0.40, baseZ: -0.9, yaw: 0.40, aimX: 0.04, aimY: -0.17, aimZ: -0.84, muzzleZ: 0.98 };
     if (c === 'pistol') return { scale: 1.08, baseX: 0.31, baseY: -0.27, baseZ: -0.7, yaw: 0.16, aimX: 0.025, aimY: -0.135, aimZ: -0.6, muzzleZ: 0.44 };
     if (c === 'melee') return { scale: 0.98, baseX: 0.38, baseY: -0.34, baseZ: -0.72, yaw: -0.5, aimX: 0.14, aimY: -0.2, aimZ: -0.62, muzzleZ: 0.3 };
     if (c === 'grenade') return { scale: 0.95, baseX: 0.36, baseY: -0.38, baseZ: -0.78, yaw: 0.4, aimX: 0.14, aimY: -0.2, aimZ: -0.66, muzzleZ: 0.3 };
