@@ -176,8 +176,8 @@
     muzzleStar.visible = false; muzzleStar.renderOrder = 20;
     camera.add(muzzleGlow, muzzleFlame, muzzleStar, muzzleLight);
     // 枪模专用近距补光：仅照亮 1~2.5m 内的枪身与手臂，地图远景不受影响
-    vmKey = new T.PointLight(0xfff1dc, 1.05, 3.0, 1.35); vmKey.position.set(0.28, 0.3, -0.28); camera.add(vmKey);
-    vmRim = new T.PointLight(0x8fb8ff, 0.5, 2.6, 1.4); vmRim.position.set(1.0, -0.25, -0.7); camera.add(vmRim);
+    vmKey = new T.PointLight(0xfff1dc, 1.55, 3.4, 1.2); vmKey.position.set(0.26, 0.34, -0.42); camera.add(vmKey);
+    vmRim = new T.PointLight(0x9ec4ff, 0.85, 3.0, 1.3); vmRim.position.set(0.95, -0.22, -0.72); camera.add(vmRim);
     // 换弹时脱落的弹匣
     magMesh = new T.Mesh(new T.BoxGeometry(0.055, 0.2, 0.1), new T.MeshStandardMaterial({ color: 0x24282d, roughness: 0.5, metalness: 0.5 }));
     magMesh.visible = false; camera.add(magMesh);
@@ -363,19 +363,45 @@
     root.traverse(o => { if (o.isMesh && o.userData && o.userData.merged && o.geometry) o.geometry.dispose(); });
   }
 
-  // 第一人称枪模提亮：枪模专属材质，仅本把枪使用，可放心提高基色与反射
+  // 第一人称材质校色：只作用于枪模/手臂实例材质，不污染场景里的模型
+  // 根因：gun-models.js 的 PBR() 先把基色乘 0.6、金属度又在 0.5~0.7，漫反射所剩无几，
+  // 叠加 ACES 色调映射后机匣/护木/枪管几乎全黑，只剩饰条与金属高光 → 看起来像“影子/骨架”。
+  function gradeFirstPersonMat(m, k, isArms) {
+    if (!m || !m.isMeshStandardMaterial) return;
+    if (!m.userData) m.userData = {};
+    if (m.userData.fpGraded) return; // 手臂材质是静态共享的，只校色一次，避免重复叠加变白
+    m.userData.fpGraded = true;
+    const c = m.color;
+    if (c && c.isColor) {
+      // 暗色件（机匣、握把、枪托）抬得多；浅色件（饰条、镀铬）少抬，避免整把枪糊成白塑料
+      const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+      const kk = k * (lum > 0.24 ? 0.72 : 1.0) * (lum < 0.24 && c.r + c.g + c.b > 0 && Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) > 0.22 * (c.r + c.g + c.b) ? 0.82 : 1.0);
+      // 手臂封顶更低：手套/袖口保持深色战术质感，不变成白塑料
+      const cap = isArms ? 0.42 : 0.62;
+      c.setRGB(Math.min(cap, c.r * kk), Math.min(cap, c.g * kk), Math.min(cap, c.b * kk));
+    }
+    // 降低金属度：让表面吃满漫反射主光/补光，出现明暗面与体积感，而不是只剩镜面高光
+    if (m.metalness !== undefined) m.metalness = Math.min(isArms ? 0.28 : 0.42, (m.metalness || 0) * 0.5);
+    if (m.roughness !== undefined) m.roughness = Math.min(0.84, Math.max(0.32, m.roughness * (isArms ? 1.0 : 1.06)));
+    // 抬环境反射：导轨/机匣/袖管出现连续的环境反光层次
+    if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(1.3, (m.envMapIntensity === undefined ? 0.4 : m.envMapIntensity) * 1.9);
+    m.needsUpdate = true;
+  }
   function boostViewmodel(root) {
     root.traverse(o => {
       if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false; // 第一人称不参与太阳阴影贴图，避免站在阴影里整把枪发黑
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (!m || !m.isMeshStandardMaterial) continue;
-        // 第一人称近距补亮：金属与非金属统一小幅抬基色，让实心机匣/护木清晰可见，同时限制反射避免白塑料感
-        const metal = m.metalness || 0;
-        if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(0.65, (m.envMapIntensity || 1) * (metal > 0.5 ? 1.15 : 1.35));
-        if (m.color && m.color.isColor) m.color.multiplyScalar(1.06);
-        if (m.roughness !== undefined) m.roughness = Math.max(0.24, m.roughness * 0.96);
-      }
+      for (const m of mats) gradeFirstPersonMat(m, 2.15, false);
+    });
+  }
+  function boostViewArms(root) {
+    if (!root) return;
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) gradeFirstPersonMat(m, 1.4, true);
     });
   }
 
@@ -957,6 +983,7 @@
       }
       // 枪模外观：提亮枪身基色与金属反射 + 合批（数十个零件合并为十几个材质批次）
       boostViewmodel(viewmodel);
+      boostViewArms(viewArms);
       if (viewmodel.userData.core) viewmodel.userData.core.userData.keep = true; // 能量核心需保留独立节点做脉动动画
       mergeStatic(viewmodel, { keep: o => !!(o.userData && o.userData.core) });
       if (viewArms) mergeStatic(viewArms);
