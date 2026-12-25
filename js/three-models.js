@@ -766,14 +766,15 @@
   /* 角色个体差异化：基于 GLB 军人做「体型 + 肤色 + 护目镜 + 额带 + 肩甲 + 背包 + 战术背心 + 臂章」的程序化差异，
    * 让每个士兵都是不同的人。模型正面朝 -X（与程序化骨架一致）。
    * 注意：inner 是 finalizeSoldier 缩放过的 GLB 节点，追加体型差异必须乘在原有 scale 上（不能覆盖）。 */
-  M.stylizeSoldier = function (holderClone, seed, team) {
+  M.stylizeSoldier = function (holderClone, seed, team, charId) {
     const rnd = NS.lcg(NS.hash32(seed || 'soldier'));
+    const LK = (charId && CHAR_LOOK[charId]) || null;
     const inner = holderClone.children[0];
     // 阵营主色调（对标 CF 敌我辨识：蓝队冷蓝 / 红队暖橙），保持原创配色
     const teamColor = team === 'a' ? 0x4da3ff : 0xff8a3d;
-    // 1) 体型：高矮 + 胖瘦（乘在 base scale 上）
-    const height = 0.92 + rnd() * 0.14;
-    const build = 0.92 + rnd() * 0.16;
+    // 1) 体型：高矮 + 胖瘦（乘在 base scale 上）；指定英雄角色时按角色设定体型（女性角色更纤细）
+    const height = LK && LK.h ? LK.h : (0.92 + rnd() * 0.14);
+    const build = LK && LK.build ? LK.build : (0.92 + rnd() * 0.16);
     const sx0 = inner.scale.x || 1, sy0 = inner.scale.y || 1, sz0 = inner.scale.z || 1;
     inner.scale.set(sx0 * build, sy0 * height, sz0 * build);
     inner.updateMatrixWorld(true);
@@ -784,7 +785,7 @@
     inner.updateMatrixWorld(true);
     // 2) 阵营制服染色 + 肤色/装备个体差异（对标 CF：保卫者冷蓝灰战术服 / 潜伏者沙黄作战服）
     //    仅对低饱和制服材质做轻度染色，保留皮肤与装备纹理；同时整体提亮避免暗光下糊成黑块
-    const uniformTint = new T.Color(team === 'a' ? 0x3f5c7a : 0x8a6a3c);
+    const uniformTint = new T.Color(LK ? LK.main : (team === 'a' ? 0x3f5c7a : 0x8a6a3c));
     holderClone.traverse(o => {
       if (!o.isMesh) return;
       if (o.material && o.material.clone) o.material = o.material.clone();
@@ -928,8 +929,364 @@
       armBand.position.set(0.02, headY - H * 0.3, sz * W * 0.45);
       holderClone.add(armBand);
     }
+    // 10) 英雄角色专属外形：按角色 id 套用独立头饰 / 背饰 / 主色 / 发光标识（每个角色都不同）
+    if (LK) applyCharLook(holderClone, charId, LK, H, W, headY, frontX, team);
     return holderClone;
   };
+
+  /* ---------- 英雄角色个性化外观数据：20 名角色各自的头饰 / 背饰 / 主色 / 体型 ---------- */
+  const CHAR_LOOK = {
+    judgement: { h: 0.99, build: 0.86, main: 0x24395c, accent: 0xffe08a, hair: 0xd8dde6, head: 'officer', back: 'halfcape' },
+    zero:      { h: 0.98, build: 0.84, main: 0xe8e6e0, accent: 0xff9a4a, hair: 0xf2f0ea, head: 'hood', back: 'scarf', face: 'mask' },
+    kui:       { h: 0.97, build: 0.86, main: 0x3a2452, accent: 0x7fd0ff, hair: 0x9a6ad8, head: 'twintails', face: 'mask' },
+    sakura:    { h: 0.96, build: 0.84, main: 0xf2e6ea, accent: 0xff8fb0, hair: 0xff9ab8, head: 'nurse', back: 'veil' },
+    hitomi:    { h: 0.98, build: 0.86, main: 0x1e4a5a, accent: 0xffd15a, hair: 0x2ad0e0, head: 'eyepatch', back: 'pauldron1' },
+    butterfly: { h: 0.96, build: 0.84, main: 0x2a2a5a, accent: 0xffd15a, hair: 0x4a3a6a, head: 'buns', back: 'wings-butterfly' },
+    angel:     { h: 0.98, build: 0.85, main: 0xf2f4f8, accent: 0xffe08a, hair: 0xf2e2b0, head: 'halo', back: 'wings-angel' },
+    avenger:   { h: 1.00, build: 1.05, main: 0x5a1a14, accent: 0xffb84d, hair: 0x201418, head: 'oni', back: 'pelt' },
+    fallen:    { h: 0.98, build: 0.85, main: 0x2a1a3a, accent: 0xff6a9a, hair: 0x1a1420, head: 'fallenhalo', back: 'wings-bat' },
+    phantom:   { h: 1.00, build: 0.94, main: 0x1a2a3a, accent: 0x5fd8ff, hair: 0x101820, head: 'hood', face: 'visor', back: 'cloak-glow' },
+    thunder:   { h: 1.02, build: 1.02, main: 0x1a3348, accent: 0xffe08a, hair: 0x2a2e38, head: 'thunderhelm', back: 'coil' },
+    whiteshark: { h: 1.00, build: 1.00, main: 0x6a90b0, accent: 0xffffff, hair: 0xdfe8f2, head: 'shark', back: 'fin' },
+    mandala:   { h: 0.97, build: 0.88, main: 0x6a3a2a, accent: 0xffd15a, hair: 0x3a2a22, head: 'flowercrown', back: 'skirt' },
+    pandora:   { h: 0.97, build: 0.84, main: 0x3a1a4a, accent: 0x7fd0ff, hair: 0xd06ab0, head: 'horns', back: 'cube' },
+    lan:       { h: 0.97, build: 0.84, main: 0x8a1a2a, accent: 0xffe08a, hair: 0x18141c, head: 'bunpin', back: 'sash' },
+    longer:    { h: 0.98, build: 0.86, main: 0x8a3a12, accent: 0xffe08a, hair: 0xd85a2a, head: 'dragon', back: 'tail' },
+    kong:      { h: 0.94, build: 0.82, main: 0x2a3a6a, accent: 0xffd15a, hair: 0xe8eef8, head: 'headphones', back: 'shortcape' },
+    ironrider: { h: 1.05, build: 1.12, main: 0x3a4048, accent: 0xffd15a, hair: 0x20242a, head: 'knight', back: 'banner' },
+    jinge:     { h: 1.03, build: 1.06, main: 0x8a6420, accent: 0xff7a3a, hair: 0x1a1410, head: 'general', back: 'cape' },
+    queen:     { h: 0.99, build: 0.86, main: 0x5a1a4a, accent: 0xffd15a, hair: 0xf2d8a0, head: 'queen', back: 'royalcape' }
+  };
+  M.CHAR_LOOK = CHAR_LOOK;
+
+  /* 按角色设定在军人模型上叠加专属头饰/背饰/面饰/发光纹章（模型正面朝 -X，+X 为背后，Z 为左右） */
+  function applyCharLook(root, id, LK, H, W, headY, frontX, team) {
+    const topY = H, fX = frontX;
+    const add = (geo, mat, x, y, z, rx, ry, rz, sx, sy, sz) => {
+      const m = new T.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+      if (sx !== undefined) m.scale.set(sx || 1, sy || 1, sz || 1);
+      root.add(m); return m;
+    };
+    const lamM = (c, o) => lam(c, o);
+    const glowM = (c, i) => new T.MeshStandardMaterial({ color: c, emissive: new T.Color(c), emissiveIntensity: i === undefined ? 0.75 : i, roughness: 0.35, metalness: 0.4 });
+    const mainM = lamM(LK.main);
+    const mainSM = new T.MeshStandardMaterial({ color: LK.main, roughness: 0.52, metalness: 0.34 });
+    const accM = glowM(LK.accent, 0.55);
+    const hairM = lamM(LK.hair || 0x1c1a1e);
+    const darkM = lamM(0x161a1f);
+    const hw = W * 0.17;                      // 头部半宽
+    const headCy = headY + H * 0.012;         // 头部中心高度（约在额头处）
+
+    // ---- 通用：主色腰封 + 发光胸章 + 领口环 ----
+    add(rboxGeo(0.21, 0.05, W * 0.44, 0.02, 2), mainSM, 0, headY - H * 0.44, 0);
+    add(boxGeo(0.018, 0.055, W * 0.15), accM, fX + 0.012, headY - H * 0.27, 0.0);
+
+    // ---- 面饰 ----
+    if (LK.face === 'mask') {
+      add(rboxGeo(0.05, 0.105, W * 0.3, 0.02, 2), darkM, fX - 0.012, headY - 0.05, 0);
+    } else if (LK.face === 'visor') {
+      add(rboxGeo(0.03, 0.036, W * 0.34, 0.012, 2), accM, fX - 0.02, headY + 0.01, 0);
+    }
+
+    // ---- 头饰 ----
+    switch (LK.head) {
+      case 'officer': {
+        add(cylGeo(0.155, 0.17, 0.1, 16), mainM, 0, topY + 0.02, 0);
+        add(cylGeo(0.172, 0.172, 0.035, 16), accM, 0, topY - 0.022, 0);
+        const brim = add(boxGeo(0.15, 0.02, W * 0.3), mainSM, fX - 0.05, topY - 0.05, 0);
+        brim.rotation.z = 0.28;
+        add(boxGeo(0.016, 0.05, 0.07), accM, fX - 0.005, topY + 0.035, 0);
+        for (const sz of [-1, 1]) add(boxGeo(0.075, 0.03, 0.018), accM, 0, headY - H * 0.16, sz * W * 0.42);
+        add(boxGeo(0.05, 0.3, 0.11), hairM, W * 0.17, headY - 0.12, 0, 0, 0, -0.12);
+        break;
+      }
+      case 'hood': {
+        add(sphGeo(0.2, 14), mainSM, 0.02, headCy, 0, 0, 0, 0, 0.95, 1.02, 0.9);
+        add(new T.TorusGeometry(W * 0.19, 0.04, 7, 16), mainM, 0.01, headY - H * 0.13, 0, Math.PI / 2, 0, 0);
+        add(boxGeo(0.08, 0.34, W * 0.34), mainSM, W * 0.21, headY - H * 0.16, 0).rotation.z = 0.16;
+        break;
+      }
+      case 'twintails': {
+        for (const sz of [-1, 1]) {
+          add(sphGeo(0.075, 10), hairM, 0.01, topY - 0.03, sz * hw * 1.05);
+          const tail = add(cylGeo(0.045, 0.022, H * 0.34, 8), hairM, W * 0.14, headY - H * 0.14, sz * W * 0.27);
+          tail.rotation.x = sz * 0.25; tail.rotation.z = -0.34;
+          add(boxGeo(0.03, 0.04, 0.06), accM, topY - 0.04, sz * hw * 1.15);
+        }
+        add(sphGeo(0.185, 12), hairM, 0.035, headCy + 0.03, 0, 0, 0, 0, 0.95, 0.85, 1.02);
+        break;
+      }
+      case 'nurse': {
+        add(sphGeo(0.185, 12), hairM, 0.035, headCy + 0.02, 0, 0, 0, 0, 0.94, 0.86, 1.0);
+        add(cylGeo(0.12, 0.135, 0.075, 14), lamM(0xf6f4f0), 0.01, topY + 0.005, 0);
+        add(boxGeo(0.016, 0.05, 0.02), lamM(0xd83a3a), fX + 0.01, topY + 0.02, 0);
+        add(boxGeo(0.016, 0.02, 0.065), lamM(0xd83a3a), fX + 0.01, topY + 0.02, 0);
+        add(sphGeo(0.085, 10), lamM(0xffc2d4), W * 0.16, headY - 0.02, hw * 0.9);
+        break;
+      }
+      case 'eyepatch': {
+        add(sphGeo(0.18, 12), hairM, 0.03, headCy + 0.025, 0, 0, 0, 0, 0.95, 0.88, 1.0);
+        add(rboxGeo(0.03, 0.07, 0.075, 0.02, 2), darkM, fX - 0.02, headY + 0.005, hw * 0.62);
+        add(new T.TorusGeometry(hw * 1.02, 0.012, 5, 16), darkM, 0.01, headY + 0.02, 0, 0, Math.PI / 2, 0);
+        add(rboxGeo(0.17, 0.075, 0.13, 0.025, 2), mainSM, -0.01, headY - H * 0.165, W * 0.34).rotation.x = -0.3;
+        break;
+      }
+      case 'buns': {
+        for (const sz of [-1, 1]) {
+          add(sphGeo(0.08, 10), hairM, 0.01, topY + 0.01, sz * hw * 1.12);
+          add(new T.TorusGeometry(0.05, 0.014, 6, 12), accM, 0.01, topY - 0.03, sz * hw * 0.92, Math.PI / 2, 0, 0);
+        }
+        add(sphGeo(0.18, 12), hairM, 0.035, headCy + 0.01, 0, 0, 0, 0, 0.95, 0.88, 1.0);
+        break;
+      }
+      case 'halo': {
+        add(new T.TorusGeometry(0.16, 0.022, 8, 22), new T.MeshBasicMaterial({ color: 0xffe9a0 }), 0, topY + 0.16, 0, Math.PI / 2, 0, 0);
+        add(sphGeo(0.185, 12), hairM, 0.035, headCy + 0.015, 0, 0, 0, 0, 0.95, 0.82, 1.0);
+        add(boxGeo(0.1, 0.3, 0.1), hairM, W * 0.18, headY - 0.15, 0);
+        break;
+      }
+      case 'oni': {
+        add(sphGeo(0.19, 12), hairM, 0.02, headCy + 0.03, 0, 0, 0, 0, 0.95, 0.9, 1.02);
+        add(rboxGeo(0.06, 0.13, W * 0.32, 0.025, 2), lamM(0xa8241c), fX - 0.03, headY - 0.035, 0);
+        for (const sz of [-1, 1]) {
+          add(new T.ConeGeometry(0.035, 0.15, 7), lamM(0xe8dcc8), fX - 0.03, headY + 0.075, sz * hw * 0.72, 0, 0, sz * -0.35);
+          add(boxGeo(0.045, 0.06, 0.02), new T.MeshBasicMaterial({ color: 0xffd45a }), fX - 0.065, headY + 0.005, sz * hw * 0.55);
+        }
+        break;
+      }
+      case 'fallenhalo': {
+        add(new T.TorusGeometry(0.155, 0.02, 8, 22), glowM(0xb45aff, 1.1), 0.02, topY + 0.15, 0, 0.42, 0, 0.25);
+        add(sphGeo(0.185, 12), hairM, 0.03, headCy + 0.01, 0, 0, 0, 0, 0.95, 0.88, 1.0);
+        add(new T.ConeGeometry(0.035, 0.17, 7), darkM, 0.0, topY + 0.05, hw * 0.55, 0, 0, 0.15);
+        break;
+      }
+      case 'thunderhelm': {
+        add(sphGeo(0.2, 14), mainSM, 0.02, headCy + 0.04, 0, 0, 0, 0, 1.0, 0.86, 1.02);
+        add(cylGeo(0.205, 0.215, 0.055, 16), mainSM, 0.02, headY - 0.02, 0, 0, 0, 0, 1.0, 1.0, 1.02);
+        add(rboxGeo(0.03, 0.04, W * 0.36, 0.012, 2), accM, fX - 0.03, headY + 0.015, 0);
+        for (const sz of [-1, 1]) {
+          add(cylGeo(0.014, 0.014, 0.22, 6), accM, 0.03, topY + 0.1, sz * hw * 0.8);
+          add(new T.ConeGeometry(0.03, 0.09, 6), accM, 0.03, topY + 0.245, sz * hw * 0.8);
+        }
+        break;
+      }
+      case 'shark': {
+        add(sphGeo(0.2, 14), lamM(0x7a9ab8), 0.02, headCy + 0.045, 0, 0, 0, 0, 0.98, 0.9, 0.95);
+        const dorsal = add(new T.ConeGeometry(0.085, 0.2, 4), lamM(0x8fb0cc), 0.03, topY + 0.15, 0);
+        dorsal.scale.set(1, 1, 0.55);
+        add(boxGeo(0.06, 0.09, W * 0.3), lamM(0xf0f4f8), fX - 0.055, headY - 0.05, 0);
+        for (const sz of [-1, 1]) {
+          const tooth = add(new T.ConeGeometry(0.022, 0.07, 5), lamM(0xffffff), fX - 0.075, headY - 0.055, sz * W * 0.075);
+          tooth.rotation.z = Math.PI;
+          add(boxGeo(0.02, 0.018, 0.055), new T.MeshBasicMaterial({ color: 0x101418 }), fX - 0.035, headY + 0.045, sz * hw * 0.62);
+        }
+        break;
+      }
+      case 'flowercrown': {
+        add(sphGeo(0.19, 12), hairM, 0.035, headCy + 0.02, 0, 0, 0, 0, 0.95, 0.86, 1.0);
+        for (let i = 0; i < 7; i++) {
+          const a = -1.25 + i * (2.5 / 6);
+          add(sphGeo(0.042, 8), glowM(i % 2 ? 0xff9a5a : 0xffd15a, 0.35), 0.005, topY - 0.015 + Math.cos(a) * 0.02, Math.sin(a) * hw * 1.08);
+        }
+        add(new T.TorusGeometry(0.17, 0.02, 6, 18), lamM(0x3a8a4a), 0, topY - 0.02, 0, Math.PI / 2, 0, 0);
+        break;
+      }
+      case 'horns': {
+        for (const sz of [-1, 1]) {
+          add(new T.ConeGeometry(0.04, 0.2, 7), glowM(0x6a2a8a, 0.35), 0.02, topY + 0.09, sz * hw * 0.78, 0, 0, sz * -0.42);
+        }
+        add(sphGeo(0.185, 12), hairM, 0.04, headCy + 0.01, 0, 0, 0, 0, 0.95, 0.88, 1.0);
+        add(boxGeo(0.09, 0.42, W * 0.16), hairM, W * 0.22, headY - H * 0.2, 0).rotation.z = 0.14;
+        break;
+      }
+      case 'bunpin': {
+        add(sphGeo(0.085, 10), hairM, 0.02, topY + 0.055, 0);
+        add(cylGeo(0.012, 0.012, 0.32, 6), accM, 0.02, topY + 0.06, 0, 0, 0, Math.PI / 2);
+        add(sphGeo(0.19, 12), hairM, 0.04, headCy + 0.01, 0, 0, 0, 0, 0.95, 0.86, 1.0);
+        add(cylGeo(0.035, 0.02, H * 0.34, 8), hairM, W * 0.2, headY - H * 0.23, hw * 0.75).rotation.x = 0.16;
+        break;
+      }
+      case 'dragon': {
+        for (const sz of [-1, 1]) {
+          add(new T.ConeGeometry(0.038, 0.21, 7), glowM(0xd8a23a, 0.4), 0.02, topY + 0.1, sz * hw * 0.7, 0, 0, sz * -0.35);
+        }
+        add(sphGeo(0.19, 12), hairM, 0.04, headCy + 0.01, 0, 0, 0, 0, 0.95, 0.88, 1.0);
+        for (let i = 0; i < 4; i++) add(new T.ConeGeometry(0.04, 0.12, 6), hairM, W * 0.14 + i * 0.035, topY - 0.13 - i * 0.02, 0, 0, 0, -0.9);
+        break;
+      }
+      case 'headphones': {
+        add(new T.TorusGeometry(hw * 1.1, 0.026, 7, 18, Math.PI), accM, 0.02, headY + 0.03, 0, 0, Math.PI / 2, 0);
+        for (const sz of [-1, 1]) {
+          add(cylGeo(0.075, 0.075, 0.055, 12), mainSM, 0.02, headY + 0.02, sz * hw * 1.12, Math.PI / 2, 0, 0);
+          add(cylGeo(0.045, 0.045, 0.062, 12), accM, 0.02, headY + 0.02, sz * hw * 1.15, Math.PI / 2, 0, 0);
+          add(sphGeo(0.07, 10), hairM, 0.01, topY - 0.03, sz * hw * 0.95);
+          add(cylGeo(0.04, 0.02, H * 0.3, 8), hairM, W * 0.16, headY - H * 0.14, sz * W * 0.28).rotation.x = sz * 0.28;
+        }
+        add(sphGeo(0.185, 12), hairM, 0.035, headCy + 0.03, 0, 0, 0, 0, 0.95, 0.85, 1.0);
+        break;
+      }
+      case 'knight': {
+        add(cylGeo(0.185, 0.2, 0.24, 16), mainSM, 0.01, topY - 0.1, 0);
+        add(sphGeo(0.19, 14), mainSM, 0.01, topY + 0.01, 0, 0, 0, 0, 1.0, 0.58, 1.0);
+        add(rboxGeo(0.03, 0.036, W * 0.34, 0.01, 2), accM, fX - 0.035, headY + 0.012, 0);
+        add(boxGeo(0.04, 0.07, W * 0.2), darkM, fX - 0.03, headY - 0.055, 0);
+        add(new T.ConeGeometry(0.04, 0.18, 6), accM, 0.02, topY + 0.14, 0);
+        break;
+      }
+      case 'general': {
+        add(sphGeo(0.2, 14), mainSM, 0.02, headCy + 0.045, 0, 0, 0, 0, 0.98, 0.85, 1.0);
+        add(cylGeo(0.205, 0.215, 0.05, 16), accM, 0.02, headY - 0.005, 0);
+        for (let i = 0; i < 5; i++) add(new T.ConeGeometry(0.028, 0.12 + (i === 2 ? 0.05 : 0), 6), lamM(0xd8342a), 0.02, topY + 0.12 + (i === 2 ? 0.03 : 0), -W * 0.13 + i * W * 0.065, 0, 0, 0.1);
+        add(rboxGeo(0.09, 0.3, W * 0.5, 0.03, 2), accM, fX + 0.035, headY - H * 0.28, 0);
+        break;
+      }
+      case 'queen': {
+        add(cylGeo(0.15, 0.17, 0.1, 16), accM, 0, topY + 0.035, 0, 0, 0, 0, 1, 0.7, 1);
+        for (let i = 0; i < 5; i++) {
+          const z = -0.14 + i * 0.07;
+          add(new T.ConeGeometry(0.026, 0.13 + (i === 2 ? 0.06 : i === 1 || i === 3 ? 0.03 : 0), 6), accM, 0, topY + 0.13 + (i === 2 ? 0.03 : 0), z);
+        }
+        add(sphGeo(0.03, 8), glowM(0xff4a7a, 1.0), fX - 0.055, topY + 0.09, 0);
+        add(sphGeo(0.19, 12), hairM, 0.04, headCy + 0.005, 0, 0, 0, 0, 0.95, 0.88, 1.0);
+        add(boxGeo(0.09, H * 0.42, W * 0.2), hairM, W * 0.22, headY - H * 0.24, 0).rotation.z = 0.12;
+        break;
+      }
+    }
+
+    // ---- 背饰 ----
+    switch (LK.back) {
+      case 'halfcape': {
+        add(boxGeo(0.035, H * 0.36, W * 0.42), mainSM, W * 0.27, headY - H * 0.22, 0).rotation.z = -0.1;
+        add(boxGeo(0.04, 0.03, W * 0.44), accM, W * 0.3, headY - H * 0.4, 0);
+        break;
+      }
+      case 'scarf': {
+        add(boxGeo(0.035, H * 0.4, W * 0.2), lamM(0xe6e2da), W * 0.26, headY - H * 0.26, W * 0.1).rotation.z = -0.15;
+        add(boxGeo(0.035, H * 0.28, W * 0.16), accM, W * 0.3, headY - H * 0.2, W * 0.17).rotation.z = -0.2;
+        break;
+      }
+      case 'veil': {
+        add(boxGeo(0.03, H * 0.46, W * 0.52), lamM(0xf4f0f2), W * 0.26, headY - H * 0.3, 0, 0, 0, -0.12);
+        add(boxGeo(0.034, 0.035, W * 0.54), accM, W * 0.3, headY - H * 0.5, 0);
+        break;
+      }
+      case 'pauldron1': {
+        add(rboxGeo(0.2, 0.11, 0.17, 0.03, 2), mainSM, 0.0, headY - H * 0.135, -W * 0.44).rotation.x = 0.34;
+        add(boxGeo(0.05, 0.036, 0.16), accM, 0.02, headY - H * 0.105, -W * 0.43);
+        add(boxGeo(0.035, H * 0.32, W * 0.18), mainSM, W * 0.25, headY - H * 0.24, W * 0.16).rotation.z = -0.12;
+        break;
+      }
+      case 'wings-butterfly': {
+        for (const sz of [-1, 1]) {
+          for (let i = 0; i < 2; i++) {
+            const wm = glowM(i ? 0x7fb8ff : LK.accent, 0.42);
+            const wg = add(rboxGeo(0.02, H * (0.3 - i * 0.08), W * (0.42 - i * 0.1), 0.012, 2), wm, W * 0.28 + i * 0.01, headY - H * (0.14 + i * 0.06), sz * W * (0.24 + i * 0.04));
+            wg.rotation.x = sz * (0.42 + i * 0.34); wg.rotation.z = -0.14;
+          }
+          add(sphGeo(0.05, 8), glowM(0xffd15a, 0.8), W * 0.29, headY - H * 0.11, sz * W * 0.05);
+        }
+        break;
+      }
+      case 'wings-angel': {
+        const fm = lamM(0xf4f2ea);
+        for (const sz of [-1, 1]) {
+          for (let i = 0; i < 4; i++) {
+            const fw = add(rboxGeo(0.03, H * (0.4 - i * 0.06), W * 0.13, 0.014, 2), fm, W * 0.28 + i * 0.012, headY - H * (0.1 + i * 0.05), sz * W * (0.13 + i * 0.07));
+            fw.rotation.x = sz * (0.16 + i * 0.3); fw.rotation.z = -0.2;
+            add(boxGeo(0.012, H * 0.2, 0.018), accM, W * 0.3 + i * 0.012, headY - H * (0.08 + i * 0.05), sz * W * (0.14 + i * 0.07)).rotation.x = sz * (0.16 + i * 0.3);
+          }
+        }
+        break;
+      }
+      case 'pelt': {
+        add(rboxGeo(0.13, H * 0.38, W * 0.56, 0.04, 2), lamM(0x3a2a22), W * 0.25, headY - H * 0.25, 0);
+        for (const sz of [-1, 1]) add(rboxGeo(0.22, 0.12, 0.19, 0.035, 2), glowM(0xb8341c, 0.32), 0.0, headY - H * 0.13, sz * W * 0.44).rotation.x = -0.32 * sz;
+        break;
+      }
+      case 'wings-bat': {
+        for (const sz of [-1, 1]) {
+          for (let i = 0; i < 3; i++) {
+            const bw = add(rboxGeo(0.022, H * (0.3 - i * 0.05), W * 0.16, 0.012, 2), lamM(0x3a2248), W * 0.27 + i * 0.012, headY - H * (0.11 + i * 0.05), sz * W * (0.14 + i * 0.085));
+            bw.rotation.x = sz * (0.2 + i * 0.34); bw.rotation.z = -0.2;
+            add(new T.ConeGeometry(0.018, 0.1, 5), glowM(0xff6a9a, 0.9), W * 0.29 + i * 0.012, headY - H * (0.02 + i * 0.05), sz * W * (0.14 + i * 0.085)).rotation.x = sz * 0.4;
+          }
+        }
+        break;
+      }
+      case 'cloak-glow': {
+        add(boxGeo(0.03, H * 0.52, W * 0.56), new T.MeshStandardMaterial({ color: 0x16222e, roughness: 0.6, metalness: 0.2, transparent: true, opacity: 0.86 }), W * 0.27, headY - H * 0.33, 0, 0, 0, -0.1);
+        add(boxGeo(0.036, 0.03, W * 0.58), accM, W * 0.31, headY - H * 0.57, 0);
+        for (const sz of [-1, 1]) add(boxGeo(0.02, H * 0.36, 0.022), accM, W * 0.295, headY - H * 0.3, sz * W * 0.2, 0, 0, -0.1);
+        break;
+      }
+      case 'coil': {
+        add(rboxGeo(0.16, H * 0.24, W * 0.46, 0.035, 2), mainSM, W * 0.26, headY - H * 0.29, 0);
+        for (const sz of [-1, 1]) add(new T.TorusGeometry(0.1, 0.026, 6, 14), accM, W * 0.31, headY - H * 0.3, sz * W * 0.17, 0, Math.PI / 2, 0);
+        add(cylGeo(0.02, 0.02, 0.34, 6), accM, W * 0.28, headY - H * 0.11, -W * 0.17);
+        break;
+      }
+      case 'fin': {
+        const fg = add(new T.ConeGeometry(0.11, 0.34, 4), lamM(0x7a9ab8), W * 0.3, headY - H * 0.2, 0, 0, 0, -0.5);
+        fg.scale.set(0.5, 1, 1);
+        add(rboxGeo(0.12, H * 0.1, W * 0.4, 0.03, 2), lamM(0xf0f4f8), W * 0.25, headY - H * 0.18, 0);
+        for (const sz of [-1, 1]) add(rboxGeo(0.05, 0.11, 0.16, 0.02, 2), lamM(0x7a9ab8), W * 0.12, H * 0.7, sz * W * 0.46).rotation.x = -0.2 * sz;
+        break;
+      }
+      case 'skirt': {
+        add(cylGeo(W * 0.28, W * 0.5, H * 0.36, 14), mainSM, 0, headY - H * 0.52, 0);
+        add(new T.TorusGeometry(W * 0.48, 0.02, 6, 18), accM, 0, headY - H * 0.69, 0, Math.PI / 2, 0, 0);
+        add(new T.TorusGeometry(W * 0.24, 0.02, 6, 16), accM, 0, headY - H * 0.36, 0, Math.PI / 2, 0, 0);
+        break;
+      }
+      case 'cube': {
+        add(boxGeo(0.11, 0.11, 0.11), glowM(0x9a5aff, 0.9), W * 0.33, headY - H * 0.2, W * 0.22);
+        for (let i = 0; i < 3; i++) add(new T.TorusGeometry(0.09 + i * 0.035, 0.008, 5, 16), accM, W * 0.33, headY - H * 0.2, W * 0.22, i * 0.9, i * 0.7, 0);
+        break;
+      }
+      case 'sash': {
+        add(boxGeo(0.035, H * 0.5, W * 0.2), lamM(0x8a1a2a), W * 0.25, headY - H * 0.33, W * 0.14).rotation.z = -0.1;
+        add(boxGeo(0.04, 0.032, W * 0.2), accM, W * 0.275, headY - H * 0.58, W * 0.17);
+        add(cylGeo(W * 0.27, W * 0.4, H * 0.3, 14), mainSM, 0, headY - H * 0.5, 0);
+        break;
+      }
+      case 'tail': {
+        for (let i = 0; i < 5; i++) {
+          add(new T.ConeGeometry(0.065 - i * 0.008, 0.16, 7), i === 4 ? glowM(0xffb84d, 0.6) : lamM(0xc85a1c), W * 0.26 + i * 0.075, headY - H * 0.3 - i * 0.075, 0, 0, 0, -1.15 + i * 0.1);
+        }
+        break;
+      }
+      case 'shortcape': {
+        add(boxGeo(0.03, H * 0.24, W * 0.5), mainSM, W * 0.26, headY - H * 0.18, 0, 0, 0, -0.14);
+        add(boxGeo(0.034, 0.026, W * 0.52), accM, W * 0.285, headY - H * 0.3, 0);
+        break;
+      }
+      case 'banner': {
+        add(cylGeo(0.018, 0.018, H * 0.62, 6), darkM, W * 0.3, headY - H * 0.18, 0);
+        add(boxGeo(0.02, H * 0.32, W * 0.3), mainSM, W * 0.33, headY - H * 0.1, W * 0.16);
+        add(boxGeo(0.024, 0.03, W * 0.3), accM, W * 0.332, headY - H * 0.25, W * 0.16);
+        for (const sz of [-1, 1]) add(rboxGeo(0.34, 0.14, 0.24, 0.04, 2), mainSM, 0.01, headY - H * 0.125, sz * W * 0.45).rotation.x = -0.4 * sz;
+        break;
+      }
+      case 'cape': {
+        add(boxGeo(0.035, H * 0.56, W * 0.62), lamM(0x9c1f1a), W * 0.27, headY - H * 0.34, 0, 0, 0, -0.1);
+        add(boxGeo(0.04, 0.034, W * 0.64), accM, W * 0.31, headY - H * 0.62, 0);
+        add(rboxGeo(0.3, 0.12, 0.26, 0.04, 2), accM, 0.01, headY - H * 0.115, -W * 0.45).rotation.x = 0.38;
+        add(rboxGeo(0.3, 0.12, 0.26, 0.04, 2), accM, 0.01, headY - H * 0.115, W * 0.45).rotation.x = -0.38;
+        break;
+      }
+      case 'royalcape': {
+        add(boxGeo(0.035, H * 0.64, W * 0.66), lamM(0x4a1240), W * 0.28, headY - H * 0.38, 0, 0, 0, -0.1);
+        add(boxGeo(0.042, 0.045, W * 0.68), accM, W * 0.32, headY - H * 0.7, 0);
+        for (const sz of [-1, 1]) add(boxGeo(0.022, H * 0.56, 0.026), accM, W * 0.3, headY - H * 0.36, sz * W * 0.31, 0, 0, -0.1);
+        add(cylGeo(W * 0.3, W * 0.44, H * 0.28, 14), lamM(0x4a1240), 0, headY - H * 0.51, 0);
+        break;
+      }
+    }
+    // 阵营识别色脚环（保持敌我辨识）
+    add(new T.TorusGeometry(0.3, 0.018, 5, 20), new T.MeshBasicMaterial({ color: team === 'a' ? 0x4da3ff : 0xff8a3d, transparent: true, opacity: 0.55 }), 0, 0.03, 0, Math.PI / 2, 0, 0);
+  }
 
   /* 生化感染化军人：克隆写实 GLB 军人 → 灰绿病变皮肤 + 红眼发光 + 驼背前倾 + 前伸利爪 + 血迹，
    * 保持"真人被感染"的真实感，而非卡通怪物。模型正面朝 -X。 */

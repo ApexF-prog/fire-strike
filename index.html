@@ -43,6 +43,9 @@
     <div id="zombie-role"></div>
     <div id="melee-hint" style="display:none"></div>
 
+    <!-- 右上角：返回大厅按钮（战斗中失焦/暂停时可点击，或按 Esc） -->
+    <button id="hud-back" title="返回大厅（Esc 暂停后可点击）" onclick="NS.quitGame && NS.quitGame()"><i>◂</i>返回大厅</button>
+
     <!-- 顶部：比分 / 计时 -->
     <div id="topbar">
       <div class="tb-side tb-a"><span class="tb-tag" id="tb-tag-a">保卫者</span><b id="score-a">0</b></div>
@@ -157,6 +160,7 @@
         <button class="cf-ic" data-nav="mission" title="任务">任</button>
         <button class="cf-ic" data-nav="rank" title="排位">排</button>
         <button class="cf-ic" id="cf-sound" title="音量">♪</button>
+        <button class="cf-ic cf-top-back" id="cf-top-back" data-nav="home" title="返回大厅首页">◂ 返回</button>
       </div>
     </header>
     <div id="cf-sub">

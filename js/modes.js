@@ -526,14 +526,19 @@
   /* ---------- 近战：左键轻击 / 右键重击 ----------
    * 轻击：快、范围小；重击：0.26s 前摇、伤害约 2 倍、范围更大（CF 白刃战手感） */
   function meleeAttack(G, heavy) {
+    if (!G || !G.player) return false;
     const P = G.player;
-    if (!G || P.dead || P.reloading || P.switchCd > 0 || P.fireCd > 0 || P.pendingSwing) return false;
+    if (P.dead || P.reloading || P.switchCd > 0 || P.fireCd > 0 || P.pendingSwing) return false;
     const w = NS.weapons[P.weapon] || NS.weapons.knife;
     if (w.cat !== 'melee') return false;
     if (G.cfg.meleeOnly && w.cat !== 'melee') return false;
     P.fireCd = heavy ? 0.86 : 60 / effStats(w).rpm;
     P.flash = heavy ? 0.34 : 0.12;
     P.heavySwing = !!heavy;
+    // 第一人称挥击动画时钟：0.34s 轻击斜斩 / 0.86s 重击蓄力下劈（渲染层读取）
+    P.swingDur = heavy ? 0.86 : 0.34;
+    P.swingT = P.swingDur;
+    P.swingHeavy = !!heavy;
     if (NS.Audio.meleeSwing) NS.Audio.meleeSwing(!!heavy);
     // 轻击即时判定（手感跟手）；重击有 0.26s 前摇，命中在 update 中结算
     if (heavy) P.pendingSwing = { heavy: true, t: 0.26, w: w.id };
@@ -545,7 +550,12 @@
     const P = G.player, w = NS.weapons[sw.w] || NS.weapons.knife;
     const s = effStats(w);
     s.range = w.range * (sw.heavy ? 1.3 : 1);
+    const d0 = P.damageDealt || 0;
     shootOnce(G, P, w, s, sw.heavy ? 2.0 : 1, sw.heavy);
+    const hit = (P.damageDealt || 0) > d0;
+    // 命中反馈：重击镜头猛震、轻击轻震；挥空只有刀风
+    if (hit && G) G.shake = Math.max(G.shake || 0, sw.heavy ? 0.85 : 0.34);
+    if (NS.Render3D && NS.Render3D.meleeImpact) NS.Render3D.meleeImpact(hit, !!sw.heavy);
   }
 
   /* ---------- 投掷物 ---------- */
@@ -591,6 +601,8 @@
     P.grenades = list.length;
     spawnNade(G, P, id);
     P.fireCd = 0.85;
+    // 投掷动画时钟：0.55s（0~0.18s 后拉起手、0.18~0.30s 甩臂出手、0.30~0.55s 收势）
+    P.throwDur = 0.55; P.throwT = 0.55; P.throwW = id;
     NS.Audio.click();
     const w0 = NS.weapons[id];
     if (w0 && NS.UI && NS.UI.toast) NS.UI.toast('已投出 ' + w0.name + (list.length ? ' · 剩余 ' + list.length + ' 枚' : ''));
@@ -781,6 +793,7 @@
     P.reloading = false; P.reloadT = 0; P.fireCd = 0; P.switchCd = 0; P.pendingSwing = null; P.comboLeft = 0;
     P.pitch = 0; P.recoilPitch = 0; P.recoilYaw = 0; P.aiming = false; P.zoomLvl = 0; P.blindT = 0; P.inspectT = 0; P.hurt = 0; P.flash = 0;
     P.streak = 0; P.streakTimer = 0; P.respawnT = 0; P.onGround = true; P.crouch = false; P.crouchH = 0; P.walk = false;
+    P.swingT = 0; P.swingDur = 0; P.swingHeavy = false; P.throwT = 0; P.throwDur = 0; P.throwW = null;
     const s0 = pickOpenSpawn(G.map, G.spawns.a, mid);
     P.x = s0.x; P.y = s0.y; P.ang = s0.ang || 0;
     const lo = NS.save.loadout || {};
@@ -863,6 +876,8 @@
     if (P.hurt > 0) P.hurt -= dt;
     if (P.protectT > 0) P.protectT = Math.max(0, P.protectT - dt);
     if (P.fireCd > 0) P.fireCd -= dt;
+    if (P.swingT > 0) P.swingT = Math.max(0, P.swingT - dt);
+    if (P.throwT > 0) P.throwT = Math.max(0, P.throwT - dt);
     if (P.switchCd > 0) P.switchCd -= dt;
     if (P.inspectT > 0) P.inspectT -= dt;
     if (P.pendingSwing) {
@@ -876,6 +891,7 @@
         const w = NS.weapons.ultimate_blade;
         shootOnce(G, P, w, Modes.__eff(w), 1.7, true);
         P.flash = 0.16; P.comboLeft--;
+        P.swingDur = 0.2; P.swingT = 0.2; P.swingHeavy = true;
         if (P.comboLeft <= 0) P.comboElapsed = 0;
       }
     }

@@ -793,11 +793,20 @@ console.log('\n[20] 第十四轮：大地图结构 · 地下通道 · NPC 强度
     stat[id] = st;
     if (st.buildings < 12 || st.tall < 2) okBld = false;
     if (st.tunnels < 2 || !meta.tunnels.length) okTun = false;
-    if (!meta.roads || meta.roads.x.length !== 6 || meta.roads.y.length !== 6) okRoad = false;
+    // 不规则轮廓 + 任意矩形路段道路（v5 地图）：所有路段格必须可通行，含 ≥2 段双格主路
+    const rr = meta.roads && meta.roads.rects;
+    if (!rr || rr.length < 6 || !meta.outCells || meta.outCells.length < 20) okRoad = false;
     else {
-      // 主路（双格宽）与中心 5x5 广场必须全部是可通行地面
-      for (const k of meta.roads.x) for (let y = 1; y < m.length - 1; y++) { const v = m[y][k]; if (v === 1 || v === 5 || v === 2 || v === 3) okRoad = false; }
-      for (const k of meta.roads.y) for (let x = 1; x < m[0].length - 1; x++) { const v = m[k][x]; if (v === 1 || v === 5 || v === 2 || v === 3) okRoad = false; }
+      let mainN = 0;
+      for (const r of rr) {
+        if (r.main) mainN++;
+        for (let yy = r.y; yy < r.y + r.h; yy++) for (let xx = r.x; xx < r.x + r.w; xx++) {
+          if (yy < 0 || xx < 0 || yy >= m.length || xx >= m[0].length) continue;
+          const v = m[yy][xx];
+          if (v === 1 || v === 5 || v === 2 || v === 3) okRoad = false;
+        }
+      }
+      if (mainN < 2) okRoad = false;
     }
     if (st.crates < 40 || st.containers < 6) okCover = false;
     // 隧道内部存在 tile 4，且引擎判定为可通行
@@ -843,7 +852,7 @@ console.log('\n[20] 第十四轮：大地图结构 · 地下通道 · NPC 强度
   const brief = ids.map(id => id + ':' + (stat[id] ? stat[id].buildings + '楼/' + stat[id].tall + '高/' + stat[id].crates + '箱/' + stat[id].containers + '柜/' + stat[id].tunnels + '道' : 'X')).join(' ');
   ok(okSize, '五张地图均为 40×40 以上大地图（' + brief + '）');
   ok(okBld, '每张地图至少 12 栋建筑且含 2 栋以上高楼');
-  ok(okRoad, '每张地图 3 纵 3 横双格主路，路面全程畅通');
+  ok(okRoad, '每张地图为非规则轮廓（八角/L形/十字/船体/菱形）+ 矩形路段与双格主路，路面全程畅通');
   ok(okCover, '每张地图掩体充足（木箱≥40、集装箱≥6、圆形场景掩体≥24）');
   ok(okTun, '每张地图至少 2 条地下通道');
   ok(okWalk, '地下通道 tile 4 存在且引擎判定可通行');
@@ -891,6 +900,74 @@ console.log('\n[20] 第十四轮：大地图结构 · 地下通道 · NPC 强度
   RG.player.protectT = 0;
   NS.Bots.applyDamage(RG.player, 30, rfoe, RG);
   ok(RG.player.hp < rhp, '保护结束后恢复正常受伤');
+}
+
+console.log('\n[21] 第十五轮：近战挥击/投掷动作 · 角色差异化 · 不规则轮廓与海水');
+{
+  // 近战入口空值防护（G 为空 / 无 player 时不抛异常）
+  let nullSafe = false;
+  try { nullSafe = NS.Modes.meleeAttack(null, false) === false && NS.Modes.meleeAttack({}, false) === false; } catch (e) { nullSafe = false; }
+  ok(nullSafe, '第十五轮：meleeAttack 空对象/空玩家安全返回 false');
+
+  // 轻击：0.34s 斜斩动画时钟 + 即时结算
+  NS.Modes.setup('knife', 'dust');
+  const G15 = NS.G;
+  G15.player.fireCd = 0; G15.player.pendingSwing = null; G15.player.swingT = 0;
+  const lightOk = NS.Modes.meleeAttack(G15, false);
+  ok(lightOk && G15.player.swingDur === 0.34 && Math.abs(G15.player.swingT - 0.34) < 1e-6 && G15.player.swingHeavy === false,
+    '第十五轮：左键轻击启动 0.34s 挥砍动画且不进入前摇（swingT=' + (G15.player.swingT || 0).toFixed(2) + '）');
+  const st0 = G15.player.swingT;
+  NS.Modes.update(0.05);
+  ok(G15.player.swingT < st0 && G15.player.swingT > 0, '第十五轮：挥击动画计时随 update 递减（' + G15.player.swingT.toFixed(2) + 's 剩余）');
+
+  // 重击：0.86s 蓄力下劈 + 0.26s 前摇命中
+  G15.player.fireCd = 0; G15.player.pendingSwing = null; G15.player.swingT = 0;
+  const heavyOk = NS.Modes.meleeAttack(G15, true);
+  ok(heavyOk && G15.player.swingDur === 0.86 && G15.player.swingHeavy === true && G15.player.pendingSwing && G15.player.pendingSwing.heavy && Math.abs(G15.player.pendingSwing.t - 0.26) < 1e-6,
+    '第十五轮：右键重击启动 0.86s 蓄力下劈动画 + 0.26s 前摇');
+  NS.Modes.update(0.3);
+  ok(G15.player.pendingSwing === null && G15.player.swingT > 0.4 && G15.player.swingT < 0.6,
+    '第十五轮：重击 0.26s 命中结算后仍处于下劈随势阶段（swingT=' + G15.player.swingT.toFixed(2) + '）');
+
+  // 投掷：0.55s 甩臂动作时钟 + 立即生成投射物（保持联网手感一致）
+  NS.Modes.setup('tdm', 'dust');
+  const T15 = NS.G;
+  armPlayer11(T15, 'm4a1');
+  T15.player.nadeList = ['gr_0']; T15.player.grenades = 1; T15.player.fireCd = 0; T15.player.throwT = 0; T15.player.throwW = null;
+  const nProj0 = T15.projectiles.length;
+  const thOk = NS.Modes.throwGrenade();
+  ok(thOk === undefined || thOk === true || thOk === false, '第十五轮：throwGrenade 调用完成');
+  ok(T15.player.throwDur === 0.55 && Math.abs(T15.player.throwT - 0.55) < 1e-6 && T15.player.throwW === 'gr_0',
+    '第十五轮：投掷启动 0.55s 甩臂动画（throwT=' + (T15.player.throwT || 0).toFixed(2) + '）');
+  ok(T15.projectiles.length === nProj0 + 1, '第十五轮：投掷瞬间生成投射物（不拖延出手判定）');
+  NS.Modes.update(0.2);
+  ok(T15.player.throwT > 0.3 && T15.player.throwT < 0.4, '第十五轮：投掷动画进入甩臂阶段（剩余 ' + T15.player.throwT.toFixed(2) + 's）');
+  NS.Modes.update(0.4);
+  ok(T15.player.throwT === 0, '第十五轮：投掷动作 0.55s 后结束归零');
+
+  // 角色差异化：Bot 各自分配不同英雄角色
+  const charIds = new Set(T15.bots.map(b => b.charId));
+  const allValid = T15.bots.every(b => b.charId && NS.charMap[b.charId] && b.charName === NS.charMap[b.charId].name);
+  ok(NS.CHARACTERS.length >= 20 && allValid && charIds.size >= 4,
+    '第十五轮：Bot 全员绑定英雄角色外观（' + charIds.size + '/' + T15.bots.length + ' 种不同角色）');
+
+  // 五图不规则轮廓 + 船图海水
+  const shapes = [], waters = [];
+  let outOk = true;
+  for (const id of ['dust', 'factory', 'lab', 'ship', 'festival']) {
+    const def = NS.MAPS[id], m = NS.buildMap(def.seed, def.size, id);
+    shapes.push(m.meta.shape); waters.push(m.meta.stats.water);
+    if (!m.meta.outCells || m.meta.outCells.length < 20) outOk = false;
+    // 外圈格不可通行（空气墙只贴地图轮廓，不伸进可玩区）
+    for (const idx of m.meta.outCells || []) {
+      const x = idx % m[0].length, y = (idx / m[0].length) | 0;
+      if (x >= 1 && y >= 1 && x < m[0].length - 1 && y < m.length - 1) {
+        if (m[y][x] !== 1 && m[y][x] !== 5 && m[y][x] !== 6) outOk = false;
+      }
+    }
+  }
+  ok(new Set(shapes).size === 5 && outOk, '第十五轮：五张地图轮廓各不相同（' + shapes.join('/') + '），外圈均封边');
+  ok(waters[3] === 1 && waters.filter(w => w === 0).length === 4, '第十五轮：仅钢铁货轮为海水包围（water=' + waters.join(',') + '）');
 }
 
 console.log(`\n========== 结果：${passed} 通过，${failed} 失败 ==========\n`);

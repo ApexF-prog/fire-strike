@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;top:8px;color:#0f0;font:12px monospace;z-index:99;background:rgba(0,0,0,0.82);white-space:pre-wrap;max-width:1240px}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="toast"></div><div id="banner"><div class="b-main"></div><div class="b-sub"></div></div><div id="scoreboard-panel"></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  var stEl = document.getElementById('st'), logs = [], pass = 0, fail = 0;
+  function st(t) { logs.push(t); stEl.textContent = logs.join('\n'); }
+  function ok(cond, label) { if (cond) { pass++; st('PASS ' + label); } else { fail++; st('FAIL ' + label); } }
+  window.addEventListener('error', function (e) { st('ERR: ' + e.message); });
+  st('START');
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    NS.Render3D.init(document.getElementById('game'));
+    var ran = false;
+    function calm(G) {
+      G.allowRespawn = false;
+      G.player.hp = 100000; G.player.maxHp = 100000; G.player.armor = 0;
+      for (var i = 0; i < G.bots.length; i++) { var b = G.bots[i]; b.dead = true; b.noRespawn = true; b.respawnT = 999; b.hp = 0; }
+    }
+    function step(G, dt, n, onFrame) {
+      for (var i = 0; i < n; i++) {
+        NS.Modes.update(dt);
+        NS.Render3D.frame(G, dt);
+        if (onFrame) onFrame(i);
+      }
+    }
+    function maxAbs(a, b) { return Math.max(Math.abs(a[0] - (b[0] || 0)), Math.abs(a[1] - (b[1] || 0)), Math.abs(a[2] - (b[2] || 0))); }
+    function runChecks() {
+      if (ran) return; ran = true;
+      try {
+        // [1] 五张不规则地图 3D 加载 + 帧渲染
+        var maps = ['dust', 'factory', 'lab', 'ship', 'festival'], info = [];
+        for (var i = 0; i < maps.length; i++) {
+          var mid = maps[i];
+          NS.Modes.setup('tdm', mid);
+          var G = NS.G;
+          calm(G);
+          NS.Render3D.loadWorld(G);
+          for (var k = 0; k < 3; k++) NS.Render3D.frame(G, 0.016);
+          var s = NS.Render3D.stats();
+          info.push(mid + ':calls=' + s.calls + ',tris=' + s.tris);
+          ok(s.calls > 0 && s.tris > 1000 && s.skyDome, 'L1 ' + mid + ' 新轮廓地图 3D 正常渲染 ' + JSON.stringify({ calls: s.calls, tris: s.tris }));
+        }
+        st('INFO ' + info.join(' | '));
+
+        // [2] 轻击：第一人称枪模/手臂/刀光都出现大幅挥动
+        NS.Modes.setup('knife', 'dust');
+        var KG = NS.G; calm(KG);
+        NS.Render3D.loadWorld(KG);
+        var P = KG.player;
+        P.weapon = 'knife'; P.fireCd = 0; P.pendingSwing = null; P.swingT = 0;
+        NS.Render3D.frame(KG, 0.016);
+        var base = NS.Render3D.debugView();
+        ok(!!base && base.key === 'knife', 'L2 近战第一人称视图模型加载 ' + (base && base.key));
+        ok(NS.Modes.meleeAttack(KG, false) === true, 'L2 左键轻击触发成功');
+        var lMaxRot = 0, lMaxPos = 0, lMaxArmDr = 0, lMaxArmDp = 0, lSlash = false, lSlashOp = 0;
+        step(KG, 0.016, 22, function () {
+          var v = NS.Render3D.debugView();
+          if (!v) return;
+          lMaxRot = Math.max(lMaxRot, maxAbs(v.rot, base.rot));
+          lMaxPos = Math.max(lMaxPos, maxAbs(v.pos, base.pos));
+          if (v.arms) {
+            lMaxArmDr = Math.max(lMaxArmDr, maxAbs(v.arms.dRot, [0, 0, 0]));
+            lMaxArmDp = Math.max(lMaxArmDp, maxAbs(v.arms.dPos, [0, 0, 0]));
+          }
+          if (v.slash) { lSlash = true; lSlashOp = Math.max(lSlashOp, v.slashOp); }
+        });
+        ok(lMaxRot > 0.8 && lMaxPos > 0.15, 'L2 轻击枪模大幅挥砍（旋转 ' + lMaxRot.toFixed(2) + ' rad / 位移 ' + lMaxPos.toFixed(2) + ' m）');
+        ok(lMaxArmDr > 0.25 && lMaxArmDp > 0.04, 'L2 轻击手臂独立甩动（腕部相对枪模 ' + lMaxArmDr.toFixed(2) + ' rad / ' + lMaxArmDp.toFixed(2) + ' m）');
+        ok(lSlash && lSlashOp > 0.3, 'L2 轻击刀光弧出现（亮度 ' + lSlashOp.toFixed(2) + '）');
+
+        // [3] 重击：蓄力后拉 → 下劈 → 橙色重刀光 → 收招，且 0.26s 命中
+        P.fireCd = 0; P.pendingSwing = null; P.swingT = 0;
+        ok(NS.Modes.meleeAttack(KG, true) === true, 'L3 右键重击触发成功');
+        var hMaxRot = 0, hMaxPos = 0, hHeavySlash = false, hHeavyOp = 0, hArmDr = 0;
+        var windRot = 0, hitDone = -1;
+        step(KG, 0.016, 56, function (fi) {
+          var v = NS.Render3D.debugView();
+          if (!v) return;
+          hMaxRot = Math.max(hMaxRot, maxAbs(v.rot, base.rot));
+          hMaxPos = Math.max(hMaxPos, maxAbs(v.pos, base.pos));
+          if (v.arms) hArmDr = Math.max(hArmDr, Math.abs(v.arms.dRot[2]));
+          if (v.slashHeavy) { hHeavySlash = true; hHeavyOp = Math.max(hHeavyOp, v.slashHeavyOp); }
+          if (fi < 11) windRot = Math.max(windRot, Math.abs(v.rot[0] - base.rot[0]));
+          if (KG.player.pendingSwing === null && hitDone < 0) hitDone = (fi + 1) * 0.016;
+        });
+        ok(windRot > 0.25, 'L3 重击前摇上举后拉（俯仰偏移 ' + windRot.toFixed(2) + ' rad）');
+        ok(hMaxRot > 1.4 && hMaxPos > 0.3, 'L3 重击下劈动作幅度更大（旋转 ' + hMaxRot.toFixed(2) + ' rad / 位移 ' + hMaxPos.toFixed(2) + ' m）');
+        ok(hHeavySlash && hHeavyOp > 0.4, 'L3 重击橙色宽刀光出现（亮度 ' + hHeavyOp.toFixed(2) + '）');
+        ok(hArmDr > 0.35, 'L3 重击手臂独立大幅下劈（腕部相对枪模 ' + hArmDr.toFixed(2) + ' rad）');
+        ok(hitDone > 0.2 && hitDone < 0.32, 'L3 重击命中结算时点 ' + hitDone.toFixed(2) + 's（约 0.26s）');
+
+        // [4] 投掷：手里举起手雷 → 甩臂甩出 → 自动切回主武器
+        NS.Modes.setup('tdm', 'dust');
+        var TG = NS.G; calm(TG);
+        NS.Render3D.loadWorld(TG);
+        TG.player.weapon = 'm4a1'; TG.player.fireCd = 0; TG.player.switchCd = 0; TG.player.throwT = 0;
+        TG.player.nadeList = ['gr_0', 'gr_2']; TG.player.grenades = 2;
+        NS.Render3D.frame(TG, 0.016);
+        var tb = NS.Render3D.debugView();
+        ok(tb && tb.key === 'm4a1', 'L4 投掷前持有步枪视图模型');
+        NS.Modes.throwGrenade();
+        var seenHold = false, seenSwing = false, thMaxRot = 0, thMaxPos = 0, thArmDr = 0, thArmDp = 0, thMaxSlash = 0;
+        step(TG, 0.016, 42, function () {
+          var v = NS.Render3D.debugView();
+          if (!v) return;
+          thMaxRot = Math.max(thMaxRot, maxAbs(v.rot, tb.rot));
+          thMaxPos = Math.max(thMaxPos, maxAbs(v.pos, tb.pos));
+          if (v.key === '#throw_gr_0') seenHold = true;
+          if (v.arms) {
+            thMaxSlash = Math.max(thMaxSlash, maxAbs(v.arms.rot, v.rot));
+            thArmDr = Math.max(thArmDr, Math.abs(v.arms.dRot[0]));
+            thArmDp = Math.max(thArmDp, maxAbs(v.arms.dPos, [0, 0, 0]));
+          }
+          if (v.key !== '#throw_gr_0' && thMaxRot > 0.5) seenSwing = true;
+        });
+        ok(seenHold, 'L4 投掷时第一人称举起手雷模型（#throw_gr_0）');
+        ok(thMaxRot > 0.7 && thMaxPos > 0.15, 'L4 投掷手臂/手雷大幅甩出（旋转 ' + thMaxRot.toFixed(2) + ' rad / 位移 ' + thMaxPos.toFixed(2) + ' m）');
+        ok(thArmDr > 0.3 && thArmDp > 0.05, 'L4 投掷时手臂独立甩动（腕部 ' + thArmDr.toFixed(2) + ' rad / ' + thArmDp.toFixed(2) + ' m）');
+        ok(seenSwing, 'L4 出手后切回后续武器并保留前甩收势');
+        var afterKey = NS.Render3D.debugView().key;
+        ok(afterKey === 'm4a1' || afterKey === 'gr_2', 'L4 投掷收势结束回到后续武器（' + afterKey + '）');
+
+        // [5] 角色差异化：20 名角色外观签名各不相同（额外部件数/包围盒/几何参数）
+        // 用标准军人尺寸的替身模型（0.5×1.8×0.35 盒体）驱动 stylizeSoldier，避免依赖无头环境 GLB 解码
+        function mockHolder() {
+          var holder = new THREE.Group(), inner = new THREE.Group();
+          var b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.35), new THREE.MeshStandardMaterial({ color: 0x777777 }));
+          b.position.y = 0.9; inner.add(b); holder.add(inner);
+          return holder;
+        }
+        var ids = NS.CHARACTERS.map(function (c) { return c.id; });
+        var sigs = {}, sigList = [], meshCounts = [];
+        for (var ci = 0; ci < ids.length; ci++) {
+          var cid = ids[ci];
+          var cl = mockHolder();
+          NS.Models3D.stylizeSoldier(cl, 'lobby_' + cid, 'a', cid);
+          var meshes = 0, geoParams = [];
+          cl.traverse(function (o) {
+            if (!o.isMesh) return; meshes++;
+            var g = o.geometry, pp = g && g.parameters ? g.parameters : {};
+            geoParams.push(g ? g.type : '?', Math.round((pp.width || pp.radiusTop || pp.radius || 0) * 100), Math.round((pp.height || 0) * 100), Math.round((pp.depth || 0) * 100));
+          });
+          var bx = new THREE.Box3().setFromObject(cl), sz = bx.getSize(new THREE.Vector3());
+          var sig = meshes + '|' + Math.round(sz.x * 100) + '|' + Math.round(sz.y * 100) + '|' + Math.round(sz.z * 100) + '|' + geoParams.join(',');
+          sigs[cid] = sig; sigList.push(sig); meshCounts.push(meshes);
+        }
+        var uniq = {}; sigList.forEach(function (s2) { uniq[s2] = 1; });
+        ok(Object.keys(uniq).length === ids.length, 'L5 20 名英雄角色 3D 外观签名全部不同（' + Object.keys(uniq).length + '/' + ids.length + '）');
+        // 与未指定角色的普通军人对比：均有额外部件
+        var plain = mockHolder();
+        NS.Models3D.stylizeSoldier(plain, 'lobby_plain', 'a', '');
+        var pm = 0; plain.traverse(function (o) { if (o.isMesh) pm++; });
+        var minExtra = 999;
+        for (var ci2 = 0; ci2 < ids.length; ci2++) minExtra = Math.min(minExtra, meshCounts[ci2] - pm);
+        ok(minExtra >= 6, 'L5 每个角色相对普通士兵至少多 ' + minExtra + ' 件专属头饰/背饰/发光件（普通 ' + pm + ' 件）');
+
+        // [6] 游戏内 Bot 模型带角色外观渲染不报错
+        NS.Modes.setup('tdm', 'dust');
+        var BG = NS.G;
+        BG.player.protectT = 0;
+        NS.Render3D.loadWorld(BG);
+        for (var f = 0; f < 4; f++) { NS.Modes.update(0.016); NS.Render3D.frame(BG, 0.016); }
+        var bs = NS.Render3D.stats();
+        ok(bs.calls > 0 && isFinite(bs.tris), 'L6 带英雄角色外观的 Bot 在场渲染稳定 calls=' + bs.calls);
+
+        st('DONE pass=' + pass + ' fail=' + fail);
+        document.title = 'DONE ' + pass + '/' + fail;
+      } catch (e) { st('CHECK ERR: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]); document.title = 'DONE err'; }
+    }
+    NS.Models3D.loadSoldierGltf('', runChecks);
+    setTimeout(runChecks, 9000);
+  } catch (e) { st('INIT ERR: ' + e.message); document.title = 'DONE err'; }
+</script>
+</body></html>

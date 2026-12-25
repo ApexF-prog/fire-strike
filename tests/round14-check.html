@@ -70,14 +70,15 @@
             if (Math.abs(p.height - 0.12) < 1e-6 && (Math.abs(p.width - 2.02) < 0.05 || Math.abs(p.depth - 2.02) < 0.05)) cnt.band++;
           }
           if (o.geometry.type === 'PlaneGeometry') {
-            if (Math.abs(p.width - 3.96) < 0.02 || Math.abs(p.height - 3.96) < 0.02) cnt.road++;
+            // 新地图按任意矩形路段铺装（每段 w*2 × h*2 米，整图 76×76 为地面底板不计）
+            if (p.width >= 3.9 && p.height >= 3.9 && p.width <= 60 && p.height <= 60) cnt.road++;
           }
         });
         var mst = DG.map.meta.stats;
         ok(cnt.tallWall >= mst.tall * 4, 'L2 高楼墙体构件存在 ' + JSON.stringify(cnt) + ' 高楼=' + mst.tall);
         ok(cnt.glass >= mst.tall * 8, 'L2 高楼窗带玻璃数量充足 ' + cnt.glass);
         ok(cnt.roof >= mst.tunnels && cnt.lamp >= mst.tunnels, 'L2 地下通道顶棚/灯带建成 ' + cnt.roof + '/' + cnt.lamp);
-        ok(cnt.road >= 6, 'L2 主路沥青铺装存在 ' + cnt.road + ' 片');
+        ok(cnt.road >= 6, 'L2 主路/路段沥青铺装存在 ' + cnt.road + ' 片');
         ok(cnt.band >= mst.tall * 3, 'L2 高楼腰线存在 ' + cnt.band);
 
         // [3] 地下通道暗适应：进入压暗天光/收紧雾距，离开恢复

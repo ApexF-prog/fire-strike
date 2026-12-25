@@ -33,10 +33,18 @@
     if (x < 0 || y < 0 || x >= mapW || y >= mapH) return 1;
     return map[y | 0][x | 0] || 0;
   };
+  // 掩体碰撞：普通道具为圆形；长条掩体（沙袋/防撞墩/铁丝网/军车）用「胶囊」精确贴合可见轮廓，
+  // 避免出现撞到空气 / 穿进箱体的错位（{x,y,r,ax,ay,hl}：ax,ay 为长轴单位方向，hl 为半长）
   function hitProp(x, y, pad) {
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
-      const dx = x - p.x, dy = y - p.y, rr = p.r + (pad || 0);
+      let ox = p.x, oy = p.y;
+      if (p.hl > 0) {
+        let t = ((x - p.x) * p.ax + (y - p.y) * p.ay) / p.hl;
+        if (t > 1) t = 1; else if (t < -1) t = -1;
+        ox += p.ax * p.hl * t; oy += p.ay * p.hl * t;
+      }
+      const dx = x - ox, dy = y - oy, rr = p.r + (pad || 0);
       if (dx * dx + dy * dy < rr * rr) return true;
     }
     return false;

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;background:#0b0f17}#game{width:1280px;height:720px;display:block}#st{position:fixed;left:8px;top:8px;color:#0f0;font:12px monospace;z-index:99;background:rgba(0,0,0,0.7);white-space:pre-wrap}</style></head>
+<body><canvas id="game"></canvas><div id="dmg-layer"></div><div id="toast"></div><div id="banner"><div class="b-main"></div><div class="b-sub"></div></div><div id="st"></div>
+<script src="../js/lib/three.min.js"></script>
+<script src="../js/lib/GLTFLoader.js"></script>
+<script src="../js/lib/soldier-glb-data.js"></script>
+<script src="../js/lib/shaders/CopyShader.js"></script>
+<script src="../js/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="../js/lib/postprocessing/EffectComposer.js"></script>
+<script src="../js/lib/postprocessing/RenderPass.js"></script>
+<script src="../js/lib/postprocessing/ShaderPass.js"></script>
+<script src="../js/lib/postprocessing/MaskPass.js"></script>
+<script src="../js/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/textures.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/entities.js"></script>
+<script src="../js/economy.js"></script>
+<script src="../js/modes.js"></script>
+<script src="../js/three-models.js"></script>
+<script src="../js/gun-models.js"></script>
+<script src="../js/three-world.js"></script>
+<script src="../js/three-render.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+  window.addEventListener('error', function (e) { document.getElementById('st').textContent = 'ERR ' + e.message; });
+  try {
+    NS.save = NS.loadSave(); NS.Eco.ensureStarter();
+    NS.Render3D.init(document.getElementById('game'));
+    var kind = (location.hash || '#light').slice(1); // light / heavy / throw
+    setTimeout(function () {
+      try {
+        NS.Modes.setup(kind === 'throw' ? 'tdm' : 'knife', 'dust');
+        var G = NS.G;
+        G.allowRespawn = false;
+        G.player.hp = 100000; G.player.maxHp = 100000;
+        G.player.x = 19.5; G.player.y = 19.5; G.player.ang = 0; G.player.pitch = 0;
+        G.player.protectT = 0;
+        for (var i = 0; i < G.bots.length; i++) { G.bots[i].dead = true; G.bots[i].respawnT = 999; G.bots[i].hp = 0; }
+        NS.Render3D.loadWorld(G);
+        for (var f = 0; f < 4; f++) { NS.Modes.update(0.016); NS.Render3D.frame(G, 0.016); }
+        var frames = 0;
+        if (kind === 'light') {
+          G.player.weapon = 'knife'; G.player.fireCd = 0; G.player.pendingSwing = null;
+          NS.Render3D.frame(G, 0.016);
+          NS.Modes.meleeAttack(G, false);
+          frames = 8; // 0.128s：斜斩中段，刀光最亮
+        } else if (kind === 'heavy') {
+          G.player.weapon = 'knife'; G.player.fireCd = 0; G.player.pendingSwing = null;
+          NS.Render3D.frame(G, 0.016);
+          NS.Modes.meleeAttack(G, true);
+          frames = 17; // 0.272s：下劈命中瞬间
+        } else {
+          G.player.weapon = 'gr_0'; G.player.nadeList = ['gr_0', 'gr_2']; G.player.grenades = 2; G.player.fireCd = 0; G.player.switchCd = 0;
+          NS.Render3D.frame(G, 0.016);
+          NS.Modes.throwGrenade();
+          frames = 15; // 0.24s：甩臂出手前一刻
+        }
+        for (var k = 0; k < frames; k++) { NS.Modes.update(0.016); NS.Render3D.frame(G, 0.016); }
+        // 定格：不再推进逻辑，仅再渲染一帧（保持当前挥击/投掷姿态）
+        NS.Render3D.frame(G, 0.0001);
+        var v = NS.Render3D.debugView();
+        document.getElementById('st').textContent = kind + ' key=' + (v && v.key) + ' slash=' + (v && v.slash) + '/' + (v && v.slashHeavy) + ' rot=' + (v ? v.rot.map(function (x) { return x.toFixed(2); }).join(',') : '');
+        document.title = 'READY ' + kind;
+      } catch (e) { document.getElementById('st').textContent = 'ERR ' + e.message; document.title = 'ERR'; }
+    }, 900);
+  } catch (e) { document.getElementById('st').textContent = 'INIT ERR ' + e.message; }
+</script>
+</body></html>

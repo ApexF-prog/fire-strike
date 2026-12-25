@@ -506,9 +506,11 @@
     try { stage3D.renderer.dispose(); } catch (e) {}
     stage3D = null;
   }
-  function stage3DInit(canvas) {
+  function stage3DInit(canvas, charId, opts) {
     if (!canvas || !window.THREE) return;
     stage3DDispose();
+    const noDeco = !!(opts && opts.noDeco);
+    const cid = charId || (NS.Eco && NS.Eco.char ? NS.Eco.char().id : '') || 'judgement';
     const T = window.THREE;
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -531,13 +533,15 @@
     const grp = new T.Group(); scene.add(grp);
     const decoGrp = new T.Group(); grp.add(decoGrp);
     const token = {};
-    stage3D = { renderer, scene, cam, grp, decoGrp, canvas, raf: 0, model: null, t: 0, rim, rim2, ring, ring2, token, fallback: 0, onResize: null, baseRot: Math.PI / 2 + 0.32 };
+    stage3D = { renderer, scene, cam, grp, decoGrp, canvas, raf: 0, model: null, t: 0, rim, rim2, ring, ring2, token, fallback: 0, onResize: null, baseRot: Math.PI / 2 + 0.32, charId: cid };
     // 角色外观：服饰装饰（头饰 / 面饰 / 背饰 / 戒指 / 手环 / 挂饰）+ 角色主题光环色
     try {
-      const dg = NS.Models3D && NS.Models3D.buildLookDecos ? NS.Models3D.buildLookDecos(NS.save.look || {}) : null;
+      // 角色页展示“角色本体外形”：不叠加账号级服饰（大翅膀等会遮住各角色专属头饰/背饰）
+      const dg = (!noDeco && NS.Models3D && NS.Models3D.buildLookDecos) ? NS.Models3D.buildLookDecos(NS.save.look || {}) : null;
       if (dg) decoGrp.add(dg);
     } catch (e) {}
-    if (NS.Eco && NS.Eco.char) { const ch0 = NS.Eco.char(); if (ch0 && ch0.color) ring2.material.color.set(ch0.color); }
+    const chStage = (NS.charMap && NS.charMap[cid]) || (NS.Eco && NS.Eco.char ? NS.Eco.char() : null);
+    if (chStage && chStage.color) ring2.material.color.set(chStage.color);
     const place = (m) => {
       if (!stage3D || stage3D.token !== token) return;
       if (stage3D.model) grp.remove(stage3D.model);
@@ -554,7 +558,9 @@
     if (NS.Models3D && NS.Models3D.loadSoldierGltf) {
       NS.Models3D.loadSoldierGltf('assets/models/soldier.glb', (holder) => {
         if (!holder || !stage3D || stage3D.token !== token) return;
-        place(holder.clone(true));
+        const cl = holder.clone(true);
+        try { if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(cl, 'lobby_' + cid, cfTeam, cid); } catch (e) {}
+        place(cl);
         clearTimeout(stage3D.fallback);
       });
     }
@@ -615,7 +621,11 @@
         <button class="cf-cc-btn" data-setchar="${c.id}" ${eq ? 'disabled' : ''}>${eq ? '当前使用' : (owned ? '装备角色' : '未拥有')}</button>
       </div>`;
     }).join('');
-    return `<div class="cf-cur-char" style="border-color:${cur.color}66">
+    return `<div class="cf-chars-stage">
+        <canvas id="cf-char-stage"></canvas>
+        <div class="cf-chars-stage-tip"><b style="color:${cur.color}">${cur.name}</b><em>${cur.en}</em><span>${cur.rarity} · ${(cur.traits || []).slice(0, 3).join(' / ')}</span></div>
+      </div>
+      <div class="cf-cur-char" style="border-color:${cur.color}66">
         <div class="cf-cur-ava" style="background:radial-gradient(circle at 35% 28%, ${cur.accent}, ${cur.color} 62%, #08142c)">${cur.name.slice(0, 1)}</div>
         <div class="cf-cur-info">
           <span class="cf-cur-tag">当前角色</span>
@@ -633,6 +643,8 @@
       <div class="cf-char-grid">${cards}</div>`;
   }
   function bindChars(el) {
+    const st = $('cf-char-stage');
+    if (st) { const cur0 = NS.Eco.char(); stage3DInit(st, cur0 && cur0.id, { noDeco: true }); }
     el.querySelectorAll('[data-setchar]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.setchar;
       if (!NS.Eco.hasChar(id)) { UI.toast('该角色尚未拥有'); return; }

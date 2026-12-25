@@ -48,6 +48,7 @@
   let recoil = 0, bobT = 0, reloadAnim = 0;
   let bombProp = null, bombLed = null;
   let magMesh = null, barrelGlow = null;
+  let slashFx = null, slashFxHeavy = null; // 近战刀光弧：轻击银白 / 重击橙红
   let swayX = 0, swayY = 0, prevAng = 0, prevPitch = 0, barrelHeat = 0;
   let slowFrames = 0; // 连续慢帧计数，用于 bloom 自适应降级
   const CELL = 2, OFF = 15;
@@ -182,6 +183,13 @@
     magMesh.visible = false; camera.add(magMesh);
     // 机枪连射后的枪管灼热光晕
     barrelGlow = makeSprite(0xff5a1e, 0); barrelGlow.visible = false; camera.add(barrelGlow);
+    // 近战刀光弧（轻击银白窄弧 / 重击橙红宽弧，随挥击扫过画面）
+    try {
+      slashFx = new T.Mesh(new T.RingGeometry(0.30, 0.46, 28, 1, -0.4, 2.2), new T.MeshBasicMaterial({ color: 0xdff3ff, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthTest: false, depthWrite: false, side: T.DoubleSide }));
+      slashFx.visible = false; slashFx.renderOrder = 19; camera.add(slashFx);
+      slashFxHeavy = new T.Mesh(new T.RingGeometry(0.28, 0.54, 28, 1, -0.5, 2.4), new T.MeshBasicMaterial({ color: 0xffc27a, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthTest: false, depthWrite: false, side: T.DoubleSide }));
+      slashFxHeavy.visible = false; slashFxHeavy.renderOrder = 19; camera.add(slashFxHeavy);
+    } catch (e) { slashFx = slashFxHeavy = null; }
 
     // 泛光后处理（bloom）+ 电影感调色（对比/饱和/冷暖分离/暗角/颗粒）
     if (T.EffectComposer && T.UnrealBloomPass && T.RenderPass) {
@@ -790,7 +798,7 @@
     if (glb) {
       // 士兵 / 猎手：写实军人 GLB + 个体差异化（体型/肤色/护目镜/头盔带/肩甲/背包/臂章）
       const clone = glb.clone(true);
-      if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier', bot.team);
+      if (NS.Models3D.stylizeSoldier) NS.Models3D.stylizeSoldier(clone, bot.id || bot.weapon || 'soldier', bot.team, bot.charId || '');
       addRoleDecor(clone, bot);
       return finishGltfChar(clone, bot);
     }
@@ -902,6 +910,8 @@
       if (muzzleFlame) muzzleFlame.visible = false;
       if (muzzleStar) muzzleStar.visible = false;
       if (muzzleLight) muzzleLight.intensity = 0;
+      if (slashFx) slashFx.visible = false;
+      if (slashFxHeavy) slashFxHeavy.visible = false;
       return;
     }
     if (R.hideViewmodel) {
@@ -913,27 +923,32 @@
       if (muzzleFlame) muzzleFlame.visible = false;
       if (muzzleStar) muzzleStar.visible = false;
       if (muzzleLight) muzzleLight.intensity = 0;
+      if (slashFx) slashFx.visible = false;
+      if (slashFxHeavy) slashFxHeavy.visible = false;
       return;
     }
     const w = NS.weapons[P.weapon] || NS.weapons.m4a1;
     // 生化幽灵玩家：第一人称切换为变异利爪（不与人类佣兵共用军刀视图模型）
     const ghostView = !!(P.kind === 'zombie' || P.kind === 'terminator');
-    const viewW = ghostView ? GHOST_CLAW_W : w;
-    const viewKey = ghostView ? '#claw' : P.weapon;
+    // 投掷动作前 0.30s：手里举着即将出手的投掷物（0.18~0.30s 甩臂），出手后再切回后续武器
+    const throwEl = P.throwT > 0 ? ((P.throwDur || 0.55) - P.throwT) : 99;
+    const throwHold = !ghostView && P.throwT > 0 && P.throwW && NS.weapons[P.throwW] && throwEl < 0.30;
+    const viewW = ghostView ? GHOST_CLAW_W : (throwHold ? NS.weapons[P.throwW] : w);
+    const viewKey = ghostView ? '#claw' : (throwHold ? '#throw_' + P.throwW : P.weapon);
     if (!viewmodel || viewmodelWpn !== viewKey) {
       if (viewmodel) { camera.remove(viewmodel); disposeMerged(viewmodel); disposeMaterials(viewmodel); }
       if (viewArms) { camera.remove(viewArms); disposeMerged(viewArms); }
-      const VC0 = viewCfg(w);
+      const VC0 = viewCfg(viewW);
       viewmodel = NS.Models3D.buildGun(viewW);
       viewmodel.scale.setScalar(VC0.scale);
       viewmodel.rotation.y = Math.PI + VC0.yaw; // 枪口朝前（-Z），并向准星方向内收（FPS 三分之二侧面视角）
       viewmodel.rotation.z = -0.05;
       viewmodel.position.set(VC0.baseX, VC0.baseY, VC0.baseZ);
       camera.add(viewmodel);
-      viewArms = (!ghostView && NS.Models3D.buildArmsView) ? NS.Models3D.buildArmsView(w) : null;
+      viewArms = (!ghostView && NS.Models3D.buildArmsView) ? NS.Models3D.buildArmsView(viewW) : null;
       if (viewArms) { viewArms.scale.setScalar(VC0.scale); viewArms.rotation.y = VC0.yaw; viewArms.position.set(VC0.baseX, VC0.baseY, VC0.baseZ); camera.add(viewArms); }
-      // 枪械挂饰（装饰页佩戴的挂饰直接挂在枪身护木侧，随枪模一起摆动）
-      const charmDef = (!ghostView && NS.Eco && NS.Eco.deco) ? NS.Eco.deco('charm') : null;
+      // 枪械挂饰（装饰页佩戴的挂饰直接挂在枪身护木侧，随枪模一起摆动；投掷物不挂）
+      const charmDef = (!ghostView && !throwHold && NS.Eco && NS.Eco.deco) ? NS.Eco.deco('charm') : null;
       if (charmDef && NS.Models3D.buildGunCharm) {
         const cg = NS.Models3D.buildGunCharm(charmDef);
         cg.scale.setScalar(0.95);
@@ -955,13 +970,13 @@
     bobT += moving ? 0.14 : 0.02;
     const bobX = moving ? Math.sin(bobT) * 0.015 : 0;
     const bobY = moving ? Math.abs(Math.cos(bobT)) * 0.012 : 0;
-    recoil = P.flash > 0 ? 1 : Math.max(0, recoil - 0.12);
+    recoil = (P.flash > 0 && w.cat !== 'melee' && w.cat !== 'grenade') ? 1 : Math.max(0, recoil - 0.12);
     reloadAnim = P.reloading ? Math.min(1, reloadAnim + 0.08) : Math.max(0, reloadAnim - 0.1);
     const inspectAnim = P.inspectT > 0 ? Math.sin((1.2 - P.inspectT) / 1.2 * Math.PI) : 0;
     // 开镜：枪身向画面中心收拢（CF 式机瞄/红点），狙击枪收得更靠中
     adsAnim += ((P.aiming ? 1 : 0) - adsAnim) * Math.min(1, 0.24);
     const a = adsAnim;
-    const VC = viewCfg(w);
+    const VC = viewCfg(viewW);
     // 狙击开镜到一定程度：隐藏枪模与手臂，交给 HUD 狙击镜遮罩
     const scopedOut = (w.cat === 'sniper' && a > 0.6);
     viewmodel.visible = !scopedOut;
@@ -973,27 +988,79 @@
       if (muzzleLight) muzzleLight.intensity = 0;
       if (magMesh) magMesh.visible = false;
       if (barrelGlow) barrelGlow.visible = false;
+      if (slashFx) slashFx.visible = false;
+      if (slashFxHeavy) slashFxHeavy.visible = false;
       return;
     }
-    // 切枪：新枪从屏幕下方抬起
-    const swT = P.switchCd > 0 ? Math.min(1, P.switchCd / 0.3) : 0;
+    // 切枪：新枪从屏幕下方抬起（投掷/挥击动作期间不叠加切枪下落）
+    const swT = (P.switchCd > 0 && !(P.throwT > 0)) ? Math.min(1, P.switchCd / 0.3) : 0;
     const switchDrop = swT * 0.34;
-    // 近战挥砍
-    const slash = (w.cat === 'melee' && P.flash > 0) ? Math.min(1, P.flash / 0.06) : 0;
+
+    /* ---- 第一人称挥击 / 投掷动作：武器与手臂同帧驱动（避免“只有影子/整把枪像贴纸”） ---- */
+    let ax = 0, ay = 0, az = 0, arx = 0, ary = 0, arz = 0;   // 武器附加位移 / 旋转
+    let hx = 0, hy = 0, hz = 0, hrx = 0, hry = 0, hrz = 0;   // 手臂额外滞后摆动（手腕/小臂独立甩动）
+    let fxOn = false, fxHeavy = false, fxK = 0, fxSweep = 0;
+    const sm = t => t * t * (3 - 2 * t);
+    if (viewW.cat === 'melee' && P.swingT > 0 && P.swingDur > 0) {
+      const p = Math.max(0, Math.min(1, 1 - P.swingT / P.swingDur)); // 0→1 动作进度
+      if (P.swingHeavy) {
+        // 重击：0~0.24 后拉上举蓄力 → 0.24~0.38 抡臂下劈（0.26s 命中）→ 0.38~0.62 随势下压 → 收招
+        const wu = p < 0.24 ? sm(p / 0.24) : (p < 0.30 ? 1 : (p < 0.42 ? 1 - sm((p - 0.30) / 0.12) : 0));
+        const kb = p < 0.24 ? 0 : (p < 0.38 ? sm((p - 0.24) / 0.14) : (p < 0.62 ? 1 : 1 - sm((p - 0.62) / 0.38)));
+        const qs = p >= 0.24 && p < 0.38 ? (p - 0.24) / 0.14 : (p < 0.24 ? 0 : 1);
+        arx = 0.62 * wu - 1.05 * kb; ary = -0.50 * wu + 0.95 * kb; arz = -0.95 * wu + 2.05 * kb;
+        ax = 0.18 * wu - 0.44 * kb; ay = 0.17 * wu - 0.32 * kb; az = 0.16 * wu - 0.46 * kb;
+        hx = 0.05 * wu - 0.10 * kb; hy = 0.10 * wu - 0.08 * kb; hz = 0.06 * wu - 0.05 * kb;
+        hrx = 0.28 * wu - 0.55 * kb; hry = -0.25 * wu + 0.42 * kb; hrz = -0.45 * wu + 0.85 * kb;
+        if (p >= 0.24 && p < 0.62) { fxOn = true; fxHeavy = true; fxK = kb; fxSweep = qs; }
+      } else {
+        // 轻击：0~0.18 起刀反引 → 0.18~0.44 快速斜斩 → 0.44~1 收刀回位
+        const wu = p < 0.18 ? sm(p / 0.18) : (p < 0.46 ? 1 - sm((p - 0.18) / 0.28) : 0);
+        const k = p < 0.18 ? 0 : (p < 0.44 ? sm((p - 0.18) / 0.26) : 1 - sm((p - 0.44) / 0.56));
+        arx = 0.24 * wu - 0.44 * k; ary = -0.34 * wu + 0.62 * k; arz = -0.62 * wu + 1.50 * k;
+        ax = 0.10 * wu - 0.36 * k; ay = 0.08 * wu - 0.11 * k; az = 0.09 * wu - 0.30 * k;
+        hx = 0.03 * wu - 0.09 * k; hy = 0.05 * wu - 0.06 * k; hz = 0.04 * wu - 0.02 * k;
+        hrx = 0.14 * wu - 0.30 * k; hry = -0.18 * wu + 0.40 * k; hrz = -0.30 * wu + 0.70 * k;
+        if (p >= 0.18 && p < 0.70) { fxOn = true; fxHeavy = false; fxK = k; fxSweep = Math.max(0, Math.min(1, (p - 0.18) / 0.26)); }
+      }
+    } else if (!ghostView && P.throwT > 0 && P.throwDur > 0) {
+      // 投掷：0~0.18 右手举弹后引 → 0.18~0.30 甩臂出手（0.30s 脱手）→ 0.30~0.55 收势回位
+      const e = P.throwDur - P.throwT;
+      const a1 = e < 0.18 ? sm(e / 0.18) : (e < 0.30 ? 1 : 1 - sm((e - 0.30) / 0.12));
+      const b1 = e < 0.18 ? 0 : (e < 0.30 ? sm((e - 0.18) / 0.12) : 1 - sm((e - 0.30) / 0.25));
+      arx = 0.70 * a1 - 0.95 * b1; ary = -0.42 * a1 + 0.40 * b1; arz = -0.35 * a1 + 0.30 * b1;
+      ax = 0.14 * a1 - 0.30 * b1; ay = 0.20 * a1 - 0.06 * b1; az = 0.22 * a1 - 0.40 * b1;
+      hx = 0.05 * a1 - 0.08 * b1; hy = 0.12 * a1 - 0.04 * b1; hz = 0.06 * a1 - 0.10 * b1;
+      hrx = 0.35 * a1 - 0.75 * b1; hry = -0.25 * a1 + 0.35 * b1; hrz = -0.30 * a1 + 0.45 * b1;
+    }
     const swM = 1 - a * 0.72;
-    const gx = VC.baseX + (VC.aimX - VC.baseX) * a + bobX * (1 - a * 0.75) + swayX * swM;
-    const gy = VC.baseY + (VC.aimY - VC.baseY) * a + bobY * (1 - a * 0.75) + swayY * swM - reloadAnim * 0.2 + recoil * 0.03 - inspectAnim * 0.2 - switchDrop;
-    const gz = VC.baseZ + (VC.aimZ - VC.baseZ) * a + recoil * 0.11 + slash * 0.3;
+    const gx = VC.baseX + (VC.aimX - VC.baseX) * a + bobX * (1 - a * 0.75) + swayX * swM + ax;
+    const gy = VC.baseY + (VC.aimY - VC.baseY) * a + bobY * (1 - a * 0.75) + swayY * swM - reloadAnim * 0.2 + recoil * 0.03 - inspectAnim * 0.2 - switchDrop + ay;
+    const gz = VC.baseZ + (VC.aimZ - VC.baseZ) * a + recoil * 0.11 + az;
     viewmodel.position.set(gx, gy, gz);
-    viewmodel.rotation.x = recoil * 0.11 - reloadAnim * 0.5 - inspectAnim * 0.4 - switchDrop * 0.9 - slash * 0.55 - swayY * 1.5;
-    viewmodel.rotation.y = Math.PI + VC.yaw * (1 - a) + slash * 0.5 + swayX * 1.8;
-    viewmodel.rotation.z = -0.05 * (1 - a) + recoil * 0.04 + inspectAnim * 0.7 + reloadAnim * 0.25 + slash * 0.85 + swayX * 1.1;
-    // 手臂跟随枪模做完全相同的位姿变化（子件以枪模原点为基准）
+    viewmodel.rotation.x = recoil * 0.11 - reloadAnim * 0.5 - inspectAnim * 0.4 - switchDrop * 0.9 - swayY * 1.5 + arx;
+    viewmodel.rotation.y = Math.PI + VC.yaw * (1 - a) + swayX * 1.8 + ary;
+    viewmodel.rotation.z = -0.05 * (1 - a) + recoil * 0.04 + inspectAnim * 0.7 + reloadAnim * 0.25 + swayX * 1.1 + arz;
+    // 手臂跟随枪模 + 独立摆臂滞后（挥刀/甩雷时手腕小臂额外甩出一截）
     if (viewArms) {
-      viewArms.position.set(gx, gy, gz);
-      viewArms.rotation.x = viewmodel.rotation.x;
-      viewArms.rotation.y = VC.yaw * (1 - a) + viewmodel.rotation.y - (Math.PI + VC.yaw * (1 - a));
-      viewArms.rotation.z = viewmodel.rotation.z;
+      viewArms.position.set(gx + hx, gy + hy, gz + hz);
+      viewArms.rotation.x = viewmodel.rotation.x + hrx;
+      viewArms.rotation.y = (viewmodel.rotation.y - Math.PI) + hry;
+      viewArms.rotation.z = viewmodel.rotation.z + hrz;
+    }
+    // 刀光拖尾：随挥击扫过画面，重击橙红加宽
+    if (slashFx && slashFxHeavy) {
+      const fx = fxOn && fxK > 0.02;
+      slashFx.visible = fx && !fxHeavy;
+      slashFxHeavy.visible = fx && fxHeavy;
+      if (fx) {
+        const m = fxHeavy ? slashFxHeavy : slashFx;
+        const sc = (fxHeavy ? 1.32 : 0.92) * (0.80 + 0.30 * fxK);
+        m.position.set(0.03, -0.06, -0.66);
+        m.scale.set(sc, sc, 1);
+        m.rotation.z = (fxHeavy ? 1.15 : 0.95) - fxSweep * (fxHeavy ? 2.35 : 2.0);
+        m.material.opacity = Math.min(0.95, fxK * (fxHeavy ? 0.92 : 0.8));
+      }
     }
     // 换弹：弹匣下落再插回（步枪/冲锋枪/手枪/机枪）
     if (magMesh) {
@@ -1027,8 +1094,8 @@
       c.material.opacity = 0.7 + recoil * 0.3;
     }
 
-    // 枪口火光 + 光源（多层：白色核心 + 橙红外焰 + 星芒）
-    if (P.flash > 0) {
+    // 枪口火光 + 光源（多层：白色核心 + 橙红外焰 + 星芒；近战刀击不冒枪焰）
+    if (P.flash > 0 && viewW.cat !== 'melee') {
       const f = Math.min(1, P.flash / 0.06); // 闪光衰减
       const mx = gx - 0.01, my = gy + 0.085, mz = gz - VC.muzzleZ;
       muzzleGlow.position.set(mx, my, mz);
@@ -1544,6 +1611,48 @@
       else { const k = 0.6 + 0.8 * f; t.s.scale.set(t._s0 * k, t._s0 * k, 1); }
     }
   }
+
+  // 近战命中反馈：准星前方迸出火花（重击更多更亮）；挥空只留刀光
+  R.meleeImpact = function (hit, heavy) {
+    if (!hit || !scene || !glowTex || !camera) return;
+    try {
+      camera.updateMatrixWorld();
+      const dir = new T.Vector3(); camera.getWorldDirection(dir);
+      const base = new T.Vector3(0, -0.08, -1.25).applyMatrix4(camera.matrixWorld);
+      const n = heavy ? 10 : 5;
+      for (let i = 0; i < n; i++) {
+        if (particles.length >= MAX_PARTICLES) { const old = particles.shift(); releaseFxSprite(old.sprite); }
+        const sp = acquireFxSprite(i % 2 ? 0xfff0c8 : 0xff7a3a, 0.95);
+        sp.position.copy(base);
+        sp.scale.set(0.18, 0.18, 1);
+        scene.add(sp);
+        const spd = (heavy ? 3.4 : 2.2) * (0.45 + Math.random() * 0.7);
+        const ang = Math.random() * Math.PI * 2, el = (Math.random() - 0.35) * 1.6;
+        particles.push({ sprite: sp, type: 'dust', vx: dir.x * spd + Math.cos(ang) * 0.9, vy: dir.y * spd + Math.sin(el) * spd * 0.5 + 0.9, vz: dir.z * spd + Math.sin(ang) * 0.9, life: 0, max: heavy ? 0.45 : 0.32 });
+      }
+    } catch (e) { /* 反馈失败不影响主循环 */ }
+  };
+
+  // 调试/自动化巡检：导出第一人称视图当前位姿（枪模/手臂/刀光/投掷物）
+  R.debugView = function () {
+    if (!viewmodel) return null;
+    return {
+      key: viewmodelWpn,
+      pos: [viewmodel.position.x, viewmodel.position.y, viewmodel.position.z],
+      rot: [viewmodel.rotation.x, viewmodel.rotation.y, viewmodel.rotation.z],
+      arms: viewArms ? {
+        pos: [viewArms.position.x, viewArms.position.y, viewArms.position.z],
+        rot: [viewArms.rotation.x, viewArms.rotation.y, viewArms.rotation.z],
+        dPos: [viewArms.position.x - viewmodel.position.x, viewArms.position.y - viewmodel.position.y, viewArms.position.z - viewmodel.position.z],
+        dRot: [viewArms.rotation.x - viewmodel.rotation.x, viewArms.rotation.y - (viewmodel.rotation.y - Math.PI), viewArms.rotation.z - viewmodel.rotation.z]
+      } : null,
+      slash: slashFx ? slashFx.visible : false,
+      slashHeavy: slashFxHeavy ? slashFxHeavy.visible : false,
+      slashOp: slashFx ? slashFx.material.opacity : 0,
+      slashHeavyOp: slashFxHeavy ? slashFxHeavy.material.opacity : 0,
+      slashRot: slashFx ? slashFx.rotation.z : 0
+    };
+  };
 
   // 性能指标：draw call / 三角面 / 几何体 / 纹理 / 后处理开关 / 渲染分辨率倍率
   R.stats = function () {

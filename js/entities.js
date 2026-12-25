@@ -9,8 +9,12 @@
   const BOT_NAMES = ['孤狼', '猎手', '独行者', '夜鹰', '血刃', '雷霆', '寒霜', '疾影', '幽灵', '战狼', '铁壁', '疾风', '影刃', '赤瞳', '天狼', '猎隼'];
 
   Bots.make = function (o) {
+    // 每名 Bot 分配一名英雄角色（外观/头饰/背饰/配色各不相同，游戏内一眼辨别）
+    const _cs = NS.CHARACTERS || [];
+    const _ch = _cs.length ? _cs[Math.floor(Math.random() * _cs.length)] : null;
     return Object.assign({
       id: 'bot_' + Math.random().toString(36).slice(2, 8),
+      charId: _ch ? _ch.id : '', charName: _ch ? _ch.name : '',
       x: 0, y: 0, ang: 0, hp: 100, maxHp: 100, team: 'b',
       kind: 'soldier', weapon: 'rifle_1', name: NS.pick(BOT_NAMES),
       state: 'wander', target: null, cooldown: 0, reloadT: 0, ammo: 30,

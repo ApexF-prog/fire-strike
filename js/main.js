@@ -375,11 +375,18 @@
       const c2 = minimapCache.getContext('2d');
       c2.fillStyle = '#0a1018'; c2.fillRect(0, 0, w * CS, h * CS);
       const m2 = m, meta = m.meta;
+      const outSet = new Set((meta && meta.outCells) || []);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const v = m2[y][x];
+        // 地图形状外圈：按深色底（海水为深蓝）绘制，雷达上呈现真实不规则轮廓而非方块
+        if (outSet.has(y * w + x)) {
+          if (v === 6) { c2.fillStyle = '#10314a'; c2.fillRect(x * CS, y * CS, CS, CS); }
+          continue;
+        }
         if (v > 0) {
           if (v === 4) { c2.fillStyle = '#173d4e'; c2.fillRect(x * CS, y * CS, CS, CS); }
           else if (v === 5) { c2.fillStyle = '#7c98be'; c2.fillRect(x * CS, y * CS, CS, CS); c2.fillStyle = 'rgba(200,225,255,0.32)'; c2.fillRect(x * CS, y * CS, CS, 1); }
+          else if (v === 6) { c2.fillStyle = '#1a4a66'; c2.fillRect(x * CS, y * CS, CS, CS); }
           else { c2.fillStyle = '#4a6688'; c2.fillRect(x * CS, y * CS, CS, CS); c2.fillStyle = 'rgba(160,200,240,0.28)'; c2.fillRect(x * CS, y * CS, CS, 1); }
         }
       }
@@ -784,6 +791,14 @@
         };
         NS.startMatch(NS.MODES[mid] ? mid : 'tdm', parts[3] && NS.MAPS[parts[3]] ? parts[3] : 'dust');
       }, 120);
+    }
+    // 调试/截图入口：index.html#chars 或 #chars-<角色id> 直接打开角色页（3D 预览该角色）
+    if (location.hash && location.hash.indexOf('#chars') === 0) {
+      const cid = location.hash.slice(6).replace(/^-/, '');
+      setTimeout(() => {
+        if (cid && NS.Eco && NS.charMap && NS.charMap[cid]) NS.Eco.setChar(cid);
+        NS.UI.show('chars');
+      }, 160);
     }
     // 调试/截图入口：index.html#wh 直接打开个人仓库（#wh-throw 切到投掷武器页，#wh-all 全部）
     if (location.hash && location.hash.indexOf('#wh') === 0) {
